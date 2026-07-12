@@ -146,6 +146,7 @@ typedef struct _zend_php_module {
 ZEND_API zend_php_module *zend_register_module(zend_string *name);
 ZEND_API zend_php_module *zend_lookup_module(zend_string *lc_name);
 ZEND_API void zend_declare_module_runtime(zend_string *name, HashTable *members);
+ZEND_API bool zend_module_scope_allows(const zend_class_entry *member_ce, const zend_class_entry *scope);
 ZEND_API zend_ast *zend_ast_create_module_qualified_name(zend_ast *module_ast, zend_ast *member_ast);
 ZEND_API zend_ast *zend_ast_create_module_self_qualified_name(zend_ast *member_ast);
 ZEND_API zend_ast *zend_ast_create_module_backing_name(void);
@@ -301,6 +302,7 @@ typedef struct _zend_oparray_context {
 #define ZEND_ACC_TRAIT                   (1 <<  1) /*  X  |     |     |     */
 #define ZEND_ACC_ANON_CLASS              (1 <<  2) /*  X  |     |     |     */
 #define ZEND_ACC_ENUM                    (1 << 28) /*  X  |     |     |     */
+#define ZEND_ACC_MODULE                  (1u << 31) /* X  |     |     |     */
 /*                                                        |     |     |     */
 /* Class linked with parent, interfaces and traits        |     |     |     */
 #define ZEND_ACC_LINKED                  (1 <<  3) /*  X  |     |     |     */
@@ -458,7 +460,8 @@ static zend_always_inline uint32_t zend_visibility_to_set_visibility(uint32_t vi
 	ZEND_ACC_TRAIT |                    \
 	ZEND_ACC_IMPLICIT_ABSTRACT_CLASS |  \
 	ZEND_ACC_EXPLICIT_ABSTRACT_CLASS |  \
-	ZEND_ACC_ENUM                       \
+	ZEND_ACC_ENUM |                     \
+	ZEND_ACC_MODULE                     \
 )
 
 #define ZEND_SHORT_CIRCUITING_CHAIN_MASK 0x3

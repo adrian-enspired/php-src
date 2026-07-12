@@ -10767,7 +10767,8 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 	}
 
 	zend_string *lc_name = zend_string_tolower(name);
-	if (zend_hash_exists(CG(class_table), lc_name)) {
+	zend_class_entry *existing_ce = zend_hash_find_ptr(CG(class_table), lc_name);
+	if (existing_ce && !(existing_ce->ce_flags & ZEND_ACC_MODULE)) {
 		zend_string_release(lc_name);
 		zend_error_noreturn(E_COMPILE_ERROR,
 			"Cannot declare module \"%s\": a class with that name already exists", ZSTR_VAL(name));
@@ -10825,7 +10826,7 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 		ZEND_ASSERT(FC(current_module) == NULL);
 		zend_string *backing_name = zend_string_copy(name);
 		zend_ast *backing = zend_ast_create_decl(ZEND_AST_CLASS,
-			ZEND_ACC_EXPLICIT_ABSTRACT_CLASS, ast->lineno, NULL,
+			ZEND_ACC_MODULE, ast->lineno, NULL,
 			backing_name, NULL, NULL, backing_stmts, NULL, NULL);
 		zend_compile_top_stmt(backing);
 		zend_string_release(backing_name);
