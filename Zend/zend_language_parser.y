@@ -45,7 +45,7 @@ static YYSIZE_T zend_yytnamerr(char*, const char*);
 %define api.pure full
 %define api.value.type {zend_parser_stack_elem}
 %define parse.error verbose
-%expect 1
+%expect 0
 
 %destructor { zend_ast_destroy($$); } <ast>
 %destructor { if ($$) zend_string_release_ex($$, 0); } <str>
@@ -1511,7 +1511,6 @@ module_qualified_name:
 
 class_name_reference:
 		class_name		{ $$ = $1; }
-	|	module_qualified_name	{ $$ = $1; }
 	|	new_variable	{ $$ = $1; }
 	|	'(' expr ')'	{ $$ = $2; }
 ;
@@ -1654,6 +1653,8 @@ new_variable:
 			{ $$ = zend_ast_create(ZEND_AST_STATIC_PROP, $1, $3); }
 	|	new_variable T_PAAMAYIM_NEKUDOTAYIM simple_variable
 			{ $$ = zend_ast_create(ZEND_AST_STATIC_PROP, $1, $3); }
+	|	class_name T_PAAMAYIM_NEKUDOTAYIM name
+			{ $$ = zend_ast_create_module_qualified_name($1, $3); }
 ;
 
 member_name:
