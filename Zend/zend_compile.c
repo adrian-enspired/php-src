@@ -10679,6 +10679,19 @@ ZEND_API zend_php_module *zend_register_module(zend_string *name) {
 	return mod;
 }
 
+ZEND_API void zend_declare_module_runtime(zend_string *name, HashTable *members) {
+	zend_php_module *mod = zend_register_module(name);
+
+	/* Populated already when compiled this request; rebuilt here on a cache hit. */
+	if (zend_hash_num_elements(&mod->members) == 0 && members) {
+		zend_string *mkey;
+		zval *mval;
+		ZEND_HASH_FOREACH_STR_KEY_VAL(members, mkey, mval) {
+			zend_hash_add_ptr(&mod->members, mkey, (void*)(uintptr_t) Z_LVAL_P(mval));
+		} ZEND_HASH_FOREACH_END();
+	}
+}
+
 ZEND_API zend_ast *zend_ast_create_module_qualified_name(zend_ast *module_ast, zend_ast *member_ast) /* {{{ */
 {
 	zend_string *m = zend_ast_get_str(module_ast);
@@ -10719,6 +10732,10 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 
 	FC(current_module) = zend_string_copy(name);
 
+	/* The roster rides in the op_array's literals: opcache persists it, and a cache hit rebuilds
+	 * the registry from it. */
+	zend_array *roster = zend_new_array(stmt_ast ? 8 : 0);
+
 	if (stmt_ast) {
 		const zend_ast_list *members = zend_ast_get_list(stmt_ast);
 		for (uint32_t i = 0; i < members->children; i++) {
@@ -10735,6 +10752,9 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 						ZSTR_VAL(simple), ZSTR_LEN(simple));
 					zend_string *lc = zend_string_tolower(canonical);
 					zend_hash_update_ptr(&mod->members, lc, (void*)(uintptr_t) visibility);
+					zval vzv;
+					ZVAL_LONG(&vzv, (zend_long) visibility);
+					zend_hash_update(roster, lc, &vzv);
 					zend_string_release(canonical);
 					zend_string_release(lc);
 				}
@@ -10745,6 +10765,13 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 		zend_string_release(FC(current_module));
 		FC(current_module) = NULL;
 	}
+
+	znode name_node, roster_node;
+	name_node.op_type = IS_CONST;
+	ZVAL_STR_COPY(&name_node.u.constant, name);
+	roster_node.op_type = IS_CONST;
+	ZVAL_ARR(&roster_node.u.constant, roster);
+	zend_emit_op(NULL, ZEND_DECLARE_MODULE, &name_node, &roster_node);
 }
 /* }}} */
 
