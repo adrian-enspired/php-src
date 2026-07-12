@@ -1507,6 +1507,8 @@ module_member:
 module_qualified_name:
 		name T_PAAMAYIM_NEKUDOTAYIM name
 			{ $$ = zend_ast_create_module_qualified_name($1, $3); }
+	|	T_MODULE T_PAAMAYIM_NEKUDOTAYIM name
+			{ $$ = zend_ast_create_module_self_qualified_name($3); }
 ;
 
 class_name_reference:
@@ -1655,6 +1657,8 @@ new_variable:
 			{ $$ = zend_ast_create(ZEND_AST_STATIC_PROP, $1, $3); }
 	|	class_name T_PAAMAYIM_NEKUDOTAYIM name
 			{ $$ = zend_ast_create_module_qualified_name($1, $3); }
+	|	T_MODULE T_PAAMAYIM_NEKUDOTAYIM name
+			{ $$ = zend_ast_create_module_self_qualified_name($3); }
 ;
 
 member_name:
