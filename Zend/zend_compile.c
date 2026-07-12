@@ -1084,13 +1084,16 @@ static zend_string *zend_concat_names(const char *name1, size_t name1_len, const
 }
 
 static zend_string *zend_prefix_with_ns(zend_string *name) {
-	zend_string *ns_prefixed;
 	if (FC(current_namespace)) {
 		const zend_string *ns = FC(current_namespace);
-		ns_prefixed = zend_concat_names(ZSTR_VAL(ns), ZSTR_LEN(ns), ZSTR_VAL(name), ZSTR_LEN(name));
+		return zend_concat_names(ZSTR_VAL(ns), ZSTR_LEN(ns), ZSTR_VAL(name), ZSTR_LEN(name));
 	} else {
-		ns_prefixed = zend_string_copy(name);
+		return zend_string_copy(name);
 	}
+}
+
+static zend_string *zend_prefix_class_with_module_and_ns(zend_string *name) {
+	zend_string *ns_prefixed = zend_prefix_with_ns(name);
 	if (FC(current_module)) {
 		const zend_string *mod = FC(current_module);
 		zend_string *result = zend_string_concat3(
@@ -1192,7 +1195,7 @@ static zend_string *zend_resolve_class_name(zend_string *name, uint32_t type) /*
 	}
 
 	if (type == ZEND_NAME_RELATIVE) {
-		return zend_prefix_with_ns(name);
+		return zend_prefix_class_with_module_and_ns(name);
 	}
 
 	if (type == ZEND_NAME_FQ) {
@@ -1241,8 +1244,9 @@ static zend_string *zend_resolve_class_name(zend_string *name, uint32_t type) /*
 		}
 	}
 
-	/* If not fully qualified and not an alias, prepend the current namespace */
-	return zend_prefix_with_ns(name);
+	/* If not fully qualified and not an alias, prepend the module (if any) and
+	 * the current namespace. */
+	return zend_prefix_class_with_module_and_ns(name);
 }
 /* }}} */
 
@@ -10061,7 +10065,7 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 			type = "a trait name";
 		}
 		zend_assert_valid_class_name(unqualified_name, type);
-		name = zend_prefix_with_ns(unqualified_name);
+		name = zend_prefix_class_with_module_and_ns(unqualified_name);
 		name = zend_new_interned_string(name);
 		lcname = zend_string_tolower(name);
 
