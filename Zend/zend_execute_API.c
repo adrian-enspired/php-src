@@ -1389,6 +1389,7 @@ ZEND_API zend_class_entry *zend_lookup_class_ex(zend_string *name, zend_string *
 							*dst++ = *src++;
 						}
 					}
+					*dst = '\0';
 					bs_name = zend_string_truncate(bs_name, dst - ZSTR_VAL(bs_name), 0);
 					zend_string *bs_lc = zend_string_tolower(bs_name);
 					zend_autoload(bs_name, bs_lc);
