@@ -3,10 +3,10 @@ Modules: manifest block declares classes under the canonical "::" boundary key
 --FILE--
 <?php
 module Vendor\User {
-    class Profile {
+    public class Profile {
         public function __construct(public string $name) {}
     }
-    class GuestUser {}
+    public class GuestUser {}
 }
 
 var_dump(class_exists('Vendor\User::Profile'));
