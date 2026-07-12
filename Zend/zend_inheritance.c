@@ -1157,6 +1157,19 @@ static inheritance_status do_inheritance_check_on_method(
 			parent->common.scope->name, child->common.function_name);
 	}
 
+	/* Sealed outside its module: an outside override could hijack the module's own $this->m()
+	 * calls. */
+	if ((flags & ZEND_INHERITANCE_CHECK_PROTO)
+	 && UNEXPECTED(parent_flags & ZEND_ACC_MODULE_INTERNAL)
+	 && !zend_module_scope_allows(parent->common.scope, ce)) {
+		if (flags & ZEND_INHERITANCE_CHECK_SILENT) {
+			return INHERITANCE_ERROR;
+		}
+		zend_error_at_noreturn(E_COMPILE_ERROR, func_filename(child), func_lineno(child),
+			"Cannot override internal method %s::%s() from outside its module",
+			ZEND_FN_SCOPE_NAME(parent), ZSTR_VAL(child->common.function_name));
+	}
+
 	child_flags	= child->common.fn_flags;
 	/* You cannot change from static to non static and vice versa.
 	 */
