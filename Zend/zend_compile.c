@@ -921,6 +921,11 @@ uint32_t zend_modifier_token_to_flag(zend_modifier_target target, uint32_t token
 				return ZEND_ACC_ABSTRACT;
 			}
 			break;
+		case T_INTERNAL:
+			if (target == ZEND_MODIFIER_TARGET_METHOD) {
+				return ZEND_ACC_PUBLIC | ZEND_ACC_MODULE_INTERNAL;
+			}
+			break;
 		case T_FINAL:
 			return ZEND_ACC_FINAL;
 		case T_STATIC:
