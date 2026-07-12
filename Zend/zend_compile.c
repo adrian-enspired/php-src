@@ -10887,6 +10887,14 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 	}
 
 	zend_string *parent_module = FC(current_module);
+
+	if (!stmt_ast && parent_module) {
+		zend_error_noreturn(E_COMPILE_ERROR,
+			"This file already declares membership in module \"%s\"; join a nested module "
+			"directly with \"module %s::%s;\" instead of a second module statement",
+			ZSTR_VAL(parent_module), ZSTR_VAL(parent_module), ZSTR_VAL(raw_name));
+	}
+
 	zend_string *name;
 	if (parent_module) {
 		name = zend_string_concat3(
@@ -10907,6 +10915,29 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 
 	zend_php_module *mod = zend_register_module(name);
 
+	if (!module_is_internal) {
+		const char *nv = ZSTR_VAL(name);
+		const char *last_sep = NULL;
+		for (const char *p = nv; (p = strstr(p, "::")) != NULL; p += 2) {
+			last_sep = p;
+		}
+		if (last_sep) {
+			size_t plen = (size_t)(last_sep - nv);
+			zend_string *lc_parent = zend_string_alloc(plen, 0);
+			zend_str_tolower_copy(ZSTR_VAL(lc_parent), nv, plen);
+			zend_string *lc_self = zend_string_tolower(name);
+			zend_php_module *pm = zend_lookup_module(lc_parent);
+			if (pm) {
+				void *vis = zend_hash_find_ptr(&pm->members, lc_self);
+				if (vis && (uintptr_t) vis == ZEND_MODULE_MEMBER_INTERNAL) {
+					module_is_internal = true;
+				}
+			}
+			zend_string_release(lc_parent);
+			zend_string_release(lc_self);
+		}
+	}
+
 	FC(current_module) = zend_string_copy(name);
 
 	/* The roster rides in the op_array's literals: opcache persists it, and a cache hit rebuilds
@@ -10924,6 +10955,21 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 			zend_ast *decl = member->child[0];
 
 			if (decl->kind == ZEND_AST_MODULE_CLAIM) {
+				zend_string *simple = zend_ast_get_str(decl->child[0]);
+				zend_string *canonical = zend_string_concat3(
+					ZSTR_VAL(name), ZSTR_LEN(name), "::", 2,
+					ZSTR_VAL(simple), ZSTR_LEN(simple));
+				zend_string *lc = zend_string_tolower(canonical);
+				zend_hash_update_ptr(&mod->members, lc, (void*)(uintptr_t) visibility);
+				zval vzv;
+				ZVAL_LONG(&vzv, (zend_long) visibility);
+				zend_hash_update(roster, lc, &vzv);
+				zend_string_release(canonical);
+				zend_string_release(lc);
+				continue;
+			}
+
+			if (decl->kind == ZEND_AST_MODULE && decl->child[1] == NULL) {
 				zend_string *simple = zend_ast_get_str(decl->child[0]);
 				zend_string *canonical = zend_string_concat3(
 					ZSTR_VAL(name), ZSTR_LEN(name), "::", 2,
