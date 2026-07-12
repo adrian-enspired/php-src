@@ -349,6 +349,14 @@ ZEND_API zval *zend_get_class_constant_ex(zend_string *class_name, zend_string *
 		ce = zend_fetch_class(class_name, flags);
 	}
 	if (ce) {
+		/* constant(), the CE cache and constant expressions get here without the class fetch gate. */
+		if (UNEXPECTED(zend_module_runtime_access_denied(ce))) {
+			if ((flags & ZEND_FETCH_CLASS_SILENT) == 0) {
+				zend_throw_error(NULL,
+					"Cannot access internal module member \"%s\" from outside its module", ZSTR_VAL(class_name));
+			}
+			goto failure;
+		}
 		c = zend_hash_find_ptr(CE_CONSTANTS_TABLE(ce), constant_name);
 		if (c == NULL) {
 			if ((flags & ZEND_FETCH_CLASS_SILENT) == 0) {
