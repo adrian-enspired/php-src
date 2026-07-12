@@ -10858,7 +10858,9 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 			FC(current_member_internal) = false;
 		}
 
-		if (zend_ast_get_list(backing_stmts)->children > 0) {
+		/* Created for every module: it is the module's runtime presence marker (autoload,
+		 * reflection, name reservation). */
+		{
 			zend_string *backing_name = zend_string_copy(name);
 			zend_ast *backing = zend_ast_create_decl(ZEND_AST_CLASS,
 				ZEND_ACC_MODULE, ast->lineno, NULL,

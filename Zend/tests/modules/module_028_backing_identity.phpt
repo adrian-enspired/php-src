@@ -1,0 +1,19 @@
+--TEST--
+Modules: every module has a backing class (identity marker), even with no static members
+--FILE--
+<?php
+module Widgets {
+    public class Button {}
+    internal class Rivet {}
+}
+
+var_dump(class_exists("Widgets"));
+
+try { new Widgets(); } catch (\Error $e) { echo $e->getMessage(), "\n"; }
+
+var_dump(new Widgets::Button instanceof Widgets::Button);
+?>
+--EXPECT--
+bool(true)
+Cannot instantiate module Widgets
+bool(true)
