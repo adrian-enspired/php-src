@@ -10239,7 +10239,7 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 		zend_php_module *m = zend_lookup_module(lc_mod);
 		if (m) {
 			void *vis = zend_hash_find_ptr(&m->members, lc_member);
-			if (vis && (uintptr_t) vis == ZEND_MODULE_MEMBER_INTERNAL) {
+			if (!vis || (uintptr_t) vis == ZEND_MODULE_MEMBER_INTERNAL) {
 				ce->ce_flags2 |= ZEND_ACC2_MODULE_INTERNAL;
 			}
 		}
