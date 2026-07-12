@@ -1266,6 +1266,23 @@ ZEND_API bool zend_is_valid_class_name(const zend_string *name) {
 	return 1;
 }
 
+static zend_string *zend_module_autoload_name(const char *src, size_t len)
+{
+	zend_string *s = zend_string_alloc(len, 0);
+	char *d = ZSTR_VAL(s);
+	const char *e = src + len;
+	while (src < e) {
+		if (src + 1 < e && src[0] == ':' && src[1] == ':') {
+			*d++ = '\\';
+			src += 2;
+		} else {
+			*d++ = *src++;
+		}
+	}
+	*d = '\0';
+	return zend_string_truncate(s, d - ZSTR_VAL(s), 0);
+}
+
 ZEND_API zend_class_entry *zend_lookup_class_ex(zend_string *name, zend_string *key, uint32_t flags) /* {{{ */
 {
 	zend_class_entry *ce = NULL;
@@ -1358,49 +1375,48 @@ ZEND_API zend_class_entry *zend_lookup_class_ex(zend_string *name, zend_string *
 	}
 
 	{
-		const char *sep = zend_memnstr(ZSTR_VAL(lc_name), "::", 2,
-			ZSTR_VAL(lc_name) + ZSTR_LEN(lc_name));
-		if (sep) {
-			size_t mod_len = sep - ZSTR_VAL(lc_name);
-			zend_string *mod_lc = zend_string_init(ZSTR_VAL(lc_name), mod_len, 0);
+		const char *val = ZSTR_VAL(lc_name);
+		const char *lend = val + ZSTR_LEN(lc_name);
+		const char *first_sep = zend_memnstr(val, "::", 2, lend);
+		if (first_sep) {
+			size_t name_off = (ZSTR_VAL(name)[0] == '\\') ? 1 : 0;
+			const char *nval = ZSTR_VAL(name) + name_off;
+			bool is_module_path = true;
 
-			zend_class_entry *bce = zend_hash_find_ptr(EG(class_table), mod_lc);
-			if (!bce) {
-				zend_string *mod_name = zend_string_init(ZSTR_VAL(name), mod_len, 0);
-				zend_autoload(mod_name, mod_lc);
-				zend_string_release_ex(mod_name, 0);
-				bce = zend_hash_find_ptr(EG(class_table), mod_lc);
-				zv = zend_hash_find(EG(class_table), lc_name);
+			for (const char *sep = first_sep; sep != NULL;
+					sep = zend_memnstr(sep + 2, "::", 2, lend)) {
+				size_t plen = (size_t) (sep - val);
+				zend_string *prefix_lc = zend_string_init(val, plen, 0);
+				zend_class_entry *pce = zend_hash_find_ptr(EG(class_table), prefix_lc);
+				if (!pce) {
+					zend_string *load_name = zend_module_autoload_name(nval, plen);
+					zend_string *load_lc = zend_string_tolower(load_name);
+					zend_autoload(load_name, load_lc);
+					zend_string_release_ex(load_name, 0);
+					zend_string_release_ex(load_lc, 0);
+					pce = zend_hash_find_ptr(EG(class_table), prefix_lc);
+					if (!zv) {
+						zv = zend_hash_find(EG(class_table), lc_name);
+					}
+				}
+				zend_string_release_ex(prefix_lc, 0);
+				if (!pce || !(pce->ce_flags & ZEND_ACC_MODULE)) {
+					/* Not a module at this level -> "A::B::C" is an ordinary (missing)
+					 * class name; fall through to normal autoload, reported unchanged. */
+					is_module_path = false;
+					break;
+				}
 			}
 
-			/* Only run module-specific resolution when the prefix is genuinely a
-			 * module. Otherwise "A::C" is an ordinary (missing) class name — do NOT
-			 * apply the "::"->"\" sub-file transform; fall through so the name is
-			 * reported cleanly as "A::C" rather than a mangled sub-file variant. */
-			if (bce && (bce->ce_flags & ZEND_ACC_MODULE)) {
+			if (is_module_path) {
 				if (!zv) {
-					zend_string *bs_name = zend_string_init(ZSTR_VAL(name), ZSTR_LEN(name), 0);
-					char *src = ZSTR_VAL(bs_name);
-					char *dst = src;
-					char *e = src + ZSTR_LEN(bs_name);
-					while (src < e) {
-						if (src + 1 < e && src[0] == ':' && src[1] == ':') {
-							*dst++ = '\\';
-							src += 2;
-						} else {
-							*dst++ = *src++;
-						}
-					}
-					*dst = '\0';
-					bs_name = zend_string_truncate(bs_name, dst - ZSTR_VAL(bs_name), 0);
+					zend_string *bs_name = zend_module_autoload_name(nval, ZSTR_LEN(lc_name));
 					zend_string *bs_lc = zend_string_tolower(bs_name);
 					zend_autoload(bs_name, bs_lc);
 					zend_string_release_ex(bs_name, 0);
 					zend_string_release_ex(bs_lc, 0);
 					zv = zend_hash_find(EG(class_table), lc_name);
 				}
-
-				zend_string_release_ex(mod_lc, 0);
 				zend_hash_del(&EG(autoload_current_classnames), lc_name);
 				if (!key) {
 					zend_string_release_ex(lc_name, 0);
@@ -1414,10 +1430,6 @@ ZEND_API zend_class_entry *zend_lookup_class_ex(zend_string *name, zend_string *
 				}
 				return NULL;
 			}
-
-			/* Not a module member: clean up and fall through to normal autoload,
-			 * which reports the canonical "Module::Member"-shaped name unchanged. */
-			zend_string_release_ex(mod_lc, 0);
 		}
 	}
 
