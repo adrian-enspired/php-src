@@ -10798,6 +10798,10 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 			zend_ast *decl = member->child[0];
 
 			if (decl->kind == ZEND_AST_CONST_DECL) {
+				if (visibility == ZEND_MODULE_MEMBER_INTERNAL) {
+					zend_error_noreturn(E_COMPILE_ERROR,
+						"internal module constants are not yet supported; declare the constant public");
+				}
 				zend_ast *group = zend_ast_create(ZEND_AST_CLASS_CONST_GROUP, decl, NULL, NULL);
 				group->attr = ZEND_ACC_PUBLIC;
 				backing_stmts = zend_ast_list_add(backing_stmts, group);
@@ -10807,6 +10811,15 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 			if (decl->kind == ZEND_AST_METHOD) {
 				if (visibility == ZEND_MODULE_MEMBER_INTERNAL) {
 					((zend_ast_decl *) decl)->flags |= ZEND_ACC_MODULE_INTERNAL;
+				}
+				backing_stmts = zend_ast_list_add(backing_stmts, decl);
+				continue;
+			}
+
+			if (decl->kind == ZEND_AST_PROP_GROUP) {
+				if (visibility == ZEND_MODULE_MEMBER_INTERNAL) {
+					zend_error_noreturn(E_COMPILE_ERROR,
+						"internal module properties are not yet supported; declare the property public");
 				}
 				backing_stmts = zend_ast_list_add(backing_stmts, decl);
 				continue;
