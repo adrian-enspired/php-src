@@ -10896,7 +10896,7 @@ static void zend_preregister_module_subtree(zend_string *mod_name, const zend_as
 		} else if (decl->kind == ZEND_AST_MODULE) {
 			simple = zend_ast_get_str(decl->child[0]);
 			nested_inline = (decl->child[1] != NULL);
-		} else if (decl->kind == ZEND_AST_CONST_DECL
+		} else if (decl->kind == ZEND_AST_CLASS_CONST_GROUP
 				|| decl->kind == ZEND_AST_METHOD
 				|| decl->kind == ZEND_AST_PROP_GROUP) {
 			continue;
@@ -11037,14 +11037,13 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 				continue;
 			}
 
-			if (decl->kind == ZEND_AST_CONST_DECL) {
+			if (decl->kind == ZEND_AST_CLASS_CONST_GROUP) {
 				uint32_t cflags = ZEND_ACC_PUBLIC;
 				if (visibility == ZEND_MODULE_MEMBER_INTERNAL) {
 					cflags |= ZEND_ACC_MODULE_INTERNAL_MEMBER;
 				}
-				zend_ast *group = zend_ast_create(ZEND_AST_CLASS_CONST_GROUP, decl, NULL, NULL);
-				group->attr = cflags;
-				backing_stmts = zend_ast_list_add(backing_stmts, group);
+				decl->attr = cflags;
+				backing_stmts = zend_ast_list_add(backing_stmts, decl);
 				continue;
 			}
 
