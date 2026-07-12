@@ -63,4 +63,4 @@ line
 made
 Shop::Secret
 Cannot access internal module member "Shop::Secret" from outside its module
-Undefined constant Shop::Nope
+"Shop::Nope" is not a member of module "Shop"
