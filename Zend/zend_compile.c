@@ -12442,6 +12442,13 @@ static void zend_compile_class_name(znode *result, const zend_ast *ast) /* {{{ *
 		return;
 	}
 
+	zend_string *module_chain = zend_try_module_chain_class(class_ast);
+	if (module_chain) {
+		ZVAL_STR(&result->u.constant, module_chain);
+		result->op_type = IS_CONST;
+		return;
+	}
+
 	if (class_ast->kind == ZEND_AST_ZVAL) {
 		zend_op *opline = zend_emit_op_tmp(result, ZEND_FETCH_CLASS_NAME, NULL, NULL);
 		opline->op1.num = zend_get_class_fetch_type(zend_ast_get_str(class_ast));
