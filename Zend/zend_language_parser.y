@@ -1522,6 +1522,9 @@ module_member:
 	|	member_visibility T_MODULE namespace_declaration_name { RESET_DOC_COMMENT(); } '{' module_member_list '}'
 			{ zend_ast *m = zend_ast_create(ZEND_AST_MODULE, $3, $6);
 			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, m); }
+	|	member_visibility namespace_declaration_name ';'
+			{ zend_ast *c = zend_ast_create(ZEND_AST_MODULE_CLAIM, $2);
+			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, c); }
 ;
 
 module_qualified_name:
