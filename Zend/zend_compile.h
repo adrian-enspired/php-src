@@ -148,6 +148,7 @@ ZEND_API zend_php_module *zend_register_module(zend_string *name);
 ZEND_API zend_php_module *zend_lookup_module(zend_string *lc_name);
 ZEND_API void zend_declare_module_runtime(zend_string *name, HashTable *members);
 ZEND_API bool zend_module_scope_allows(const zend_class_entry *member_ce, const zend_class_entry *scope);
+ZEND_API bool zend_module_scope_can_see_module(const zend_class_entry *module_ce, const zend_class_entry *scope);
 ZEND_API zend_ast *zend_ast_create_module_qualified_name(zend_ast *module_ast, zend_ast *member_ast);
 ZEND_API zend_ast *zend_ast_create_module_self_qualified_name(zend_ast *member_ast);
 ZEND_API zend_ast *zend_ast_create_module_backing_name(void);

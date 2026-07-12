@@ -1951,17 +1951,54 @@ zend_class_entry *zend_fetch_class_with_scope(
 	return ce;
 }
 
-static bool zend_module_runtime_access_denied(const zend_class_entry *ce)
+static zend_class_entry *zend_module_current_user_scope(void)
 {
-	if (EXPECTED(!(ce->ce_flags2 & ZEND_ACC2_MODULE_INTERNAL))) {
-		return false;
-	}
 	zend_execute_data *ex = EG(current_execute_data);
 	while (ex && (!ex->func || !ZEND_USER_CODE(ex->func->common.type))) {
 		ex = ex->prev_execute_data;
 	}
-	zend_class_entry *scope = (ex && ex->func) ? ex->func->common.scope : NULL;
-	return !zend_module_scope_allows(ce, scope);
+	return (ex && ex->func) ? ex->func->common.scope : NULL;
+}
+
+static bool zend_module_runtime_access_denied(const zend_class_entry *ce)
+{
+	bool have_scope = false;
+	zend_class_entry *scope = NULL;
+
+	if (UNEXPECTED(ce->ce_flags2 & ZEND_ACC2_MODULE_INTERNAL)) {
+		scope = zend_module_current_user_scope();
+		have_scope = true;
+		bool ok = (ce->ce_flags & ZEND_ACC_MODULE)
+			? zend_module_scope_can_see_module(ce, scope)
+			: zend_module_scope_allows(ce, scope);
+		if (!ok) {
+			return true;
+		}
+	}
+
+	const char *val = ZSTR_VAL(ce->name);
+	const char *end = val + ZSTR_LEN(ce->name);
+	const char *first = zend_memnstr(val, "::", 2, end);
+	if (UNEXPECTED(first && zend_memnstr(first + 2, "::", 2, end))) {
+		for (const char *p = first; p; p = zend_memnstr(p + 2, "::", 2, end)) {
+			size_t plen = (size_t)(p - val);
+			zend_string *lc = zend_string_alloc(plen, 0);
+			zend_str_tolower_copy(ZSTR_VAL(lc), val, plen);
+			zend_class_entry *anc = zend_hash_find_ptr(EG(class_table), lc);
+			zend_string_release(lc);
+			if (anc && (anc->ce_flags & ZEND_ACC_MODULE)
+			 && (anc->ce_flags2 & ZEND_ACC2_MODULE_INTERNAL)) {
+				if (!have_scope) {
+					scope = zend_module_current_user_scope();
+					have_scope = true;
+				}
+				if (!zend_module_scope_can_see_module(anc, scope)) {
+					return true;
+				}
+			}
+		}
+	}
+	return false;
 }
 
 zend_class_entry *zend_fetch_class_by_name(zend_string *class_name, zend_string *key, uint32_t fetch_type) /* {{{ */

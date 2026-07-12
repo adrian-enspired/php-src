@@ -10218,7 +10218,7 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 	}
 
 	ce->ce_flags |= decl->flags;
-	if (FC(current_member_internal) && !(decl->flags & ZEND_ACC_MODULE)) {
+	if (FC(current_member_internal)) {
 		ce->ce_flags2 |= ZEND_ACC2_MODULE_INTERNAL;
 	}
 	ce->info.user.filename = zend_string_copy(zend_get_compiled_filename());
@@ -10853,6 +10853,9 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 	zend_ast *stmt_ast = ast->child[1];
 	zend_string *raw_name = zend_ast_get_str(name_ast);
 
+	bool module_is_internal = FC(current_member_internal);
+	FC(current_member_internal) = false;
+
 	if (FC(current_namespace)) {
 		zend_error_noreturn(E_COMPILE_ERROR,
 			"Module declaration \"%s\" must be in the root namespace", ZSTR_VAL(raw_name));
@@ -10950,7 +10953,9 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 			zend_ast *backing = zend_ast_create_decl(ZEND_AST_CLASS,
 				ZEND_ACC_MODULE, ast->lineno, NULL,
 				backing_name, NULL, NULL, backing_stmts, NULL, NULL);
+			FC(current_member_internal) = module_is_internal;
 			zend_compile_top_stmt(backing);
+			FC(current_member_internal) = false;
 			zend_string_release(backing_name);
 		}
 
