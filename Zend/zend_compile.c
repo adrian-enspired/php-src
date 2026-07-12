@@ -1186,6 +1186,9 @@ static zend_string *zend_resolve_class_name(zend_string *name, uint32_t type) /*
 			zend_error_noreturn(E_COMPILE_ERROR,
 				"\"module::\" cannot be used outside a module");
 		}
+		if (ZSTR_LEN(name) == 0) {
+			return zend_string_copy(FC(current_module));
+		}
 		zend_string *mod = FC(current_module);
 		zend_string *canonical = zend_string_concat3(
 			ZSTR_VAL(mod), ZSTR_LEN(mod), "::", 2, ZSTR_VAL(name), ZSTR_LEN(name));
@@ -10741,6 +10744,14 @@ ZEND_API zend_ast *zend_ast_create_module_self_qualified_name(zend_ast *member_a
 }
 /* }}} */
 
+ZEND_API zend_ast *zend_ast_create_module_backing_name(void) /* {{{ */
+{
+	zval zv;
+	ZVAL_EMPTY_STRING(&zv);
+	return zend_ast_create_zval_ex(&zv, ZEND_NAME_MODULE_SELF);
+}
+/* }}} */
+
 static void zend_compile_module(const zend_ast *ast) /* {{{ */
 {
 	zend_ast *name_ast = ast->child[0];
@@ -10771,6 +10782,8 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 	 * the registry from it. */
 	zend_array *roster = zend_new_array(stmt_ast ? 8 : 0);
 
+	zend_ast *backing_stmts = zend_ast_create_list(0, ZEND_AST_STMT_LIST);
+
 	if (stmt_ast) {
 		const zend_ast_list *members = zend_ast_get_list(stmt_ast);
 		for (uint32_t i = 0; i < members->children; i++) {
@@ -10778,6 +10791,13 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 			ZEND_ASSERT(member->kind == ZEND_AST_MODULE_MEMBER);
 			uint32_t visibility = member->attr;
 			zend_ast *decl = member->child[0];
+
+			if (decl->kind == ZEND_AST_CONST_DECL) {
+				zend_ast *group = zend_ast_create(ZEND_AST_CLASS_CONST_GROUP, decl, NULL, NULL);
+				group->attr = ZEND_ACC_PUBLIC;
+				backing_stmts = zend_ast_list_add(backing_stmts, group);
+				continue;
+			}
 
 			if (zend_ast_is_decl(decl)) {
 				zend_string *simple = ((zend_ast_decl *) decl)->name;
@@ -10799,6 +10819,16 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 		}
 		zend_string_release(FC(current_module));
 		FC(current_module) = NULL;
+	}
+
+	if (zend_ast_get_list(backing_stmts)->children > 0) {
+		ZEND_ASSERT(FC(current_module) == NULL);
+		zend_string *backing_name = zend_string_copy(name);
+		zend_ast *backing = zend_ast_create_decl(ZEND_AST_CLASS,
+			ZEND_ACC_EXPLICIT_ABSTRACT_CLASS, ast->lineno, NULL,
+			backing_name, NULL, NULL, backing_stmts, NULL, NULL);
+		zend_compile_top_stmt(backing);
+		zend_string_release(backing_name);
 	}
 
 	znode name_node, roster_node;
