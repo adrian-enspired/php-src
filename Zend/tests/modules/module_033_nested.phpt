@@ -25,8 +25,7 @@ echo Outer::Inner::IV, "\n";
 echo Outer::Inner::make(), "\n";
 
 echo Outer::Inner::Gadget::tag(), "\n";
-$c = "Outer::Inner::Gadget";
-echo (new $c)->who(), "\n";
+echo (new Outer::Inner::Gadget)->who(), "\n";
 
 $r = new ReflectionModule("Outer::Inner");
 echo $r->getName(), " :: ", implode(",", $r->getClasses()), "\n";
