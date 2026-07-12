@@ -10147,6 +10147,9 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 	}
 
 	ce->ce_flags |= decl->flags;
+	if (FC(current_member_internal) && !(decl->flags & ZEND_ACC_MODULE)) {
+		ce->ce_flags2 |= ZEND_ACC2_MODULE_INTERNAL;
+	}
 	ce->info.user.filename = zend_string_copy(zend_get_compiled_filename());
 	ce->info.user.line_start = decl->start_lineno;
 	ce->info.user.line_end = decl->end_lineno;
@@ -10850,7 +10853,9 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 				}
 			}
 
+			FC(current_member_internal) = (visibility == ZEND_MODULE_MEMBER_INTERNAL);
 			zend_compile_top_stmt(decl);
+			FC(current_member_internal) = false;
 		}
 
 		if (zend_ast_get_list(backing_stmts)->children > 0) {
