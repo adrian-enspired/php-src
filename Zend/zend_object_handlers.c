@@ -395,6 +395,15 @@ dynamic:
 
 	flags = property_info->flags;
 
+	if (UNEXPECTED(flags & ZEND_ACC_MODULE_INTERNAL_MEMBER)
+			&& !zend_module_scope_allows(property_info->ce, get_fake_or_executed_scope())) {
+		if (!silent) {
+			zend_throw_error(NULL, "Cannot access internal module property %s::$%s from outside its module",
+				ZSTR_VAL(ce->name), ZSTR_VAL(member));
+		}
+		return ZEND_WRONG_PROPERTY_OFFSET;
+	}
+
 	if (flags & (ZEND_ACC_CHANGED|ZEND_ACC_PRIVATE|ZEND_ACC_PROTECTED)) {
 		const zend_class_entry *scope = get_fake_or_executed_scope();
 
@@ -492,6 +501,15 @@ dynamic:
 	}
 
 	flags = property_info->flags;
+
+	if (UNEXPECTED(flags & ZEND_ACC_MODULE_INTERNAL_MEMBER)
+			&& !zend_module_scope_allows(property_info->ce, get_fake_or_executed_scope())) {
+		if (!silent) {
+			zend_throw_error(NULL, "Cannot access internal module property %s::$%s from outside its module",
+				ZSTR_VAL(ce->name), ZSTR_VAL(member));
+		}
+		return ZEND_WRONG_PROPERTY_INFO;
+	}
 
 	if (flags & (ZEND_ACC_CHANGED|ZEND_ACC_PRIVATE|ZEND_ACC_PROTECTED)) {
 		const zend_class_entry *scope = get_fake_or_executed_scope();
@@ -2237,7 +2255,7 @@ ZEND_API zval *zend_std_get_static_property_with_info(zend_class_entry *ce, zend
 		}
 	}
 
-	if (UNEXPECTED(property_info->flags & ZEND_ACC_MODULE_INTERNAL)
+	if (UNEXPECTED(property_info->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER)
 			&& !zend_module_scope_allows(property_info->ce, get_fake_or_executed_scope())) {
 		if (type != BP_VAR_IS) {
 			zend_throw_error(NULL, "Cannot access internal module property %s::$%s from outside its module",

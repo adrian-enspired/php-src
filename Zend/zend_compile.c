@@ -889,6 +889,8 @@ static const char *zend_modifier_token_to_string(uint32_t token)
 			return "protected(set)";
 		case T_PRIVATE_SET:
 			return "private(set)";
+		case T_INTERNAL:
+			return "internal";
 		default: ZEND_UNREACHABLE();
 	}
 }
@@ -924,6 +926,9 @@ uint32_t zend_modifier_token_to_flag(zend_modifier_target target, uint32_t token
 		case T_INTERNAL:
 			if (target == ZEND_MODIFIER_TARGET_METHOD) {
 				return ZEND_ACC_PUBLIC | ZEND_ACC_MODULE_INTERNAL;
+			}
+			if (target == ZEND_MODIFIER_TARGET_PROPERTY || target == ZEND_MODIFIER_TARGET_CONSTANT) {
+				return ZEND_ACC_PUBLIC | ZEND_ACC_MODULE_INTERNAL_MEMBER;
 			}
 			break;
 		case T_FINAL:
@@ -9822,6 +9827,11 @@ static void zend_compile_class_const_decl(zend_ast *ast, uint32_t flags, zend_as
 	zend_class_entry *ce = CG(active_class_entry);
 	uint32_t i, children = list->children;
 
+	if (UNEXPECTED(flags & ZEND_ACC_MODULE_INTERNAL_MEMBER)) {
+		zend_error_noreturn(E_COMPILE_ERROR,
+			"internal module constants are not yet supported; declare the constant public");
+	}
+
 	for (i = 0; i < children; ++i) {
 		zend_class_constant *c;
 		zend_ast *const_ast = list->child[i];
@@ -10798,12 +10808,12 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 			zend_ast *decl = member->child[0];
 
 			if (decl->kind == ZEND_AST_CONST_DECL) {
+				uint32_t cflags = ZEND_ACC_PUBLIC;
 				if (visibility == ZEND_MODULE_MEMBER_INTERNAL) {
-					zend_error_noreturn(E_COMPILE_ERROR,
-						"internal module constants are not yet supported; declare the constant public");
+					cflags |= ZEND_ACC_MODULE_INTERNAL_MEMBER;
 				}
 				zend_ast *group = zend_ast_create(ZEND_AST_CLASS_CONST_GROUP, decl, NULL, NULL);
-				group->attr = ZEND_ACC_PUBLIC;
+				group->attr = cflags;
 				backing_stmts = zend_ast_list_add(backing_stmts, group);
 				continue;
 			}
@@ -10818,8 +10828,7 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 
 			if (decl->kind == ZEND_AST_PROP_GROUP) {
 				if (visibility == ZEND_MODULE_MEMBER_INTERNAL) {
-					zend_error_noreturn(E_COMPILE_ERROR,
-						"internal module properties are not yet supported; declare the property public");
+					decl->attr |= ZEND_ACC_MODULE_INTERNAL_MEMBER;
 				}
 				backing_stmts = zend_ast_list_add(backing_stmts, decl);
 				continue;
