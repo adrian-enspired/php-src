@@ -1503,9 +1503,11 @@ module_member_list:
 ;
 
 member_visibility:
-		T_PUBLIC	{ $$ = ZEND_MODULE_MEMBER_PUBLIC; }
+		%empty		{ $$ = ZEND_MODULE_MEMBER_PUBLIC; }
+	|	T_PUBLIC	{ $$ = ZEND_MODULE_MEMBER_PUBLIC; }
 	|	T_INTERNAL	{ $$ = ZEND_MODULE_MEMBER_INTERNAL; }
 ;
+	/* Optional visibility is conflict-free only because claim names exclude semi_reserved. */
 
 module_member:
 		module_member_inner
