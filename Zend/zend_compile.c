@@ -10092,7 +10092,11 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 			type = "a trait name";
 		}
 		zend_assert_valid_class_name(unqualified_name, type);
-		name = zend_prefix_class_with_module_and_ns(unqualified_name);
+		if (decl->flags & ZEND_ACC_MODULE) {
+			name = zend_string_copy(unqualified_name);
+		} else {
+			name = zend_prefix_class_with_module_and_ns(unqualified_name);
+		}
 		name = zend_new_interned_string(name);
 		lcname = zend_string_tolower(name);
 
@@ -10800,6 +10804,14 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 				continue;
 			}
 
+			if (decl->kind == ZEND_AST_METHOD) {
+				if (visibility == ZEND_MODULE_MEMBER_INTERNAL) {
+					((zend_ast_decl *) decl)->flags |= ZEND_ACC_MODULE_INTERNAL;
+				}
+				backing_stmts = zend_ast_list_add(backing_stmts, decl);
+				continue;
+			}
+
 			if (zend_ast_is_decl(decl)) {
 				zend_string *simple = ((zend_ast_decl *) decl)->name;
 				if (simple) {
@@ -10818,18 +10830,18 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 
 			zend_compile_top_stmt(decl);
 		}
+
+		if (zend_ast_get_list(backing_stmts)->children > 0) {
+			zend_string *backing_name = zend_string_copy(name);
+			zend_ast *backing = zend_ast_create_decl(ZEND_AST_CLASS,
+				ZEND_ACC_MODULE, ast->lineno, NULL,
+				backing_name, NULL, NULL, backing_stmts, NULL, NULL);
+			zend_compile_top_stmt(backing);
+			zend_string_release(backing_name);
+		}
+
 		zend_string_release(FC(current_module));
 		FC(current_module) = NULL;
-	}
-
-	if (zend_ast_get_list(backing_stmts)->children > 0) {
-		ZEND_ASSERT(FC(current_module) == NULL);
-		zend_string *backing_name = zend_string_copy(name);
-		zend_ast *backing = zend_ast_create_decl(ZEND_AST_CLASS,
-			ZEND_ACC_MODULE, ast->lineno, NULL,
-			backing_name, NULL, NULL, backing_stmts, NULL, NULL);
-		zend_compile_top_stmt(backing);
-		zend_string_release(backing_name);
 	}
 
 	znode name_node, roster_node;

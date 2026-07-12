@@ -5,7 +5,7 @@ Modules: module-level constants live on a non-instantiable backing class (M::C /
 module Billing {
     public const RATE = 15;
     public const LABEL = "vat";
-    public const DERIVED = Billing::RATE * 2;
+    public const DERIVED = module::RATE * 2;
 
     public class Calc {
         public function tax(int $n): int { return $n * module::RATE / 100; }
