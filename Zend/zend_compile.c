@@ -1909,6 +1909,10 @@ static bool zend_verify_ct_const_access(const zend_class_constant *c, const zend
 		 * because the ce is replaced to the class entry of the composing class
 		 * on binding. */
 		return 0;
+	} else if ((ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL_MEMBER)
+			&& !zend_module_scope_allows(c->ce, scope)) {
+		/* Don't fold an internal constant outside its module: the runtime gate must apply. */
+		return 0;
 	} else if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_PUBLIC) {
 		return 1;
 	} else if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_PRIVATE) {
@@ -9827,10 +9831,6 @@ static void zend_compile_class_const_decl(zend_ast *ast, uint32_t flags, zend_as
 	zend_class_entry *ce = CG(active_class_entry);
 	uint32_t i, children = list->children;
 
-	if (UNEXPECTED(flags & ZEND_ACC_MODULE_INTERNAL_MEMBER)) {
-		zend_error_noreturn(E_COMPILE_ERROR,
-			"internal module constants are not yet supported; declare the constant public");
-	}
 
 	for (i = 0; i < children; ++i) {
 		zend_class_constant *c;
