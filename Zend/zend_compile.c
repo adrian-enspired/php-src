@@ -11001,6 +11001,8 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 
 		zend_string_release(FC(current_module));
 		FC(current_module) = parent_module;
+	} else if (parent_module) {
+		zend_string_release(parent_module);
 	}
 
 	znode name_node, roster_node;
