@@ -1551,9 +1551,11 @@ module_member_inner:
 	|	member_visibility T_MODULE namespace_declaration_name ';'
 			{ zend_ast *m = zend_ast_create(ZEND_AST_MODULE, $3, NULL);
 			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, m); }
-	|	member_visibility namespace_declaration_name ';'
+	|	member_visibility namespace_name ';'
 			{ zend_ast *c = zend_ast_create(ZEND_AST_MODULE_CLAIM, $2);
 			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, c); }
+			/* namespace_name, not namespace_declaration_name: a semi_reserved claim could never be
+			 * defined. */
 ;
 
 module_qualified_name:
