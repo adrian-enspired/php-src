@@ -2015,7 +2015,8 @@ zend_class_entry *zend_fetch_class_by_name(zend_string *class_name, zend_string 
 		report_class_fetch_error(class_name, fetch_type);
 		return NULL;
 	}
-	if (UNEXPECTED(zend_module_runtime_access_denied(ce))) {
+	if (!(fetch_type & ZEND_FETCH_CLASS_SILENT)
+	 && UNEXPECTED(zend_module_runtime_access_denied(ce))) {
 		zend_throw_error(NULL,
 			"Cannot access internal module member \"%s\" from outside its module", ZSTR_VAL(class_name));
 		return NULL;
