@@ -1861,6 +1861,13 @@ ZEND_API void zend_do_inheritance_ex(zend_class_entry *ce, zend_class_entry *par
 		}
 	}
 
+	if (UNEXPECTED(parent_ce->ce_flags2 & ZEND_ACC2_MODULE_INTERNAL)
+	 && !zend_module_scope_allows(parent_ce, ce)) {
+		zend_error_noreturn(E_COMPILE_ERROR,
+			"Cannot access internal module member \"%s\" from outside its module",
+			ZSTR_VAL(parent_ce->name));
+	}
+
 	if (UNEXPECTED((ce->ce_flags & ZEND_ACC_READONLY_CLASS) != (parent_ce->ce_flags & ZEND_ACC_READONLY_CLASS))) {
 		zend_error_noreturn(E_COMPILE_ERROR, "%s class %pS cannot extend %s class %pS",
 			ce->ce_flags & ZEND_ACC_READONLY_CLASS ? "Readonly" : "Non-readonly", ce->name,
