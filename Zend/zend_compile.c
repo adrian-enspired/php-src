@@ -7834,7 +7834,7 @@ bool zend_handle_encoding_declaration(zend_ast *ast) /* {{{ */
 /* }}} */
 
 /* Check whether this is the first statement, not counting declares. */
-static zend_result zend_is_first_statement(const zend_ast *ast, bool allow_nop) /* {{{ */
+static zend_result zend_is_first_statement(const zend_ast *ast, bool allow_nop, bool allow_leading_module) /* {{{ */
 {
 	uint32_t i = 0;
 	const zend_ast_list *file_ast = zend_ast_get_list(CG(ast));
@@ -7847,7 +7847,7 @@ static zend_result zend_is_first_statement(const zend_ast *ast, bool allow_nop) 
 				return FAILURE;
 			}
 		} else if (file_ast->child[i]->kind != ZEND_AST_DECLARE
-				&& file_ast->child[i]->kind != ZEND_AST_MODULE) {
+				&& !(allow_leading_module && file_ast->child[i]->kind == ZEND_AST_MODULE)) {
 			return FAILURE;
 		}
 		i++;
@@ -7880,7 +7880,7 @@ static void zend_compile_declare(const zend_ast *ast) /* {{{ */
 			zval_ptr_dtor_nogc(&value_zv);
 		} else if (zend_string_equals_literal_ci(name, "encoding")) {
 
-			if (FAILURE == zend_is_first_statement(ast, /* allow_nop */ false)) {
+			if (FAILURE == zend_is_first_statement(ast, /* allow_nop */ false, /* allow_leading_module */ true)) {
 				zend_error_noreturn(E_COMPILE_ERROR, "Encoding declaration must be "
 					"the very first statement in the script");
 			}
@@ -7892,7 +7892,7 @@ static void zend_compile_declare(const zend_ast *ast) /* {{{ */
 		} else if (zend_string_equals_literal_ci(name, "strict_types")) {
 			zval value_zv;
 
-			if (FAILURE == zend_is_first_statement(ast, /* allow_nop */ true)) {
+			if (FAILURE == zend_is_first_statement(ast, /* allow_nop */ true, /* allow_leading_module */ true)) {
 				zend_error_noreturn(E_COMPILE_ERROR, "strict_types declaration must be "
 					"the very first statement in the script");
 			}
@@ -10753,7 +10753,7 @@ static void zend_compile_namespace(const zend_ast *ast) /* {{{ */
 
 	bool is_first_namespace = (!with_bracket && !FC(current_namespace))
 		|| (with_bracket && !FC(has_bracketed_namespaces));
-	if (is_first_namespace && FAILURE == zend_is_first_statement(ast, /* allow_nop */ true)) {
+	if (is_first_namespace && FAILURE == zend_is_first_statement(ast, /* allow_nop */ true, /* allow_leading_module */ true)) {
 		zend_error_noreturn(E_COMPILE_ERROR, "Namespace declaration statement has to be "
 			"the very first statement or after any declare call in the script");
 	}
@@ -10943,6 +10943,13 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 			"This file already declares membership in module \"%s\"; join a nested module "
 			"directly with \"module %s::%s;\" instead of a second module statement",
 			ZSTR_VAL(parent_module), ZSTR_VAL(parent_module), ZSTR_VAL(raw_name));
+	}
+
+	if (!stmt_ast
+	 && FAILURE == zend_is_first_statement(ast, /* allow_nop */ true, /* allow_leading_module */ false)) {
+		zend_error_noreturn(E_COMPILE_ERROR,
+			"A module membership declaration (\"module %s;\") must be the first statement in "
+			"the file (only a leading declare() may precede it)", ZSTR_VAL(raw_name));
 	}
 
 	zend_string *name;
