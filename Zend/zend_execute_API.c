@@ -1344,8 +1344,10 @@ ZEND_API zend_class_entry *zend_lookup_class_ex(zend_string *name, zend_string *
 
 	/* Verify class name before passing it to the autoloader. */
 	if (!key && !ZSTR_HAS_CE_CACHE(name) && !zend_is_valid_class_name(name)) {
-		zend_string_release_ex(lc_name, 0);
-		return NULL;
+		if (!zend_memnstr(ZSTR_VAL(name), "::", 2, ZSTR_VAL(name) + ZSTR_LEN(name))) {
+			zend_string_release_ex(lc_name, 0);
+			return NULL;
+		}
 	}
 
 	if (zend_hash_add_empty_element(&EG(autoload_current_classnames), lc_name) == NULL) {
@@ -2010,6 +2012,31 @@ ZEND_API bool zend_module_runtime_access_denied(const zend_class_entry *ce)
 		}
 	}
 	return false;
+}
+
+ZEND_API zend_string *zend_module_member_canonical_name(
+		const zend_class_entry *module_ce, zend_string *member_name)
+{
+	if (!(module_ce->ce_flags & ZEND_ACC_MODULE)) {
+		return NULL;
+	}
+	zend_string *lc_mod = zend_string_tolower(module_ce->name);
+	zend_php_module *mod = zend_lookup_module(lc_mod);
+	zend_string_release(lc_mod);
+	if (!mod) {
+		return NULL;
+	}
+	zend_string *canonical = zend_string_concat3(
+		ZSTR_VAL(module_ce->name), ZSTR_LEN(module_ce->name), "::", 2,
+		ZSTR_VAL(member_name), ZSTR_LEN(member_name));
+	zend_string *lc_canonical = zend_string_tolower(canonical);
+	bool is_member = zend_hash_exists(&mod->members, lc_canonical);
+	zend_string_release(lc_canonical);
+	if (!is_member) {
+		zend_string_release(canonical);
+		return NULL;
+	}
+	return canonical;
 }
 
 zend_class_entry *zend_fetch_class_by_name(zend_string *class_name, zend_string *key, uint32_t fetch_type) /* {{{ */
