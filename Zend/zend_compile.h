@@ -114,6 +114,8 @@ typedef struct _zend_file_context {
 	bool in_namespace;
 	bool has_bracketed_namespaces;
 
+	zend_string *current_module;
+
 	HashTable *imports;
 	HashTable *imports_function;
 	HashTable *imports_const;
@@ -131,6 +133,18 @@ typedef union _zend_parser_stack_elem {
 
 void zend_compile_top_stmt(zend_ast *ast);
 void zend_const_expr_to_zval(zval *result, zend_ast **ast_ptr, bool allow_dynamic);
+
+typedef struct _zend_php_module {
+	zend_string *name;
+	zend_string *lc_name;
+	HashTable members;
+} zend_php_module;
+
+#define ZEND_MODULE_MEMBER_PUBLIC   1
+#define ZEND_MODULE_MEMBER_INTERNAL 2
+
+ZEND_API zend_php_module *zend_register_module(zend_string *name);
+ZEND_API zend_php_module *zend_lookup_module(zend_string *lc_name);
 
 typedef int (*user_opcode_handler_t) (zend_execute_data *execute_data);
 
