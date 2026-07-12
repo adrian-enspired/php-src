@@ -2257,6 +2257,10 @@ zend_ast *zend_negate_num_string(zend_ast *ast) /* {{{ */
 
 static void zend_verify_namespace(void) /* {{{ */
 {
+	/* Module code is exempt from the "no code outside namespace {}" rule. */
+	if (FC(current_module)) {
+		return;
+	}
 	if (FC(has_bracketed_namespaces) && !FC(in_namespace)) {
 		zend_error_noreturn(E_COMPILE_ERROR, "No code may exist outside of namespace {}");
 	}
@@ -13036,7 +13040,8 @@ void zend_compile_top_stmt(zend_ast *ast) /* {{{ */
 	} else {
 		zend_compile_stmt(ast);
 	}
-	if (ast->kind != ZEND_AST_NAMESPACE && ast->kind != ZEND_AST_HALT_COMPILER) {
+	if (ast->kind != ZEND_AST_NAMESPACE && ast->kind != ZEND_AST_HALT_COMPILER
+			&& ast->kind != ZEND_AST_MODULE) {
 		zend_verify_namespace();
 	}
 }
