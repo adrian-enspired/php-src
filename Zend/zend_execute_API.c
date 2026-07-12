@@ -1355,6 +1355,51 @@ ZEND_API zend_class_entry *zend_lookup_class_ex(zend_string *name, zend_string *
 		return NULL;
 	}
 
+	{
+		const char *sep = zend_memnstr(ZSTR_VAL(lc_name), "::", 2,
+			ZSTR_VAL(lc_name) + ZSTR_LEN(lc_name));
+		if (sep) {
+			size_t mod_len = sep - ZSTR_VAL(lc_name);
+			zend_string *mod_lc = zend_string_init(ZSTR_VAL(lc_name), mod_len, 0);
+
+			if (!zend_lookup_module(mod_lc)) {
+				zend_string *mod_name = zend_string_init(ZSTR_VAL(name), mod_len, 0);
+				zend_autoload(mod_name, mod_lc);
+				zend_string_release_ex(mod_name, 0);
+				zv = zend_hash_find(EG(class_table), lc_name);
+			}
+
+			if (!zv) {
+				zend_string *bs_name = zend_string_dup(name, 0);
+				char *p = ZSTR_VAL(bs_name);
+				char *e = p + ZSTR_LEN(bs_name);
+				for (; p < e - 1; p++) {
+					if (p[0] == ':' && p[1] == ':') { *p = '\\'; memmove(p + 1, p + 2, e - (p + 2)); e--; break; }
+				}
+				bs_name = zend_string_truncate(bs_name, e - ZSTR_VAL(bs_name), 0);
+				zend_string *bs_lc = zend_string_tolower(bs_name);
+				zend_autoload(bs_name, bs_lc);
+				zend_string_release_ex(bs_name, 0);
+				zend_string_release_ex(bs_lc, 0);
+				zv = zend_hash_find(EG(class_table), lc_name);
+			}
+
+			zend_string_release_ex(mod_lc, 0);
+			zend_hash_del(&EG(autoload_current_classnames), lc_name);
+			if (!key) {
+				zend_string_release_ex(lc_name, 0);
+			}
+			if (zv) {
+				ce = (zend_class_entry *) Z_PTR_P(zv);
+				if (ce_cache) {
+					SET_CE_CACHE(ce_cache, ce);
+				}
+				return ce;
+			}
+			return NULL;
+		}
+	}
+
 	if (ZSTR_VAL(name)[0] == '\\') {
 		autoload_name = zend_string_init(ZSTR_VAL(name) + 1, ZSTR_LEN(name) - 1, 0);
 	} else {
