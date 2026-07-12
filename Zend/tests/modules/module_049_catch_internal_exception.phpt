@@ -9,13 +9,15 @@ or a module could throw an exception type no external caller can name and catch.
 <?php
 module Bank {
     internal class Overdraft extends \RuntimeException {}
-    public static function withdraw(int $cents): void {
-        if ($cents > 100) { throw new module::Overdraft("insufficient funds"); }
+    public class Api {
+        public static function withdraw(int $cents): void {
+            if ($cents > 100) { throw new module::Overdraft("insufficient funds"); }
+        }
     }
 }
 
 try {
-    Bank::withdraw(500);
+    Bank::Api::withdraw(500);
     echo "no throw\n";
 } catch (Bank::Overdraft $e) {
     echo "caught: ", $e->getMessage(), "\n";
@@ -24,7 +26,7 @@ try {
 }
 
 try {
-    Bank::withdraw(500);
+    Bank::Api::withdraw(500);
 } catch (\LogicException | Bank::Overdraft $e) {
     echo "union caught: ", get_class($e), "\n";
 }

@@ -8,7 +8,6 @@ module Outer {
 
     public module Inner {
         public const IV = "inner";
-        public static function make(): string { return "inner-make"; }
         public class Gadget {
             public function who(): string { return "gadget"; }
             public static function tag(): string { return "g"; }
@@ -22,7 +21,6 @@ var_dump(new Outer::Widget instanceof Outer::Widget);
 var_dump(class_exists("Outer::Inner"));
 
 echo Outer::Inner::IV, "\n";
-echo Outer::Inner::make(), "\n";
 
 echo Outer::Inner::Gadget::tag(), "\n";
 echo (new Outer::Inner::Gadget)->who(), "\n";
@@ -35,7 +33,6 @@ outer
 bool(true)
 bool(true)
 inner
-inner-make
 g
 gadget
 Outer::Inner :: Outer::Inner::Gadget

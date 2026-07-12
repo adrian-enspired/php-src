@@ -6,13 +6,11 @@ module Billing {
     internal const SECRET = 42;
     public const OPEN = 1;
 
-    public static function reveal(): int { return module::SECRET; }
     public class Reader {
         public function read(): int { return module::SECRET; }
     }
 }
 
-echo Billing::reveal(), "\n";
 echo (new Billing::Reader())->read(), "\n";
 echo Billing::OPEN, "\n";
 
@@ -25,7 +23,6 @@ try { echo constant("Billing::SECRET"); } catch (\Error $e) { echo $e->getMessag
 echo "reflection: ", (new ReflectionClassConstant("Billing", "SECRET"))->getValue(), "\n";
 ?>
 --EXPECT--
-42
 42
 1
 static: Cannot access internal module constant Billing::SECRET from outside its module

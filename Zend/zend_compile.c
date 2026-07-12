@@ -11059,19 +11059,16 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 			}
 
 			if (decl->kind == ZEND_AST_METHOD) {
-				if (visibility == ZEND_MODULE_MEMBER_INTERNAL) {
-					((zend_ast_decl *) decl)->flags |= ZEND_ACC_MODULE_INTERNAL;
-				}
-				backing_stmts = zend_ast_list_add(backing_stmts, decl);
-				continue;
+				zend_error_noreturn(E_COMPILE_ERROR,
+					"Module-level static functions are not supported "
+					"(deferred to a future proposal); a module may declare classes, "
+					"interfaces, enums, traits, constants, and nested modules");
 			}
-
 			if (decl->kind == ZEND_AST_PROP_GROUP) {
-				if (visibility == ZEND_MODULE_MEMBER_INTERNAL) {
-					decl->attr |= ZEND_ACC_MODULE_INTERNAL_MEMBER;
-				}
-				backing_stmts = zend_ast_list_add(backing_stmts, decl);
-				continue;
+				zend_error_noreturn(E_COMPILE_ERROR,
+					"Module-level static properties are not supported "
+					"(deferred to a future proposal); a module may declare classes, "
+					"interfaces, enums, traits, constants, and nested modules");
 			}
 
 			if (zend_ast_is_decl(decl)) {

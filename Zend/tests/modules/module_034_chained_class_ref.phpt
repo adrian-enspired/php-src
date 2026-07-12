@@ -15,10 +15,12 @@ module Outer {
             public class Cog { public function spin(): string { return "spin"; } }
         }
 
-        public static function build(): string {
-            return (new module::Gadget)->who()
-                 . "/" . module::Gadget::make()
-                 . "/" . (new module::Secret)->s();
+        public class Api {
+            public static function build(): string {
+                return (new module::Gadget)->who()
+                     . "/" . module::Gadget::make()
+                     . "/" . (new module::Secret)->s();
+            }
         }
     }
 }
@@ -34,7 +36,7 @@ echo (new Ext)->tag(), "\n";
 function useit(Outer::Inner::Base $b): Outer::Inner::Base { return $b; }
 echo useit(new Outer::Inner::Base)->tag(), "\n";
 
-echo Outer::Inner::build(), "\n";
+echo Outer::Inner::Api::build(), "\n";
 
 try {
     new Outer::Inner::Secret();

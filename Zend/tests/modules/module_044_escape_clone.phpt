@@ -10,13 +10,15 @@ module M {
     public class Freely {
         public int $n = 2;
     }
-    public static function make(): Widget { return new module::Widget; }
-    public static function makeFreely(): Freely { return new module::Freely; }
-    public static function cloneInside(Widget $w): Widget { return clone $w; }
+    public class Api {
+        public static function make(): Widget { return new module::Widget; }
+        public static function makeFreely(): Freely { return new module::Freely; }
+        public static function cloneInside(Widget $w): Widget { return clone $w; }
+    }
 }
 
-$w = M::make();
-$f = M::makeFreely();
+$w = M::Api::make();
+$f = M::Api::makeFreely();
 
 try { $c = clone $w; echo "opcode: cloned\n"; }
 catch (\Error $e) { echo "opcode: ", $e->getMessage(), "\n"; }
@@ -24,7 +26,7 @@ catch (\Error $e) { echo "opcode: ", $e->getMessage(), "\n"; }
 try { $c = clone($w); echo "fn: cloned\n"; }
 catch (\Error $e) { echo "fn: ", $e->getMessage(), "\n"; }
 
-$ci = M::cloneInside($w);
+$ci = M::Api::cloneInside($w);
 echo "inside: cloned n=", $ci->n, "\n";
 
 $fc = clone $f;
