@@ -3036,12 +3036,29 @@ static zend_string *zend_try_module_chain_class(zend_ast *class_ast) /* {{{ */
 }
 /* }}} */
 
+static bool zend_module_type_name_is_own_nonpublic(zend_string *tname);
+
+static void zend_module_guard_public_trait_ref(zend_string *resolved)
+{
+	zend_class_entry *cur = CG(active_class_entry);
+	if (cur && (cur->ce_flags & ZEND_ACC_TRAIT)
+	 && !(cur->ce_flags2 & ZEND_ACC2_MODULE_INTERNAL)
+	 && zend_module_type_name_is_own_nonpublic(resolved)) {
+		zend_error_noreturn(E_COMPILE_ERROR,
+			"A public trait may not access the internal module member \"%s\" in its body; "
+			"the access fails when the trait is used outside module \"%s\" -- declare the "
+			"trait `internal`, or reference only public members",
+			ZSTR_VAL(resolved), ZSTR_VAL(FC(current_module)));
+	}
+}
+
 static void zend_compile_class_ref(znode *result, zend_ast *name_ast, uint32_t fetch_flags) /* {{{ */
 {
 	uint32_t fetch_type;
 
 	zend_string *module_chain = zend_try_module_chain_class(name_ast);
 	if (module_chain) {
+		zend_module_guard_public_trait_ref(module_chain);
 		result->op_type = IS_CONST;
 		ZVAL_STR(&result->u.constant, module_chain);
 		return;
@@ -3063,8 +3080,10 @@ static void zend_compile_class_ref(znode *result, zend_ast *name_ast, uint32_t f
 			fetch_type = zend_get_class_fetch_type(name);
 
 			if (fetch_type == ZEND_FETCH_CLASS_DEFAULT) {
+				zend_string *_rn = zend_resolve_class_name(name, ZEND_NAME_FQ);
+				zend_module_guard_public_trait_ref(_rn);
 				result->op_type = IS_CONST;
-				ZVAL_STR(&result->u.constant, zend_resolve_class_name(name, ZEND_NAME_FQ));
+				ZVAL_STR(&result->u.constant, _rn);
 			} else {
 				zend_ensure_valid_class_fetch_type(fetch_type);
 				result->op_type = IS_UNUSED;
@@ -3081,15 +3100,19 @@ static void zend_compile_class_ref(znode *result, zend_ast *name_ast, uint32_t f
 
 	/* Fully qualified names are always default refs */
 	if (name_ast->attr == ZEND_NAME_FQ) {
+		zend_string *_rn = zend_resolve_class_name_ast(name_ast);
+		zend_module_guard_public_trait_ref(_rn);
 		result->op_type = IS_CONST;
-		ZVAL_STR(&result->u.constant, zend_resolve_class_name_ast(name_ast));
+		ZVAL_STR(&result->u.constant, _rn);
 		return;
 	}
 
 	fetch_type = zend_get_class_fetch_type(zend_ast_get_str(name_ast));
 	if (ZEND_FETCH_CLASS_DEFAULT == fetch_type) {
+		zend_string *_rn = zend_resolve_class_name_ast(name_ast);
+		zend_module_guard_public_trait_ref(_rn);
 		result->op_type = IS_CONST;
-		ZVAL_STR(&result->u.constant, zend_resolve_class_name_ast(name_ast));
+		ZVAL_STR(&result->u.constant, _rn);
 	} else {
 		zend_ensure_valid_class_fetch_type(fetch_type);
 		result->op_type = IS_UNUSED;
@@ -6189,13 +6212,17 @@ static bool zend_module_type_name_is_own_nonpublic(zend_string *tname)
 	zend_string *lc_owner = zend_string_tolower(cur);
 	zend_php_module *m = zend_lookup_module(lc_owner);
 	zend_string_release(lc_owner);
-	if (!m) {
-		return false;
-	}
 	zend_string *lc = zend_string_tolower(tname);
-	void *vis = zend_hash_find_ptr(&m->members, lc);
+	void *vis = m ? zend_hash_find_ptr(&m->members, lc) : NULL;
+	bool result;
+	if (vis) {
+		result = ((uintptr_t) vis == ZEND_MODULE_MEMBER_INTERNAL);
+	} else {
+		zend_class_entry *ce = zend_hash_find_ptr(CG(class_table), lc);
+		result = (ce && (ce->ce_flags2 & ZEND_ACC2_MODULE_INTERNAL));
+	}
 	zend_string_release(lc);
-	return !(vis && (uintptr_t) vis == ZEND_MODULE_MEMBER_PUBLIC);
+	return result;
 }
 
 static void zend_module_check_public_surface_type(const zend_type type, const char *where)
