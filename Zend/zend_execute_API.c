@@ -2081,7 +2081,9 @@ zend_class_entry *zend_fetch_class_by_name(zend_string *class_name, zend_string 
 		report_class_fetch_error(class_name, fetch_type);
 		return NULL;
 	}
-	if (!(fetch_type & ZEND_FETCH_CLASS_SILENT)
+	/* SILENT fetches (catch, instanceof) are not gated: identity, not use. NO_MODULE_GATE: trait
+	 * use is gated at binding, against the using class. */
+	if (!(fetch_type & (ZEND_FETCH_CLASS_SILENT | ZEND_FETCH_CLASS_NO_MODULE_GATE))
 	 && UNEXPECTED(zend_module_runtime_access_denied(ce))) {
 		zend_throw_error(NULL,
 			"Cannot access internal module member \"%s\" from outside its module", ZSTR_VAL(class_name));

@@ -3599,13 +3599,24 @@ ZEND_API zend_class_entry *zend_do_link_class(zend_class_entry *ce, zend_string 
 
 		for (i = 0; i < ce->num_traits; i++) {
 			zend_class_entry *trait = zend_fetch_class_by_name(ce->trait_names[i].name,
-				ce->trait_names[i].lc_name, ZEND_FETCH_CLASS_TRAIT | ZEND_FETCH_CLASS_EXCEPTION);
+				ce->trait_names[i].lc_name,
+				ZEND_FETCH_CLASS_TRAIT | ZEND_FETCH_CLASS_EXCEPTION | ZEND_FETCH_CLASS_NO_MODULE_GATE);
 			if (UNEXPECTED(trait == NULL)) {
 				free_alloca(traits_and_interfaces, use_heap);
 				return NULL;
 			}
 			if (UNEXPECTED(!(trait->ce_flags & ZEND_ACC_TRAIT))) {
 				zend_throw_error(NULL, "%pS cannot use %pS - it is not a trait", ce->name, trait->name);
+				free_alloca(traits_and_interfaces, use_heap);
+				return NULL;
+			}
+			/* Checked against the using class: trait binding runs in whatever scope declares the
+			 * class. */
+			if (UNEXPECTED(trait->ce_flags2 & ZEND_ACC2_MODULE_INTERNAL)
+			 && !zend_module_scope_allows(trait, ce)) {
+				zend_throw_error(NULL,
+					"Cannot access internal module member \"%s\" from outside its module",
+					ZSTR_VAL(trait->name));
 				free_alloca(traits_and_interfaces, use_heap);
 				return NULL;
 			}
