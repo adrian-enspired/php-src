@@ -3045,9 +3045,9 @@ static void zend_module_guard_public_trait_ref(zend_string *resolved)
 	 && !(cur->ce_flags2 & ZEND_ACC2_MODULE_INTERNAL)
 	 && zend_module_type_name_is_own_nonpublic(resolved)) {
 		zend_error_noreturn(E_COMPILE_ERROR,
-			"A public trait may not access the internal module member \"%s\" in its body; "
-			"the access fails when the trait is used outside module \"%s\" -- declare the "
-			"trait `internal`, or reference only public members",
+			"A public trait's body may reference only public members of its module: \"%s\" "
+			"is not a public member of module \"%s\" (the reference fails when the trait is "
+			"used outside the module). \\-qualify a global name, or declare the trait `internal`",
 			ZSTR_VAL(resolved), ZSTR_VAL(FC(current_module)));
 	}
 }
@@ -6212,17 +6212,13 @@ static bool zend_module_type_name_is_own_nonpublic(zend_string *tname)
 	zend_string *lc_owner = zend_string_tolower(cur);
 	zend_php_module *m = zend_lookup_module(lc_owner);
 	zend_string_release(lc_owner);
-	zend_string *lc = zend_string_tolower(tname);
-	void *vis = m ? zend_hash_find_ptr(&m->members, lc) : NULL;
-	bool result;
-	if (vis) {
-		result = ((uintptr_t) vis == ZEND_MODULE_MEMBER_INTERNAL);
-	} else {
-		zend_class_entry *ce = zend_hash_find_ptr(CG(class_table), lc);
-		result = (ce && (ce->ce_flags2 & ZEND_ACC2_MODULE_INTERNAL));
+	if (!m) {
+		return false;
 	}
+	zend_string *lc = zend_string_tolower(tname);
+	void *vis = zend_hash_find_ptr(&m->members, lc);
 	zend_string_release(lc);
-	return result;
+	return !(vis && (uintptr_t) vis == ZEND_MODULE_MEMBER_PUBLIC);
 }
 
 static void zend_module_check_public_surface_type(const zend_type type, const char *where)
