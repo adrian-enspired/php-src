@@ -1464,6 +1464,12 @@ static void do_inherit_property(zend_property_info *parent_info, zend_string *ke
 			zend_error_noreturn(E_COMPILE_ERROR, "Cannot override final property %pS::$%pS",
 				parent_info->ce->name, key);
 		}
+		if (UNEXPECTED(parent_info->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER)
+		 && !zend_module_scope_allows(parent_info->ce, ce)) {
+			zend_error_noreturn(E_COMPILE_ERROR,
+				"Cannot override internal property %s::$%s from outside its module",
+				ZSTR_VAL(parent_info->ce->name), ZSTR_VAL(key));
+		}
 		if (!(parent_info->flags & ZEND_ACC_PRIVATE)) {
 			if (!(parent_info->ce->ce_flags & ZEND_ACC_INTERFACE)) {
 				child_info->prototype = parent_info->prototype;
