@@ -297,6 +297,8 @@ typedef struct _zend_oparray_context {
 #define ZEND_ACC_PUBLIC_SET              (1 << 10) /*     |     |  X  |     */
 #define ZEND_ACC_PROTECTED_SET           (1 << 11) /*     |     |  X  |     */
 #define ZEND_ACC_PRIVATE_SET             (1 << 12) /*     |     |  X  |     */
+/* Property is internal(set)                              |     |     |     */
+#define ZEND_ACC_MODULE_INTERNAL_SET     (1 << 13) /*     |     |  X  |     */
 /*                                                        |     |     |     */
 #define ZEND_ACC_MODULE_INTERNAL_MEMBER  (1 << 14) /*     |     |  X  |  X  */
 /*                                                        |     |     |     */
@@ -443,6 +445,7 @@ typedef struct _zend_oparray_context {
 
 #define ZEND_ACC_PPP_MASK  (ZEND_ACC_PUBLIC | ZEND_ACC_PROTECTED | ZEND_ACC_PRIVATE)
 #define ZEND_ACC_PPP_SET_MASK  (ZEND_ACC_PUBLIC_SET | ZEND_ACC_PROTECTED_SET | ZEND_ACC_PRIVATE_SET)
+#define ZEND_ACC_ALL_SET_MASK  (ZEND_ACC_PPP_SET_MASK | ZEND_ACC_MODULE_INTERNAL_SET)
 
 static zend_always_inline uint32_t zend_visibility_to_set_visibility(uint32_t visibility)
 {
