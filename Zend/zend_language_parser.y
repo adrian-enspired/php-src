@@ -421,17 +421,23 @@ top_statement:
 		'{' top_statement_list '}'
 			{ $$ = zend_ast_create(ZEND_AST_NAMESPACE, NULL, $4); }
 	|	T_MODULE namespace_declaration_name ';'
-			{ $$ = zend_ast_create(ZEND_AST_MODULE, $2, NULL);
+			{ $$ = zend_ast_create(ZEND_AST_MODULE, $2, NULL, NULL);
 			  RESET_DOC_COMMENT(); }
 	|	T_MODULE module_qualified_name ';'
-			{ $$ = zend_ast_create(ZEND_AST_MODULE, $2, NULL);
+			{ $$ = zend_ast_create(ZEND_AST_MODULE, $2, NULL, NULL);
 			  RESET_DOC_COMMENT(); }
 	|	T_MODULE namespace_declaration_name { RESET_DOC_COMMENT(); }
 		'{' module_member_list '}'
-			{ $$ = zend_ast_create(ZEND_AST_MODULE, $2, $5); }
+			{ $$ = zend_ast_create(ZEND_AST_MODULE, $2, $5, NULL); }
 	|	T_MODULE module_qualified_name { RESET_DOC_COMMENT(); }
 		'{' module_member_list '}'
-			{ $$ = zend_ast_create(ZEND_AST_MODULE, $2, $5); }
+			{ $$ = zend_ast_create(ZEND_AST_MODULE, $2, $5, NULL); }
+	|	attributes T_MODULE namespace_declaration_name { RESET_DOC_COMMENT(); }
+		'{' module_member_list '}'
+			{ $$ = zend_ast_create(ZEND_AST_MODULE, $3, $6, $1); }
+	|	attributes T_MODULE module_qualified_name { RESET_DOC_COMMENT(); }
+		'{' module_member_list '}'
+			{ $$ = zend_ast_create(ZEND_AST_MODULE, $3, $6, $1); }
 	|	T_USE mixed_group_use_declaration ';'		{ $$ = $2; }
 	|	T_USE use_type group_use_declaration ';'	{ $$ = $3; $$->attr = $2; }
 	|	T_USE use_declarations ';'					{ $$ = $2; $$->attr = ZEND_SYMBOL_CLASS; }
@@ -1518,13 +1524,18 @@ module_member:
 			{ $$ = $1; }
 	|	attributes module_member_inner
 			{ zend_ast *d = $2->child[0];
-			  if (d->kind == ZEND_AST_MODULE || d->kind == ZEND_AST_MODULE_CLAIM) {
+			  if (d->kind == ZEND_AST_MODULE && d->child[1] != NULL) {
+				  d->child[2] = $1;
+				  $$ = $2;
+			  } else if (d->kind == ZEND_AST_MODULE || d->kind == ZEND_AST_MODULE_CLAIM) {
 				  zend_error_noreturn(E_COMPILE_ERROR,
-					  "Attributes are not supported on a forward-declared or nested module member; "
+					  "Attributes are not supported on a forward-declared or nested module claim; "
 					  "place them on the member's definition instead");
+			  } else {
+				  $2->child[0] = zend_ast_with_attributes(d, $1);
+				  $$ = $2;
 			  }
-			  $2->child[0] = zend_ast_with_attributes(d, $1);
-			  $$ = $2; }
+			}
 ;
 
 module_member_inner:
@@ -1552,10 +1563,10 @@ module_member_inner:
 			  p->attr = ZEND_ACC_PUBLIC | ZEND_ACC_STATIC;
 			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, p); }
 	|	member_visibility T_MODULE namespace_declaration_name { RESET_DOC_COMMENT(); } '{' module_member_list '}'
-			{ zend_ast *m = zend_ast_create(ZEND_AST_MODULE, $3, $6);
+			{ zend_ast *m = zend_ast_create(ZEND_AST_MODULE, $3, $6, NULL);
 			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, m); }
 	|	member_visibility T_MODULE namespace_declaration_name ';'
-			{ zend_ast *m = zend_ast_create(ZEND_AST_MODULE, $3, NULL);
+			{ zend_ast *m = zend_ast_create(ZEND_AST_MODULE, $3, NULL, NULL);
 			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, m); }
 	|	member_visibility namespace_name ';'
 			{ zend_ast *c = zend_ast_create(ZEND_AST_MODULE_CLAIM, $2);

@@ -11322,6 +11322,19 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 
 		zend_string_release(FC(current_module));
 		FC(current_module) = parent_module;
+
+		/* Module attributes resolve in the enclosing scope, not the module. */
+		if (ast->child[2]) {
+			zend_string *lc_backing = zend_string_tolower(name);
+			zend_class_entry *bce = zend_hash_find_ptr(CG(class_table), lc_backing);
+			zend_string_release(lc_backing);
+			ZEND_ASSERT(bce && (bce->ce_flags & ZEND_ACC_MODULE));
+			zend_class_entry *prev_ce = CG(active_class_entry);
+			CG(active_class_entry) = bce;
+			zend_compile_attributes(&bce->attributes, ast->child[2], 0,
+				ZEND_ATTRIBUTE_TARGET_MODULE, 0);
+			CG(active_class_entry) = prev_ce;
+		}
 	} else if (parent_module) {
 		zend_string_release(parent_module);
 	}
