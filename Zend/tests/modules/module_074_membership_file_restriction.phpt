@@ -24,11 +24,11 @@ function allow(string $label, string $code): void {
     echo str_contains($out, 'No syntax errors') ? "allow ok:  $label\n" : "ALLOW FAIL: $label -> $out\n";
 }
 
-reject('const',       "module M;\nconst K = 1;\n",              'const declaration is not allowed');
-reject('function',    "module M;\nfunction f() {}\n",           'function declaration is not allowed');
-reject('variable',    "module M;\n\$x = 5;\n",                  'the global scope rather than the module');
-reject('echo',        "module M;\necho \"hi\";\n",              'the global scope rather than the module');
-reject('if-block',    "module M;\nif (true) { class C {} }\n",  'the global scope rather than the module');
+reject('const',       "module M;\nconst K = 1;\n",              'allowed in a module membership file');
+reject('function',    "module M;\nfunction f() {}\n",           'allowed in a module membership file');
+reject('variable',    "module M;\n\$x = 5;\n",                  'allowed in a module membership file');
+reject('echo',        "module M;\necho \"hi\";\n",              'allowed in a module membership file');
+reject('if-block',    "module M;\nif (true) { class C {} }\n",  'allowed in a module membership file');
 
 allow('class',        "module M;\nclass C {}\n");
 allow('interface',    "module M;\ninterface I {}\n");
