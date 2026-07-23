@@ -1,45 +1,43 @@
 --TEST--
-Modules: static access reaches a namespaced member of a NESTED module (Outer::Inner::Ns\Member::CONST)
+Modules (B): static access reaches a member of a NESTED module by its canonical (tail) name
 --FILE--
 <?php
 $dir = __DIR__ . '/nnm_tmp';
 @mkdir($dir);
 @mkdir("$dir/Outer");
 @mkdir("$dir/Outer/Inner");
-@mkdir("$dir/Outer/Inner/Auth");
 
 file_put_contents("$dir/Outer.php", "<?php\nmodule Outer {\n    public module Inner {\n        public Auth\\Checker;\n        internal Auth\\Secret;\n    }\n}\n");
-file_put_contents("$dir/Outer/Inner/Auth/Checker.php", "<?php\nmodule Outer::Inner;\nnamespace Auth;\nclass Checker { const OK = 'nested-ns-ok'; public static int \$count = 7; public static function run(): string { return 'ran'; } }\n");
-file_put_contents("$dir/Outer/Inner/Auth/Secret.php", "<?php\nmodule Outer::Inner;\nnamespace Auth;\nclass Secret { const KEY = 'k'; }\n");
+file_put_contents("$dir/Outer/Inner/Checker.php", "<?php\nmodule Outer::Inner;\nnamespace Auth;\nclass Checker { const OK = 'nested-ns-ok'; public static int \$count = 7; public static function run(): string { return 'ran'; } }\n");
+file_put_contents("$dir/Outer/Inner/Secret.php", "<?php\nmodule Outer::Inner;\nnamespace Auth;\nclass Secret { const KEY = 'k'; }\n");
 
 spl_autoload_register(function ($name) use ($dir) {
     $f = "$dir/" . str_replace('\\', '/', $name) . '.php';
     if (is_file($f)) require $f;
 });
 
-echo Outer::Inner::Auth\Checker::OK, "\n";
-echo Outer::Inner::Auth\Checker::run(), "\n";
-echo Outer::Inner::Auth\Checker::$count, "\n";
-echo Outer::Inner::Auth\Checker::class, "\n";
-echo (new Outer::Inner::Auth\Checker()) instanceof Outer::Inner::Auth\Checker ? "instanceof-ok\n" : "no\n";
+echo Outer::Inner::Checker::OK, "\n";
+echo Outer::Inner::Checker::run(), "\n";
+echo Outer::Inner::Checker::$count, "\n";
+echo Outer::Inner::Checker::class, "\n";
+echo (new Outer::Inner::Checker()) instanceof Outer::Inner::Checker ? "instanceof-ok\n" : "no\n";
 
-echo Outer::Inner::Auth\Secret::class, "\n";
-try { echo Outer::Inner::Auth\Secret::KEY; }
+echo Outer::Inner::Secret::class, "\n";
+try { echo Outer::Inner::Secret::KEY; }
 catch (\Error $e) { echo $e->getMessage(), "\n"; }
 ?>
 --CLEAN--
 <?php
 $dir = __DIR__ . '/nnm_tmp';
-@array_map('unlink', glob("$dir/Outer/Inner/Auth/*"));
-@array_map('unlink', glob("$dir/Outer/*.php"));
+@array_map('unlink', glob("$dir/Outer/Inner/*"));
 @array_map('unlink', glob("$dir/*.php"));
-@rmdir("$dir/Outer/Inner/Auth"); @rmdir("$dir/Outer/Inner"); @rmdir("$dir/Outer"); @rmdir($dir);
+@rmdir("$dir/Outer/Inner"); @rmdir("$dir/Outer"); @rmdir($dir);
 ?>
 --EXPECT--
 nested-ns-ok
 ran
 7
-Outer::Inner::Auth\Checker
+Outer::Inner::Checker
 instanceof-ok
-Outer::Inner::Auth\Secret
-Cannot access internal module member "Outer::Inner::Auth\Secret" from outside its module
+Outer::Inner::Secret
+Cannot access internal module member "Outer::Inner::Secret" from outside its module

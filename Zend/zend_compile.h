@@ -139,6 +139,7 @@ typedef struct _zend_php_module {
 	zend_string *name;
 	zend_string *lc_name;
 	HashTable members;
+	HashTable member_aliases;
 } zend_php_module;
 
 #define ZEND_MODULE_MEMBER_PUBLIC   1
@@ -147,6 +148,7 @@ typedef struct _zend_php_module {
 ZEND_API zend_php_module *zend_register_module(zend_string *name);
 ZEND_API zend_php_module *zend_lookup_module(zend_string *lc_name);
 ZEND_API void zend_declare_module_runtime(zend_string *name, HashTable *members);
+ZEND_API void zend_declare_module_member_alias_runtime(zend_string *projection, zend_string *canonical);
 ZEND_API bool zend_module_scope_allows(const zend_class_entry *member_ce, const zend_class_entry *scope);
 ZEND_API bool zend_module_scope_can_see_module(const zend_class_entry *module_ce, const zend_class_entry *scope);
 ZEND_API bool zend_module_runtime_access_denied(const zend_class_entry *ce);

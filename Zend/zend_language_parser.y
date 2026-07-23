@@ -426,13 +426,13 @@ top_statement:
 	|	T_MODULE module_qualified_name ';'
 			{ $$ = zend_ast_create(ZEND_AST_MODULE, $2, NULL, NULL);
 			  RESET_DOC_COMMENT(); }
-	|	T_MODULE namespace_declaration_name { RESET_DOC_COMMENT(); }
+	|	T_MODULE identifier { RESET_DOC_COMMENT(); }
 		'{' module_member_list '}'
 			{ $$ = zend_ast_create(ZEND_AST_MODULE, $2, $5, NULL); }
 	|	T_MODULE module_qualified_name { RESET_DOC_COMMENT(); }
 		'{' module_member_list '}'
 			{ $$ = zend_ast_create(ZEND_AST_MODULE, $2, $5, NULL); }
-	|	attributes T_MODULE namespace_declaration_name { RESET_DOC_COMMENT(); }
+	|	attributes T_MODULE identifier { RESET_DOC_COMMENT(); }
 		'{' module_member_list '}'
 			{ $$ = zend_ast_create(ZEND_AST_MODULE, $3, $6, $1); }
 	|	attributes T_MODULE module_qualified_name { RESET_DOC_COMMENT(); }
@@ -1527,7 +1527,8 @@ module_member:
 			  if (d->kind == ZEND_AST_MODULE && d->child[1] != NULL) {
 				  d->child[2] = $1;
 				  $$ = $2;
-			  } else if (d->kind == ZEND_AST_MODULE || d->kind == ZEND_AST_MODULE_CLAIM) {
+			  } else if (d->kind == ZEND_AST_MODULE || d->kind == ZEND_AST_MODULE_CLAIM
+					  || d->kind == ZEND_AST_MODULE_CLAIM_AS) {
 				  zend_error_noreturn(E_COMPILE_ERROR,
 					  "Attributes are not supported on a module's forward declaration; "
 					  "place them on the member's definition instead");
@@ -1570,6 +1571,9 @@ module_member_inner:
 			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, m); }
 	|	member_visibility namespace_name ';'
 			{ zend_ast *c = zend_ast_create(ZEND_AST_MODULE_CLAIM, $2);
+			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, c); }
+	|	member_visibility namespace_name T_AS identifier ';'
+			{ zend_ast *c = zend_ast_create(ZEND_AST_MODULE_CLAIM_AS, $2, $4);
 			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, c); }
 			/* namespace_name, not namespace_declaration_name: a semi_reserved claim could never be
 			 * defined. */

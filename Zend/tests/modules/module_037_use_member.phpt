@@ -7,7 +7,7 @@ module Billing {
     public class Invoice { public function tag(): string { return "invoice"; } }
     internal class Secret { public function s(): string { return "secret"; } }
 }
-module VendorName\User {
+module Account {
     public class Profile { public function tag(): string { return "profile"; } }
 }
 module Outer {
@@ -18,7 +18,7 @@ module Outer {
 
 use Billing::Ledger;
 use Billing::Invoice as Inv;
-use VendorName\User::Profile;
+use Account::Profile;
 use Outer::Inner::Gadget;
 
 echo (new Ledger)->tag(), "\n";

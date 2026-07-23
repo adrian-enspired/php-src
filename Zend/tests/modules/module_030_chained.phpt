@@ -2,7 +2,7 @@
 Modules: chained "Module::Class::member" (static method / constant / property)
 --FILE--
 <?php
-module Vendor\App {
+module App {
     public class Service {
         public const TAG = "svc";
         public static int $count = 0;
@@ -13,13 +13,13 @@ module Vendor\App {
     }
 }
 
-echo Vendor\App::Service::make(), "\n";
-echo Vendor\App::Service::TAG, "\n";
-echo Vendor\App::Service::$count, "\n";
-Vendor\App::Service::$count = 5;
-echo Vendor\App::Service::$count, "\n";
+echo App::Service::make(), "\n";
+echo App::Service::TAG, "\n";
+echo App::Service::$count, "\n";
+App::Service::$count = 5;
+echo App::Service::$count, "\n";
 
-echo Vendor\App::Registry::tag(), "\n";
+echo App::Registry::tag(), "\n";
 ?>
 --EXPECT--
 made

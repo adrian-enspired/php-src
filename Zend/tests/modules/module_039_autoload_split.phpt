@@ -17,7 +17,8 @@ spl_autoload_register(function ($name) use ($dir) {
     $map = [
         'Shop'               => "$dir/Shop.def.php",
         'Shop\\GuestUser'    => "$dir/Shop.GuestUser.php",
-        'Shop\\Auth\\Checker'=> "$dir/Shop.Auth.Checker.php",
+        'Shop\\Checker'      => "$dir/Shop.Auth.Checker.php",
+        'Auth\\Checker'      => "$dir/Shop.Auth.Checker.php",
         'Outer'              => "$dir/Outer.def.php",
         'Outer\\Inner\\Gadget' => "$dir/Outer.Inner.Gadget.php",
         'Outer\\Inner\\Secret' => "$dir/Outer.Inner.Secret.php",
@@ -28,7 +29,7 @@ spl_autoload_register(function ($name) use ($dir) {
 echo (new Shop::GuestUser)->t(), "\n";
 echo (new Outer::Inner::Gadget)->w(), "\n";
 
-try { new Shop::Auth\Checker(); echo "LEAKED\n"; }
+try { new Shop::Checker(); echo "LEAKED\n"; }
 catch (\Error $e) { echo $e->getMessage(), "\n"; }
 try { new Outer::Inner::Secret(); echo "LEAKED\n"; }
 catch (\Error $e) { echo $e->getMessage(), "\n"; }
@@ -42,5 +43,5 @@ $dir = __DIR__ . '/al_tmp';
 --EXPECT--
 guest
 gadget
-Cannot access internal module member "Shop::Auth\Checker" from outside its module
+Cannot access internal module member "Shop::Checker" from outside its module
 Cannot access internal module member "Outer::Inner::Secret" from outside its module

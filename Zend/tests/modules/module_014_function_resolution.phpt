@@ -2,7 +2,7 @@
 Modules: function/constant name resolution keeps global fallback inside a module
 --FILE--
 <?php
-module Vendor\App {
+module App {
     public class Service {
         public function bare(): string {
             return strtoupper(trim("  ok  ")) . strlen("abcd");
@@ -16,7 +16,7 @@ module Vendor\App {
     }
 }
 
-$s = new Vendor\App::Service();
+$s = new App::Service();
 echo $s->bare(), "\n";
 echo $s->rooted(), "\n";
 echo $s->globalConst(), "\n";
