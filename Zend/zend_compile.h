@@ -116,6 +116,7 @@ typedef struct _zend_file_context {
 
 	zend_string *current_module;
 	bool current_member_internal;
+	bool in_module_block;
 
 	HashTable *imports;
 	HashTable *imports_function;
@@ -139,7 +140,7 @@ typedef struct _zend_php_module {
 	zend_string *name;
 	zend_string *lc_name;
 	HashTable members;
-	HashTable member_aliases;
+	HashTable member_handles;
 } zend_php_module;
 
 #define ZEND_MODULE_MEMBER_PUBLIC   1
@@ -152,6 +153,7 @@ ZEND_API void zend_declare_module_member_alias_runtime(zend_string *projection, 
 ZEND_API bool zend_module_scope_allows(const zend_class_entry *member_ce, const zend_class_entry *scope);
 ZEND_API bool zend_module_scope_can_see_module(const zend_class_entry *module_ce, const zend_class_entry *scope);
 ZEND_API bool zend_module_runtime_access_denied(const zend_class_entry *ce);
+ZEND_API bool zend_module_member_is_internal(const zend_class_entry *ce);
 ZEND_API zend_string *zend_module_member_canonical_name(const zend_class_entry *module_ce, zend_string *member_name);
 ZEND_API zend_ast *zend_ast_create_module_qualified_name(zend_ast *module_ast, zend_ast *member_ast);
 ZEND_API zend_ast *zend_ast_create_module_self_qualified_name(zend_ast *member_ast);
@@ -375,6 +377,8 @@ typedef struct _zend_oparray_context {
 /* =========================                              |     |     |     */
 /*                                                        |     |     |     */
 #define ZEND_ACC2_MODULE_INTERNAL        (1 << 0) /*   X  |     |     |     */
+/*                                                        |     |     |     */
+#define ZEND_ACC2_MODULE_VIS_UNKNOWN     (1 << 1) /*   X  |     |     |     */
 /*                                                        |     |     |     */
 /* ==============                                         |     |     |     */
 /*                                                        |     |     |     */

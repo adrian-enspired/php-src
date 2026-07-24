@@ -52,4 +52,4 @@ $dir = __DIR__ . '/mod008';
 [autoload] Vendor\User
 adrian Vendor\User::Profile
 [autoload] Vendor\User\PasswordChecker
-checker Vendor\User::PasswordChecker
+checker Vendor\User::Auth\PasswordChecker

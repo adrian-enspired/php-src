@@ -2008,12 +2008,41 @@ static zend_class_entry *zend_module_current_user_scope(void)
 	return (ex && ex->func) ? ex->func->common.scope : NULL;
 }
 
+ZEND_API bool zend_module_member_is_internal(const zend_class_entry *ce)
+{
+	uint32_t f = ce->ce_flags2;
+	if (EXPECTED(!(f & ZEND_ACC2_MODULE_VIS_UNKNOWN))) {
+		return (f & ZEND_ACC2_MODULE_INTERNAL) != 0;
+	}
+	const char *val = ZSTR_VAL(ce->name);
+	const char *end = val + ZSTR_LEN(ce->name);
+	const char *last = NULL;
+	for (const char *p = zend_memnstr(val, "::", 2, end); p;
+			p = zend_memnstr(p + 2, "::", 2, end)) {
+		last = p;
+	}
+	if (!last) {
+		return true;
+	}
+	zend_string *lc_mod = zend_string_alloc((size_t) (last - val), 0);
+	zend_str_tolower_copy(ZSTR_VAL(lc_mod), val, (size_t) (last - val));
+	zend_php_module *mod = zend_lookup_module(lc_mod);
+	zend_string_release(lc_mod);
+	if (!mod) {
+		return true;
+	}
+	zend_string *lc_canon = zend_string_tolower(ce->name);
+	void *vis = zend_hash_find_ptr(&mod->members, lc_canon);
+	zend_string_release(lc_canon);
+	return (!vis || (uintptr_t) vis == ZEND_MODULE_MEMBER_INTERNAL);
+}
+
 ZEND_API bool zend_module_runtime_access_denied(const zend_class_entry *ce)
 {
 	bool have_scope = false;
 	zend_class_entry *scope = NULL;
 
-	if (UNEXPECTED(ce->ce_flags2 & ZEND_ACC2_MODULE_INTERNAL)) {
+	if (UNEXPECTED(zend_module_member_is_internal(ce))) {
 		scope = zend_module_current_user_scope();
 		have_scope = true;
 		bool ok = (ce->ce_flags & ZEND_ACC_MODULE)

@@ -1,12 +1,12 @@
 --TEST--
 Modules: a membership declaration ("module X;") must be the first statement in the file
 --DESCRIPTION--
-A `module X;` membership declaration is a mode switch that owns the rest of the file, so it
-must come first (only a leading declare() may precede it). This keeps a file to a single
-form — either brace-delimited blocks, or one membership file — and forbids a definition
-block (or code, or a namespace) being followed by a membership "mode switch". The intended
-patterns `module X; namespace Y;` and `module X; module Inner { … }` keep the membership
-first and remain valid.
+A `module X;` membership declaration owns the rest of the file, so it must come first (only a
+leading declare() may precede it). Decision C: a membership file is MODULE-FIRST — the directive
+establishes the file's base namespace, so a `namespace` BEFORE it is rejected while a relative
+`namespace N;` AFTER it is the intended form. Definition blocks, code, or a namespace preceding
+the directive are all rejected; `module X; namespace N;` and `module X; module Inner { … }` are
+valid.
 --SKIPIF--
 <?php if (!function_exists('shell_exec')) die('skip shell_exec disabled'); ?>
 --FILE--
@@ -24,8 +24,9 @@ var_dump(compiles('module M { W; } module M; class W {}'));
 var_dump(compiles('module M { W; } module N; class Q {}'));
 var_dump(compiles('echo "x"; module M; class Y {}'));
 var_dump(compiles('namespace A {} module M; class Z {}'));
+var_dump(compiles('namespace A; module M; class Y {}'));
 
-echo "-- allowed: membership first, optionally after declare, then namespace / nested block --\n";
+echo "-- allowed: membership first, then relative namespace / nested block --\n";
 var_dump(compiles('module M; class Y {}'));
 var_dump(compiles('declare(strict_types=1); module M; class Y {}'));
 var_dump(compiles('module M; namespace A; class Y {}'));
@@ -37,7 +38,8 @@ bool(false)
 bool(false)
 bool(false)
 bool(false)
--- allowed: membership first, optionally after declare, then namespace / nested block --
+bool(false)
+-- allowed: membership first, then relative namespace / nested block --
 bool(true)
 bool(true)
 bool(true)
