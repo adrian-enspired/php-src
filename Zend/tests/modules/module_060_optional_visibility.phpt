@@ -32,7 +32,6 @@ var_dump(new M::Inner::G() instanceof M::Inner::G);
 
 $r = new ReflectionModule("M");
 echo $r->getSymbolVisibility("M::A"), " ", $r->getSymbolVisibility("M::X"), "\n";
-var_dump((new ReflectionClass("M::A"))->isModuleInternal());
 
 try { new M::X(); echo "X LEAK\n"; }
 catch (\Error $e) { echo $e->getMessage(), "\n"; }
@@ -45,5 +44,4 @@ hi
 41
 bool(true)
 public internal
-bool(false)
 Cannot access internal module member "M::X" from outside its module

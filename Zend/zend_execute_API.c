@@ -1416,6 +1416,26 @@ ZEND_API zend_class_entry *zend_lookup_class_ex(zend_string *name, zend_string *
 					zend_string_release_ex(bs_name, 0);
 					zend_string_release_ex(bs_lc, 0);
 					zv = zend_hash_find(EG(class_table), lc_name);
+					if (!zv) {
+						const char *last_sep = first_sep;
+						for (const char *p = first_sep; p != NULL;
+								p = zend_memnstr(p + 2, "::", 2, lend)) {
+							last_sep = p;
+						}
+						zend_string *cmod_lc = zend_string_init(val, (size_t) (last_sep - val), 0);
+						zend_php_module *cmod = zend_lookup_module(cmod_lc);
+						zend_string_release_ex(cmod_lc, 0);
+						zend_string *nsname = cmod
+							? zend_hash_find_ptr(&cmod->member_projections, lc_name) : NULL;
+						if (nsname) {
+							zend_string *ns = zend_string_copy(nsname);
+							zend_string *ns_lc = zend_string_tolower(ns);
+							zend_autoload(ns, ns_lc);
+							zend_string_release_ex(ns, 0);
+							zend_string_release_ex(ns_lc, 0);
+							zv = zend_hash_find(EG(class_table), lc_name);
+						}
+					}
 				}
 				zend_hash_del(&EG(autoload_current_classnames), lc_name);
 				if (!key) {
@@ -2011,7 +2031,8 @@ static zend_class_entry *zend_module_current_user_scope(void)
 ZEND_API bool zend_module_member_is_internal(const zend_class_entry *ce)
 {
 	uint32_t f = ce->ce_flags2;
-	if (EXPECTED(!(f & ZEND_ACC2_MODULE_VIS_UNKNOWN))) {
+	bool is_module = (ce->ce_flags & ZEND_ACC_MODULE) != 0;
+	if (!is_module && EXPECTED(!(f & ZEND_ACC2_MODULE_VIS_UNKNOWN))) {
 		return (f & ZEND_ACC2_MODULE_INTERNAL) != 0;
 	}
 	const char *val = ZSTR_VAL(ce->name);
@@ -2022,7 +2043,7 @@ ZEND_API bool zend_module_member_is_internal(const zend_class_entry *ce)
 		last = p;
 	}
 	if (!last) {
-		return true;
+		return !is_module;
 	}
 	zend_string *lc_mod = zend_string_alloc((size_t) (last - val), 0);
 	zend_str_tolower_copy(ZSTR_VAL(lc_mod), val, (size_t) (last - val));
@@ -2039,39 +2060,46 @@ ZEND_API bool zend_module_member_is_internal(const zend_class_entry *ce)
 
 ZEND_API bool zend_module_runtime_access_denied(const zend_class_entry *ce)
 {
-	bool have_scope = false;
-	zend_class_entry *scope = NULL;
-
-	if (UNEXPECTED(zend_module_member_is_internal(ce))) {
-		scope = zend_module_current_user_scope();
-		have_scope = true;
-		bool ok = (ce->ce_flags & ZEND_ACC_MODULE)
-			? zend_module_scope_can_see_module(ce, scope)
-			: zend_module_scope_allows(ce, scope);
-		if (!ok) {
-			return true;
-		}
+	if (EXPECTED(!(ce->ce_flags2 &
+			(ZEND_ACC2_MODULE_MEMBER | ZEND_ACC2_MODULE_INTERNAL | ZEND_ACC2_MODULE_VIS_UNKNOWN)))) {
+		return false;
 	}
 
 	const char *val = ZSTR_VAL(ce->name);
 	const char *end = val + ZSTR_LEN(ce->name);
-	const char *first = zend_memnstr(val, "::", 2, end);
-	if (UNEXPECTED(first && zend_memnstr(first + 2, "::", 2, end))) {
-		for (const char *p = first; p; p = zend_memnstr(p + 2, "::", 2, end)) {
-			size_t plen = (size_t)(p - val);
-			zend_string *lc = zend_string_alloc(plen, 0);
-			zend_str_tolower_copy(ZSTR_VAL(lc), val, plen);
-			zend_class_entry *anc = zend_hash_find_ptr(EG(class_table), lc);
+	size_t full_len = ZSTR_LEN(ce->name);
+	bool have_scope = false;
+	zend_class_entry *scope = NULL;
+
+	for (const char *sep = zend_memnstr(val, "::", 2, end); sep;
+			sep = zend_memnstr(sep + 2, "::", 2, end)) {
+		const char *next = zend_memnstr(sep + 2, "::", 2, end);
+		size_t child_len = next ? (size_t) (next - val) : full_len;
+		bool is_leaf = (child_len == full_len);
+
+		zend_class_entry *child_ce;
+		if (is_leaf) {
+			child_ce = (zend_class_entry *) ce;
+		} else {
+			zend_string *lc = zend_string_alloc(child_len, 0);
+			zend_str_tolower_copy(ZSTR_VAL(lc), val, child_len);
+			child_ce = zend_hash_find_ptr(EG(class_table), lc);
 			zend_string_release(lc);
-			if (anc && (anc->ce_flags & ZEND_ACC_MODULE)
-			 && (anc->ce_flags2 & ZEND_ACC2_MODULE_INTERNAL)) {
-				if (!have_scope) {
-					scope = zend_module_current_user_scope();
-					have_scope = true;
-				}
-				if (!zend_module_scope_can_see_module(anc, scope)) {
-					return true;
-				}
+			if (!child_ce) {
+				continue;
+			}
+		}
+
+		if (UNEXPECTED(zend_module_member_is_internal(child_ce))) {
+			if (!have_scope) {
+				scope = zend_module_current_user_scope();
+				have_scope = true;
+			}
+			bool ok = (child_ce->ce_flags & ZEND_ACC_MODULE)
+				? zend_module_scope_can_see_module(child_ce, scope)
+				: zend_module_scope_allows(child_ce, scope);
+			if (!ok) {
+				return true;
 			}
 		}
 	}

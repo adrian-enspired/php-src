@@ -141,6 +141,7 @@ typedef struct _zend_php_module {
 	zend_string *lc_name;
 	HashTable members;
 	HashTable member_handles;
+	HashTable member_projections;
 } zend_php_module;
 
 #define ZEND_MODULE_MEMBER_PUBLIC   1
@@ -379,6 +380,8 @@ typedef struct _zend_oparray_context {
 #define ZEND_ACC2_MODULE_INTERNAL        (1 << 0) /*   X  |     |     |     */
 /*                                                        |     |     |     */
 #define ZEND_ACC2_MODULE_VIS_UNKNOWN     (1 << 1) /*   X  |     |     |     */
+/*                                                        |     |     |     */
+#define ZEND_ACC2_MODULE_MEMBER          (1 << 2) /*   X  |     |     |     */
 /*                                                        |     |     |     */
 /* ==============                                         |     |     |     */
 /*                                                        |     |     |     */

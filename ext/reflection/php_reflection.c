@@ -8166,15 +8166,8 @@ ZEND_METHOD(ReflectionConstant, __toString)
 	RETURN_STR(smart_str_extract(&str));
 }
 
-ZEND_METHOD(ReflectionClass, isModuleInternal)
-{
-	reflection_object *intern;
-	zend_class_entry *ce;
-	ZEND_PARSE_PARAMETERS_NONE();
-	GET_REFLECTION_OBJECT_PTR(ce);
-	RETURN_BOOL(ce->ce_flags2 & ZEND_ACC2_MODULE_INTERNAL);
-}
-
+/* Not on ReflectionClass: a class's module visibility is its module's claim
+ * (ReflectionModule::getSymbolVisibility()). */
 ZEND_METHOD(ReflectionMethod, isModuleInternal)
 {
 	_function_check_flag(INTERNAL_FUNCTION_PARAM_PASSTHRU, ZEND_ACC_MODULE_INTERNAL);
@@ -8384,7 +8377,7 @@ ZEND_METHOD(ReflectionModule, getSymbolVisibility)
 			"Symbol \"%s\" is not a member of module \"%s\"", ZSTR_VAL(symbol), ZSTR_VAL(bce->name));
 		RETURN_THROWS();
 	}
-	RETURN_STRING((member_ce->ce_flags2 & ZEND_ACC2_MODULE_INTERNAL) ? "internal" : "public");
+	RETURN_STRING(zend_module_member_is_internal(member_ce) ? "internal" : "public");
 }
 
 ZEND_METHOD(ReflectionModule, getAttributes)
