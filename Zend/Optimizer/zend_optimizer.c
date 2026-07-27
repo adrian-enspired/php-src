@@ -829,16 +829,93 @@ static bool zend_optimizer_ignore_function(zval *fbc_zv, const zend_string *file
 	}
 }
 
+static bool zend_optimizer_accessor_module(
+		const zend_op_array *op_array, const char **cv, size_t *clen)
+{
+	if (!op_array) {
+		return false;
+	}
+	/* A closure can be rebound out of its module: never bind module members into one. */
+	if (op_array->fn_flags & ZEND_ACC_CLOSURE) {
+		return false;
+	}
+	if (op_array->scope) {
+		const zend_class_entry *scope = op_array->scope;
+		const char *sv = ZSTR_VAL(scope->name);
+		const char *send = sv + ZSTR_LEN(scope->name);
+		if (scope->ce_flags & ZEND_ACC_MODULE) {
+			*cv = sv;
+			*clen = ZSTR_LEN(scope->name);
+			return true;
+		}
+		const char *lastsep = NULL;
+		for (const char *q = zend_memnstr(sv, "::", 2, send); q;
+				q = zend_memnstr(q + 2, "::", 2, send)) {
+			lastsep = q;
+		}
+		if (!lastsep) {
+			return false;
+		}
+		*cv = sv;
+		*clen = (size_t) (lastsep - sv);
+		return true;
+	}
+	if (op_array->fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER) {
+		return zend_module_function_owner_prefix((const zend_function *) op_array, cv, clen);
+	}
+	return false;
+}
+
+static bool zend_optimizer_module_member_reachable(
+		const zend_class_entry *decl_ce, const zend_op_array *op_array)
+{
+	const char *mv = ZSTR_VAL(decl_ce->name);
+	size_t nlen = ZSTR_LEN(decl_ce->name);
+	size_t mlen;
+	if (decl_ce->ce_flags & ZEND_ACC_MODULE) {
+		mlen = nlen;
+	} else {
+		const char *lastsep = NULL;
+		for (const char *q = zend_memnstr(mv, "::", 2, mv + nlen); q;
+				q = zend_memnstr(q + 2, "::", 2, mv + nlen)) {
+			lastsep = q;
+		}
+		if (!lastsep) {
+			return true;
+		}
+		mlen = (size_t) (lastsep - mv);
+	}
+	const char *cv;
+	size_t clen;
+	if (!zend_optimizer_accessor_module(op_array, &cv, &clen)) {
+		return false;
+	}
+	return zend_module_path_covers_str(mv, mlen, cv, clen);
+}
+
+/* The runtime gate's walk, except an unloaded intermediate module denies: a compile-time binding
+ * is never re-checked. */
+static bool zend_optimizer_module_class_usable(const zend_script *script,
+		const zend_class_entry *ce, const zend_op_array *op_array)
+{
+	const char *cv = NULL;
+	size_t clen = 0;
+	bool have_module = zend_optimizer_accessor_module(op_array, &cv, &clen);
+	return !zend_module_access_denied_from(ce, cv, clen, have_module, true,
+		script ? &script->class_table : NULL);
+}
+
 zend_class_entry *zend_optimizer_get_class_entry(
 		const zend_script *script, const zend_op_array *op_array, zend_string *lcname) {
 	zend_class_entry *ce = script ? zend_hash_find_ptr(&script->class_table, lcname) : NULL;
 	if (ce) {
-		return ce;
+		return zend_optimizer_module_class_usable(script, ce, op_array) ? ce : NULL;
 	}
 
 	zval *ce_zv = zend_hash_find(CG(class_table), lcname);
 	if (ce_zv && !zend_optimizer_ignore_class(ce_zv, op_array ? op_array->filename : NULL)) {
-		return Z_PTR_P(ce_zv);
+		return zend_optimizer_module_class_usable(script, Z_PTR_P(ce_zv), op_array)
+			? Z_PTR_P(ce_zv) : NULL;
 	}
 
 	if (op_array && op_array->scope && zend_string_equals_ci(op_array->scope->name, lcname)) {
@@ -881,7 +958,8 @@ const zend_class_constant *zend_fetch_class_const_info(
 				ce = zend_optimizer_get_class_entry(script, op_array, Z_STR_P(op1 + 1));
 			} else {
 				zval *ce_zv = zend_hash_find(EG(class_table), Z_STR_P(op1 + 1));
-				if (ce_zv && !zend_optimizer_ignore_class(ce_zv, op_array->filename)) {
+				if (ce_zv && !zend_optimizer_ignore_class(ce_zv, op_array->filename)
+				 && zend_optimizer_module_class_usable(script, Z_PTR_P(ce_zv), op_array)) {
 					ce = Z_PTR_P(ce_zv);
 				}
 			}
@@ -914,7 +992,7 @@ const zend_class_constant *zend_fetch_class_const_info(
 	}
 	/* Folding an internal constant outside its module would bypass the runtime gate. */
 	if ((ZEND_CLASS_CONST_FLAGS(const_info) & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-		&& !zend_module_scope_allows(const_info->ce, op_array->scope)) {
+		&& !zend_optimizer_module_member_reachable(const_info->ce, op_array)) {
 		return NULL;
 	}
 	*is_prototype = is_static_reference
@@ -943,33 +1021,10 @@ static bool zend_optimizer_module_function_usable(
 	}
 	const char *cv = NULL;
 	size_t clen = 0;
-	if (op_array->scope) {
-		const zend_class_entry *scope = op_array->scope;
-		const char *sv = ZSTR_VAL(scope->name);
-		const char *send = sv + ZSTR_LEN(scope->name);
-		if (scope->ce_flags & ZEND_ACC_MODULE) {
-			cv = sv;
-			clen = ZSTR_LEN(scope->name);
-		} else {
-			const char *lastsep = NULL;
-			for (const char *p = zend_memnstr(sv, "::", 2, send); p;
-					p = zend_memnstr(p + 2, "::", 2, send)) {
-				lastsep = p;
-			}
-			if (!lastsep) {
-				return false;
-			}
-			cv = sv;
-			clen = (size_t) (lastsep - sv);
-		}
-	} else if (op_array->fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER) {
-		if (!zend_module_function_owner_prefix((const zend_function *) op_array, &cv, &clen)) {
-			return false;
-		}
-	} else {
+	if (!zend_optimizer_accessor_module(op_array, &cv, &clen)) {
 		return false;
 	}
-	return clen == mlen && zend_binary_strncasecmp(cv, clen, mv, mlen, mlen) == 0;
+	return zend_module_path_covers_str(mv, mlen, cv, clen);
 }
 
 zend_function *zend_optimizer_get_called_func(
@@ -1024,7 +1079,11 @@ zend_function *zend_optimizer_get_called_func(
 					if (fbc && !(fbc->common.fn_flags & ZEND_ACC_ABSTRACT)) {
 						bool is_public = (fbc->common.fn_flags & ZEND_ACC_PUBLIC) != 0;
 						bool same_scope = fbc->common.scope == op_array->scope;
-						if (is_public || same_scope) {
+						bool module_ok = !(fbc->common.fn_flags & ZEND_ACC_MODULE_INTERNAL)
+							|| (fbc->common.scope
+								&& zend_optimizer_module_member_reachable(
+										fbc->common.scope, op_array));
+						if ((is_public || same_scope) && module_ok) {
 							return fbc;
 						}
 					}

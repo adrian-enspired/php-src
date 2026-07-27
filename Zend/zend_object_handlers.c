@@ -2200,6 +2200,11 @@ ZEND_API bool zend_module_container_allows(
 	return zend_module_path_covers(cval, clen, sval, slen);
 }
 
+ZEND_API bool zend_module_owner_path_of(const zend_class_entry *ce, const char **val, size_t *len)
+{
+	return zend_module_owner_path(ce, val, len);
+}
+
 ZEND_API bool zend_module_path_covers_str(
 		const char *aval, size_t alen, const char *dval, size_t dlen)
 {

@@ -156,6 +156,11 @@ ZEND_API bool zend_module_scope_allows(const zend_class_entry *member_ce, const 
 ZEND_API bool zend_module_scope_allows_exact(const zend_class_entry *member_ce, const zend_class_entry *scope);
 ZEND_API bool zend_module_scope_or_caller_allows(const zend_class_entry *member_ce, const zend_class_entry *scope);
 ZEND_API bool zend_module_container_allows(const zend_class_entry *ce, const zend_class_entry *scope);
+ZEND_API ZEND_COLD void zend_throw_module_access_error(const zend_class_entry *ce);
+ZEND_API bool zend_module_owner_path_of(const zend_class_entry *ce, const char **val, size_t *len);
+ZEND_API bool zend_module_access_denied_from(const zend_class_entry *ce,
+		const char *cval, size_t clen, bool have_module, bool unknown_denies,
+		const HashTable *local_classes);
 ZEND_API bool zend_module_path_covers_str(const char *aval, size_t alen, const char *dval, size_t dlen);
 ZEND_API bool zend_module_container_allows_prefix(const zend_class_entry *ce, const char *cval, size_t clen);
 ZEND_API bool zend_module_runtime_access_denied(const zend_class_entry *ce);
@@ -393,6 +398,12 @@ typedef struct _zend_oparray_context {
 #define ZEND_ACC2_MODULE_VIS_UNKNOWN     (1 << 1) /*   X  |     |     |     */
 /*                                                        |     |     |     */
 #define ZEND_ACC2_MODULE_MEMBER          (1 << 2) /*   X  |     |     |     */
+
+#define ZEND_MODULE_CACHED_CE_DENIED(ce) ( \
+	UNEXPECTED((ce)->ce_flags2 & \
+		(ZEND_ACC2_MODULE_MEMBER | ZEND_ACC2_MODULE_INTERNAL | ZEND_ACC2_MODULE_VIS_UNKNOWN)) \
+	&& UNEXPECTED(zend_module_runtime_access_denied(ce)))
+
 /*                                                        |     |     |     */
 /* ==============                                         |     |     |     */
 /*                                                        |     |     |     */
