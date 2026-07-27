@@ -152,8 +152,12 @@ ZEND_API zend_php_module *zend_lookup_module(zend_string *lc_name);
 ZEND_API void zend_declare_module_runtime(zend_string *name, HashTable *members);
 ZEND_API void zend_declare_module_member_alias_runtime(zend_string *projection, zend_string *canonical);
 ZEND_API bool zend_module_scope_allows(const zend_class_entry *member_ce, const zend_class_entry *scope);
+/* Exact module only: trait use re-homes members into the using class. */
+ZEND_API bool zend_module_scope_allows_exact(const zend_class_entry *member_ce, const zend_class_entry *scope);
 ZEND_API bool zend_module_scope_or_caller_allows(const zend_class_entry *member_ce, const zend_class_entry *scope);
-ZEND_API bool zend_module_scope_can_see_module(const zend_class_entry *module_ce, const zend_class_entry *scope);
+ZEND_API bool zend_module_container_allows(const zend_class_entry *ce, const zend_class_entry *scope);
+ZEND_API bool zend_module_path_covers_str(const char *aval, size_t alen, const char *dval, size_t dlen);
+ZEND_API bool zend_module_container_allows_prefix(const zend_class_entry *ce, const char *cval, size_t clen);
 ZEND_API bool zend_module_runtime_access_denied(const zend_class_entry *ce);
 ZEND_API bool zend_module_member_is_internal(const zend_class_entry *ce);
 ZEND_API zend_string *zend_module_member_canonical_name(const zend_class_entry *module_ce, zend_string *member_name);

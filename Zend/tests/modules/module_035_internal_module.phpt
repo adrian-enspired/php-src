@@ -16,8 +16,8 @@ module Outer {
             public static function reachHidden(): string { return (new module::Hidden)->h(); }
 
             public static function reachUp(): string {
-                try { return (new \Outer::OuterSecret)->s() . " LEAKED"; }
-                catch (\Error $e) { return $e->getMessage(); }
+                try { return (new \Outer::OuterSecret)->s(); }
+                catch (\Error $e) { return "DENIED: " . $e->getMessage(); }
             }
         }
     }
@@ -62,7 +62,7 @@ echo "reflect: ", $r->getName(), "\n";
 ?>
 --EXPECT--
 inside: iv/made/gadget/hidden
-reachUp: Cannot access internal module member "Outer::OuterSecret" from outside its module
+reachUp: outer-secret
 const: Cannot access internal module member "Outer::Inner" from outside its module
 static-fn: Cannot access internal module member "Outer::Inner::Api" from outside its module
 new-member: Cannot access internal module member "Outer::Inner::Gadget" from outside its module

@@ -3642,7 +3642,7 @@ ZEND_API zend_class_entry *zend_do_link_class(zend_class_entry *ce, zend_string 
 			/* Checked against the using class: trait binding runs in whatever scope declares the
 			 * class. */
 			if (UNEXPECTED(trait->ce_flags2 & ZEND_ACC2_MODULE_INTERNAL)
-			 && !zend_module_scope_allows(trait, ce)) {
+			 && !zend_module_scope_allows_exact(trait, ce)) {
 				zend_throw_error(NULL,
 					"Cannot access internal module member \"%s\" from outside its module",
 					ZSTR_VAL(trait->name));

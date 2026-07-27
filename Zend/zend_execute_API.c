@@ -2058,9 +2058,6 @@ ZEND_API bool zend_module_member_is_internal(const zend_class_entry *ce)
 	return (!vis || (uintptr_t) vis == ZEND_MODULE_MEMBER_INTERNAL);
 }
 
-static bool zend_module_prefix_can_see_module(
-		const char *cval, size_t clen, const char *mval, size_t mlen);
-
 ZEND_API bool zend_module_runtime_access_denied(const zend_class_entry *ce)
 {
 	if (EXPECTED(!(ce->ce_flags2 &
@@ -2099,18 +2096,13 @@ ZEND_API bool zend_module_runtime_access_denied(const zend_class_entry *ce)
 				have_scope = true;
 			}
 			bool ok;
-			if (child_ce->ce_flags & ZEND_ACC_MODULE) {
-				if (scope) {
-					ok = zend_module_scope_can_see_module(child_ce, scope);
-				} else {
-					const char *cv;
-					size_t clen;
-					ok = zend_module_current_caller_module(&cv, &clen)
-						&& zend_module_prefix_can_see_module(cv, clen,
-							ZSTR_VAL(child_ce->name), ZSTR_LEN(child_ce->name));
-				}
+			if (scope) {
+				ok = zend_module_container_allows(child_ce, scope);
 			} else {
-				ok = zend_module_scope_or_caller_allows(child_ce, scope);
+				const char *cv;
+				size_t clen;
+				ok = zend_module_current_caller_module(&cv, &clen)
+					&& zend_module_container_allows_prefix(child_ce, cv, clen);
 			}
 			if (!ok) {
 				return true;
@@ -2186,29 +2178,6 @@ ZEND_API bool zend_module_current_caller_module(const char **pval, size_t *plen)
 	return false;
 }
 
-static bool zend_module_prefix_can_see_module(
-		const char *cval, size_t clen, const char *mval, size_t mlen)
-{
-	if (clen >= mlen && zend_binary_strncasecmp(cval, mlen, mval, mlen, mlen) == 0
-	 && (clen == mlen || (cval[mlen] == ':' && cval[mlen + 1] == ':'))) {
-		return true;
-	}
-	const char *last = NULL;
-	const char *mend = mval + mlen;
-	for (const char *p = zend_memnstr(mval, "::", 2, mend); p;
-			p = zend_memnstr(p + 2, "::", 2, mend)) {
-		last = p;
-	}
-	if (last) {
-		size_t parent_len = (size_t) (last - mval);
-		if (clen == parent_len
-		 && zend_binary_strncasecmp(cval, clen, mval, parent_len, parent_len) == 0) {
-			return true;
-		}
-	}
-	return false;
-}
-
 ZEND_API bool zend_module_function_is_internal(const zend_function *fn)
 {
 	if (UNEXPECTED(fn->common.fn_flags2 & ZEND_ACC2_FN_MODULE_VIS_UNKNOWN)) {
@@ -2252,8 +2221,8 @@ ZEND_API bool zend_module_function_access_denied(const zend_function *fn)
 	bool have_caller = zend_module_current_caller_module(&cval, &clen);
 
 	if (internal) {
-		if (!have_caller || clen != mlen
-		 || zend_binary_strncasecmp(cval, clen, mod, mlen, mlen) != 0) {
+		if (!have_caller
+		 || !zend_module_path_covers_str(mod, mlen, cval, clen)) {
 			return true;
 		}
 	}
@@ -2270,7 +2239,7 @@ ZEND_API bool zend_module_function_access_denied(const zend_function *fn)
 			if (child_ce && (child_ce->ce_flags & ZEND_ACC_MODULE)
 			 && UNEXPECTED(zend_module_member_is_internal(child_ce))) {
 				if (!have_caller
-				 || !zend_module_prefix_can_see_module(cval, clen, mod, child_len)) {
+				 || !zend_module_container_allows_prefix(child_ce, cval, clen)) {
 					return true;
 				}
 			}

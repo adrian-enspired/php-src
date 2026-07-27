@@ -6250,13 +6250,22 @@ static bool zend_module_type_name_is_own_nonpublic(zend_string *tname)
 		return false;
 	}
 	size_t owner_len = (size_t)(last - v);
-	if (owner_len != ZSTR_LEN(cur)
-	 || zend_binary_strncasecmp(v, owner_len, ZSTR_VAL(cur), ZSTR_LEN(cur), owner_len) != 0) {
+
+	if (owner_len > ZSTR_LEN(cur)) {
 		return false;
 	}
-	zend_string *lc_owner = zend_string_tolower(cur);
-	zend_php_module *m = zend_lookup_module(lc_owner);
+	if (owner_len != ZSTR_LEN(cur) && ZSTR_VAL(cur)[owner_len] != ':') {
+		return false;
+	}
+	if (zend_binary_strncasecmp(ZSTR_VAL(cur), owner_len, v, owner_len, owner_len) != 0) {
+		return false;
+	}
+
+	zend_string *lc_owner = zend_string_init(v, owner_len, 0);
+	zend_string *lc_owner_lc = zend_string_tolower(lc_owner);
 	zend_string_release(lc_owner);
+	zend_php_module *m = zend_lookup_module(lc_owner_lc);
+	zend_string_release(lc_owner_lc);
 	if (!m) {
 		return false;
 	}
@@ -6274,10 +6283,11 @@ static void zend_module_check_public_surface_type(const zend_type type, const ch
 			zend_string *tname = ZEND_TYPE_NAME(*single_type);
 			if (zend_module_type_name_is_own_nonpublic(tname)) {
 				zend_error_noreturn(E_COMPILE_ERROR,
-					"%s references \"%s\", which is not a public member of module \"%s\"; "
+					"%s references \"%s\", which is not a public member of its module; "
 					"a module's public surface may not expose internal or unclaimed types "
+					"of its own module or of an enclosing one "
 					"(declare a public supertype instead)",
-					where, ZSTR_VAL(tname), ZSTR_VAL(FC(current_module)));
+					where, ZSTR_VAL(tname));
 			}
 		}
 	} ZEND_TYPE_FOREACH_END();

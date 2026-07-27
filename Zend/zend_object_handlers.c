@@ -2072,6 +2072,49 @@ static const char *zend_module_owner_last_sep(const char *val, size_t len)
 	return last;
 }
 
+static zend_always_inline bool zend_module_path_covers(
+		const char *aval, size_t alen, const char *dval, size_t dlen)
+{
+	if (dlen < alen) {
+		return false;
+	}
+	if (dlen != alen && dval[alen] != ':') {
+		return false;
+	}
+	return zend_binary_strncasecmp(dval, alen, aval, alen, alen) == 0;
+}
+
+static zend_always_inline bool zend_module_owner_path(
+		const zend_class_entry *ce, const char **val, size_t *len)
+{
+	const char *v = ZSTR_VAL(ce->name);
+	if (ce->ce_flags & ZEND_ACC_MODULE) {
+		*val = v;
+		*len = ZSTR_LEN(ce->name);
+		return true;
+	}
+	const char *sep = zend_module_owner_last_sep(v, ZSTR_LEN(ce->name));
+	if (!sep) {
+		return false;
+	}
+	*val = v;
+	*len = (size_t) (sep - v);
+	return true;
+}
+
+static zend_always_inline bool zend_module_container_path(
+		const zend_class_entry *ce, const char **val, size_t *len)
+{
+	const char *v = ZSTR_VAL(ce->name);
+	const char *sep = zend_module_owner_last_sep(v, ZSTR_LEN(ce->name));
+	if (!sep) {
+		return false;
+	}
+	*val = v;
+	*len = (size_t) (sep - v);
+	return true;
+}
+
 /* Runtime gates only: reads the executing frame. Link-time and optimizer checks use
  * zend_module_scope_allows(). */
 ZEND_API bool zend_module_scope_or_caller_allows(
@@ -2085,18 +2128,12 @@ ZEND_API bool zend_module_scope_or_caller_allows(
 	if (!zend_module_current_caller_module(&cv, &clen)) {
 		return false;
 	}
-	const char *mval = ZSTR_VAL(member_ce->name);
+	const char *mval;
 	size_t mlen;
-	if (member_ce->ce_flags & ZEND_ACC_MODULE) {
-		mlen = ZSTR_LEN(member_ce->name);
-	} else {
-		const char *sep = zend_module_owner_last_sep(mval, ZSTR_LEN(member_ce->name));
-		if (!sep) {
-			return true;
-		}
-		mlen = (size_t) (sep - mval);
+	if (!zend_module_owner_path(member_ce, &mval, &mlen)) {
+		return true;
 	}
-	return clen == mlen && zend_binary_strncasecmp(cv, clen, mval, mlen, mlen) == 0;
+	return zend_module_path_covers(mval, mlen, cv, clen);
 }
 
 ZEND_API bool zend_module_scope_allows(
@@ -2109,74 +2146,75 @@ ZEND_API bool zend_module_scope_allows(
 		return false;
 	}
 
-	const char *mval = ZSTR_VAL(member_ce->name);
+	const char *mval;
 	size_t mlen;
-	if (member_ce->ce_flags & ZEND_ACC_MODULE) {
-		mlen = ZSTR_LEN(member_ce->name);
-	} else {
-		const char *msep = zend_module_owner_last_sep(mval, ZSTR_LEN(member_ce->name));
-		if (!msep) {
-			return true;
-		}
-		mlen = (size_t)(msep - mval);
+	if (!zend_module_owner_path(member_ce, &mval, &mlen)) {
+		return true;
+	}
+	const char *sval;
+	size_t slen;
+	if (!zend_module_owner_path(scope, &sval, &slen)) {
+		return false;
+	}
+	return zend_module_path_covers(mval, mlen, sval, slen);
+}
+
+ZEND_API bool zend_module_scope_allows_exact(
+		const zend_class_entry *member_ce, const zend_class_entry *scope)
+{
+	if (member_ce == scope) {
+		return true;
+	}
+	if (!scope) {
+		return false;
+	}
+	const char *mval;
+	size_t mlen;
+	if (!zend_module_owner_path(member_ce, &mval, &mlen)) {
+		return true;
+	}
+	const char *sval;
+	size_t slen;
+	if (!zend_module_owner_path(scope, &sval, &slen)) {
+		return false;
+	}
+	return slen == mlen && zend_binary_strncasecmp(sval, mlen, mval, mlen, mlen) == 0;
+}
+
+ZEND_API bool zend_module_container_allows(
+		const zend_class_entry *ce, const zend_class_entry *scope)
+{
+	const char *cval;
+	size_t clen;
+	if (!zend_module_container_path(ce, &cval, &clen)) {
+		return true;
 	}
 	if (!scope) {
 		return false;
 	}
 	const char *sval;
 	size_t slen;
-	if (scope->ce_flags & ZEND_ACC_MODULE) {
-		sval = ZSTR_VAL(scope->name);
-		slen = ZSTR_LEN(scope->name);
-	} else {
-		sval = ZSTR_VAL(scope->name);
-		const char *ssep = zend_module_owner_last_sep(sval, ZSTR_LEN(scope->name));
-		if (!ssep) {
-			return false;
-		}
-		slen = (size_t)(ssep - sval);
-	}
-	if (slen != mlen) {
+	if (!zend_module_owner_path(scope, &sval, &slen)) {
 		return false;
 	}
-	return zend_binary_strncasecmp(sval, mlen, mval, mlen, mlen) == 0;
+	return zend_module_path_covers(cval, clen, sval, slen);
 }
 
-ZEND_API bool zend_module_scope_can_see_module(
-		const zend_class_entry *module_ce, const zend_class_entry *scope)
+ZEND_API bool zend_module_path_covers_str(
+		const char *aval, size_t alen, const char *dval, size_t dlen)
 {
-	if (!scope) {
-		return false;
-	}
-	const char *fm = ZSTR_VAL(module_ce->name);
-	size_t fm_len = ZSTR_LEN(module_ce->name);
+	return zend_module_path_covers(aval, alen, dval, dlen);
+}
 
-	const char *sval = ZSTR_VAL(scope->name);
-	size_t slen;
-	if (scope->ce_flags & ZEND_ACC_MODULE) {
-		slen = ZSTR_LEN(scope->name);
-	} else {
-		const char *ssep = zend_module_owner_last_sep(sval, ZSTR_LEN(scope->name));
-		if (!ssep) {
-			return false;
-		}
-		slen = (size_t)(ssep - sval);
-	}
-
-	if (slen >= fm_len
-	 && zend_binary_strncasecmp(sval, fm_len, fm, fm_len, fm_len) == 0
-	 && (slen == fm_len || (sval[fm_len] == ':' && sval[fm_len + 1] == ':'))) {
+ZEND_API bool zend_module_container_allows_prefix(
+		const zend_class_entry *ce, const char *cval, size_t clen)
+{
+	const char *conv;
+	size_t conlen;
+	if (!zend_module_container_path(ce, &conv, &conlen)) {
 		return true;
 	}
-
-	const char *psep = zend_module_owner_last_sep(fm, fm_len);
-	if (psep) {
-		size_t plen = (size_t)(psep - fm);
-		if (slen == plen && zend_binary_strncasecmp(sval, plen, fm, plen, plen) == 0) {
-			return true;
-		}
-	}
-	return false;
+	return zend_module_path_covers(conv, conlen, cval, clen);
 }
 
 static ZEND_COLD void zend_bad_module_method_call(const zend_function *fbc)
