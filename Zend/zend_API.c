@@ -4188,6 +4188,20 @@ again:
 					return 0;
 				}
 
+				zend_function *func = zend_fetch_function(Z_STR_P(callable));
+				if (EXPECTED(func != NULL)) {
+					if (UNEXPECTED(zend_module_function_access_denied(func))) {
+						if (error) {
+							zend_spprintf(error, 0,
+								"cannot call internal module function %s() from outside its module",
+								ZSTR_VAL(func->common.function_name));
+						}
+						return false;
+					}
+					fcc->function_handler = func;
+					return true;
+				}
+
 				if (Z_TYPE_P(obj) == IS_STRING) {
 					if (check_flags & IS_CALLABLE_CHECK_SYNTAX_ONLY) {
 						return 1;

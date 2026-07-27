@@ -111,7 +111,7 @@ static zend_always_inline const zend_class_entry *get_fake_or_executed_scope(voi
 ZEND_API bool zend_module_property_hidden(const zend_property_info *prop_info, const zend_class_entry *scope)
 {
 	return (prop_info->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-		&& !zend_module_scope_allows(prop_info->ce, scope);
+		&& !zend_module_scope_or_caller_allows(prop_info->ce, scope);
 }
 
 /* Hide internal properties from json_encode/(array) outside their module. Not serialize: an
@@ -455,7 +455,7 @@ dynamic:
 	flags = property_info->flags;
 
 	if (UNEXPECTED(flags & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-			&& !zend_module_scope_allows(property_info->ce, get_fake_or_executed_scope())) {
+			&& !zend_module_scope_or_caller_allows(property_info->ce, get_fake_or_executed_scope())) {
 		if (!silent) {
 			zend_throw_error(NULL, "Cannot access internal module property %s::$%s from outside its module",
 				ZSTR_VAL(ce->name), ZSTR_VAL(member));
@@ -562,7 +562,7 @@ dynamic:
 	flags = property_info->flags;
 
 	if (UNEXPECTED(flags & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-			&& !zend_module_scope_allows(property_info->ce, get_fake_or_executed_scope())) {
+			&& !zend_module_scope_or_caller_allows(property_info->ce, get_fake_or_executed_scope())) {
 		if (!silent) {
 			zend_throw_error(NULL, "Cannot access internal module property %s::$%s from outside its module",
 				ZSTR_VAL(ce->name), ZSTR_VAL(member));
@@ -670,7 +670,7 @@ ZEND_API bool ZEND_FASTCALL zend_asymmetric_property_has_set_access(const zend_p
 	ZEND_ASSERT(!(prop_info->flags & ZEND_ACC_PUBLIC_SET));
 	const zend_class_entry *scope = get_fake_or_executed_scope();
 	if (prop_info->flags & ZEND_ACC_MODULE_INTERNAL_SET) {
-		return zend_module_scope_allows(prop_info->ce, scope);
+		return zend_module_scope_or_caller_allows(prop_info->ce, scope);
 	}
 	if (prop_info->ce == scope) {
 		return true;
@@ -2072,6 +2072,33 @@ static const char *zend_module_owner_last_sep(const char *val, size_t len)
 	return last;
 }
 
+/* Runtime gates only: reads the executing frame. Link-time and optimizer checks use
+ * zend_module_scope_allows(). */
+ZEND_API bool zend_module_scope_or_caller_allows(
+		const zend_class_entry *member_ce, const zend_class_entry *scope)
+{
+	if (EXPECTED(scope != NULL)) {
+		return zend_module_scope_allows(member_ce, scope);
+	}
+	const char *cv;
+	size_t clen;
+	if (!zend_module_current_caller_module(&cv, &clen)) {
+		return false;
+	}
+	const char *mval = ZSTR_VAL(member_ce->name);
+	size_t mlen;
+	if (member_ce->ce_flags & ZEND_ACC_MODULE) {
+		mlen = ZSTR_LEN(member_ce->name);
+	} else {
+		const char *sep = zend_module_owner_last_sep(mval, ZSTR_LEN(member_ce->name));
+		if (!sep) {
+			return true;
+		}
+		mlen = (size_t) (sep - mval);
+	}
+	return clen == mlen && zend_binary_strncasecmp(cv, clen, mval, mlen, mlen) == 0;
+}
+
 ZEND_API bool zend_module_scope_allows(
 		const zend_class_entry *member_ce, const zend_class_entry *scope)
 {
@@ -2190,7 +2217,7 @@ ZEND_API zend_function *zend_std_get_method(zend_object **obj_ptr, zend_string *
 
 	if (UNEXPECTED(fbc->common.fn_flags & ZEND_ACC_MODULE_INTERNAL)) {
 		const zend_class_entry *scope = zend_get_executed_scope();
-		if (!zend_module_scope_allows(fbc->common.scope, scope)) {
+		if (!zend_module_scope_or_caller_allows(fbc->common.scope, scope)) {
 			if (zobj->ce->__call) {
 				fbc = zend_get_call_trampoline_func(zobj->ce->__call, method_name);
 			} else {
@@ -2271,7 +2298,7 @@ ZEND_API zend_function *zend_std_get_static_method(const zend_class_entry *ce, z
 	if (EXPECTED(fbc)) {
 		if (UNEXPECTED(fbc->common.fn_flags & ZEND_ACC_MODULE_INTERNAL)) {
 			const zend_class_entry *scope = zend_get_executed_scope();
-			if (!zend_module_scope_allows(fbc->common.scope, scope)) {
+			if (!zend_module_scope_or_caller_allows(fbc->common.scope, scope)) {
 				zend_function *fallback_fbc = get_static_method_fallback(ce, function_name);
 				if (!fallback_fbc) {
 					zend_bad_module_method_call(fbc);
@@ -2293,6 +2320,28 @@ ZEND_API zend_function *zend_std_get_static_method(const zend_class_entry *ce, z
 		}
 module_checked: ;
 	} else {
+		if (UNEXPECTED(ce->ce_flags & ZEND_ACC_MODULE)) {
+			zend_string *lc_canonical = zend_string_alloc(
+				ZSTR_LEN(ce->name) + 2 + ZSTR_LEN(lc_function_name), 0);
+			zend_str_tolower_copy(ZSTR_VAL(lc_canonical), ZSTR_VAL(ce->name), ZSTR_LEN(ce->name));
+			memcpy(ZSTR_VAL(lc_canonical) + ZSTR_LEN(ce->name), "::", 2);
+			memcpy(ZSTR_VAL(lc_canonical) + ZSTR_LEN(ce->name) + 2,
+				ZSTR_VAL(lc_function_name), ZSTR_LEN(lc_function_name) + 1);
+			zend_function *mfn = zend_hash_find_ptr(EG(function_table), lc_canonical);
+			zend_string_release(lc_canonical);
+			if (mfn && (mfn->common.fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER)) {
+				if (UNEXPECTED(!key)) {
+					zend_string_release_ex(lc_function_name, 0);
+				}
+				if (UNEXPECTED(zend_module_function_access_denied(mfn))) {
+					zend_throw_error(NULL,
+						"Cannot call internal module function %s() from outside its module",
+						ZSTR_VAL(mfn->common.function_name));
+					return NULL;
+				}
+				return mfn;
+			}
+		}
 		fbc = get_static_method_fallback(ce, function_name);
 	}
 
@@ -2370,7 +2419,7 @@ ZEND_API zval *zend_std_get_static_property_with_info(zend_class_entry *ce, zend
 	}
 
 	if (UNEXPECTED(property_info->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-			&& !zend_module_scope_allows(property_info->ce, get_fake_or_executed_scope())) {
+			&& !zend_module_scope_or_caller_allows(property_info->ce, get_fake_or_executed_scope())) {
 		if (type != BP_VAR_IS) {
 			zend_throw_error(NULL, "Cannot access internal module property %s::$%s from outside its module",
 				ZSTR_VAL(ce->name), ZSTR_VAL(property_name));
@@ -2462,7 +2511,7 @@ ZEND_API zend_function *zend_std_get_constructor(zend_object *zobj) /* {{{ */
 			}
 		} else if (UNEXPECTED(constructor->common.fn_flags & ZEND_ACC_MODULE_INTERNAL)) {
 			const zend_class_entry *scope = get_fake_or_executed_scope();
-			if (!zend_module_scope_allows(constructor->common.scope, scope)) {
+			if (!zend_module_scope_or_caller_allows(constructor->common.scope, scope)) {
 				zend_throw_error(NULL,
 					"Cannot instantiate class %s via internal constructor from outside its module",
 					ZSTR_VAL(zobj->ce->name));

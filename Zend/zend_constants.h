@@ -28,6 +28,9 @@
 #define CONST_OWNED				(1<<3)				/* constant should be destroyed together with class */
 #define CONST_RECURSIVE			(1<<4)				/* Recursion protection for constant evaluation */
 #define CONST_ATTRIBUTED		(1<<5)				/* Allocated as zend_attributed_constant */
+#define CONST_MODULE_INTERNAL	(1<<6)
+#define CONST_MODULE_VIS_UNKNOWN	(1<<7)
+#define CONST_MODULE_ALIAS		(1<<8)
 
 #define CONST_IS_RECURSIVE(c) (Z_CONSTANT_FLAGS((c)->value) & CONST_RECURSIVE)
 #define CONST_PROTECT_RECURSION(c) \
@@ -39,7 +42,7 @@
 		Z_CONSTANT_FLAGS((c)->value) &= ~CONST_RECURSIVE; \
 	} while (0)
 
-#define	PHP_USER_CONSTANT   0x7fffff /* a constant defined in user space */
+#define	PHP_USER_CONSTANT   0x7ffff /* a constant defined in user space */
 
 typedef struct _zend_constant {
 	zval value;
@@ -50,14 +53,14 @@ typedef struct _zend_constant {
 } zend_constant;
 
 #define ZEND_CONSTANT_FLAGS(c) \
-	(Z_CONSTANT_FLAGS((c)->value) & 0xff)
+	(Z_CONSTANT_FLAGS((c)->value) & 0xfff)
 
 #define ZEND_CONSTANT_MODULE_NUMBER(c) \
-	(Z_CONSTANT_FLAGS((c)->value) >> 8)
+	(Z_CONSTANT_FLAGS((c)->value) >> 12)
 
 #define ZEND_CONSTANT_SET_FLAGS(c, _flags, _module_number) do { \
 		Z_CONSTANT_FLAGS((c)->value) = \
-			((_flags) & 0xff) | ((_module_number) << 8); \
+			((_flags) & 0xfff) | ((_module_number) << 12); \
 	} while (0)
 
 /* User constants declared with attributes.
@@ -115,6 +118,11 @@ ZEND_API zend_constant *zend_register_double_constant(const char *name, size_t n
 ZEND_API zend_constant *zend_register_string_constant(const char *name, size_t name_len, const char *strval, int flags, int module_number);
 ZEND_API zend_constant *zend_register_stringl_constant(const char *name, size_t name_len, const char *strval, size_t strlen, int flags, int module_number);
 ZEND_API zend_constant *zend_register_constant(zend_constant *c);
+ZEND_API zend_constant *zend_register_constant_with_key(zend_constant *c, zend_string *key);
+/* Lowercase up to and including the last separator; the tail stays case-sensitive. */
+ZEND_API zend_string *zend_module_const_key(const zend_string *name);
+ZEND_API zend_constant *zend_module_constant_resolve(zend_constant *c, bool silent);
+ZEND_API zend_constant *zend_module_lookup_module_constant(const zend_class_entry *bce, const zend_string *const_name, bool silent);
 void ZEND_ATTRIBUTE_NONNULL zend_constant_add_attributes(zend_constant *c, HashTable *attributes);
 #ifdef ZTS
 void zend_copy_constants(HashTable *target, HashTable *source);

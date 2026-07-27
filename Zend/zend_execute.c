@@ -5199,6 +5199,12 @@ static zend_never_inline zend_execute_data *zend_init_dynamic_call_string(zend_s
 			zend_throw_error(NULL, "Call to undefined function %pS()", function);
 			return NULL;
 		}
+		if (UNEXPECTED(zend_module_function_access_denied(fbc))) {
+			zend_throw_error(NULL,
+				"Cannot call internal module function %s() from outside its module",
+				ZSTR_VAL(fbc->common.function_name));
+			return NULL;
+		}
 		called_scope = NULL;
 	}
 
@@ -5488,6 +5494,21 @@ static zend_always_inline zend_result _zend_quick_get_constant(
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 		}
 		return FAILURE;
+	}
+
+	if (UNEXPECTED(ZEND_CONSTANT_FLAGS(c)
+			& (CONST_MODULE_ALIAS | CONST_MODULE_INTERNAL | CONST_MODULE_VIS_UNKNOWN))) {
+		c = zend_module_constant_resolve(c, check_defined_only);
+		if (!c) {
+			if (!check_defined_only) {
+				if (!EG(exception)) {
+					zend_throw_error(NULL, "Undefined constant \"%s\"",
+						Z_STRVAL_P(RT_CONSTANT(opline, opline->op2)));
+				}
+				ZVAL_UNDEF(EX_VAR(opline->result.var));
+			}
+			return FAILURE;
+		}
 	}
 
 	if (!check_defined_only) {
