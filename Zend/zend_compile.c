@@ -1128,6 +1128,27 @@ static zend_string *zend_prefix_with_ns(zend_string *name) {
 	}
 }
 
+static zend_string *zend_module_namespaced_form(zend_string *name) {
+	const char *val = ZSTR_VAL(name);
+	size_t len = ZSTR_LEN(name);
+	if (zend_memnstr(val, "::", 2, val + len) == NULL) {
+		return zend_string_copy(name);
+	}
+	zend_string *out = zend_string_alloc(len, 0);
+	char *w = ZSTR_VAL(out);
+	for (size_t i = 0; i < len; i++) {
+		if (val[i] == ':' && i + 1 < len && val[i + 1] == ':') {
+			*w++ = '\\';
+			i++;
+			continue;
+		}
+		*w++ = val[i];
+	}
+	*w = '\0';
+	ZSTR_LEN(out) = (size_t) (w - ZSTR_VAL(out));
+	return out;
+}
+
 static zend_string *zend_prefix_class_with_module_and_ns(zend_string *name) {
 	if (FC(current_module) && !FC(current_namespace)
 	 && memchr(ZSTR_VAL(name), '\\', ZSTR_LEN(name)) == NULL) {
@@ -1142,18 +1163,21 @@ static zend_string *zend_prefix_class_with_module_and_ns(zend_string *name) {
 static zend_string *zend_module_member_canonical(zend_string *tail) {
 	zend_string *mod = FC(current_module);
 	zend_string *ns = FC(current_namespace);
-	if (ns && ZSTR_LEN(ns) > ZSTR_LEN(mod)
-	 && memcmp(ZSTR_VAL(ns), ZSTR_VAL(mod), ZSTR_LEN(mod)) == 0
-	 && ZSTR_VAL(ns)[ZSTR_LEN(mod)] == '\\') {
-		const char *rel = ZSTR_VAL(ns) + ZSTR_LEN(mod) + 1;
-		size_t rel_len = ZSTR_LEN(ns) - ZSTR_LEN(mod) - 1;
+	zend_string *modns = zend_module_namespaced_form(mod);
+	if (ns && ZSTR_LEN(ns) > ZSTR_LEN(modns)
+	 && memcmp(ZSTR_VAL(ns), ZSTR_VAL(modns), ZSTR_LEN(modns)) == 0
+	 && ZSTR_VAL(ns)[ZSTR_LEN(modns)] == '\\') {
+		const char *rel = ZSTR_VAL(ns) + ZSTR_LEN(modns) + 1;
+		size_t rel_len = ZSTR_LEN(ns) - ZSTR_LEN(modns) - 1;
 		zend_string *prefix = zend_string_concat3(
 			ZSTR_VAL(mod), ZSTR_LEN(mod), "::", 2, rel, rel_len);
 		zend_string *result = zend_string_concat3(
 			ZSTR_VAL(prefix), ZSTR_LEN(prefix), "\\", 1, ZSTR_VAL(tail), ZSTR_LEN(tail));
 		zend_string_release(prefix);
+		zend_string_release(modns);
 		return result;
 	}
+	zend_string_release(modns);
 	return zend_string_concat3(
 		ZSTR_VAL(mod), ZSTR_LEN(mod), "::", 2, ZSTR_VAL(tail), ZSTR_LEN(tail));
 }
@@ -11152,9 +11176,11 @@ static void zend_compile_namespace(const zend_ast *ast) /* {{{ */
 
 		/* In a membership file, `namespace N;` is relative to the module. */
 		if (FC(current_module) && !FC(in_module_block)) {
+			zend_string *base = zend_module_namespaced_form(FC(current_module));
 			FC(current_namespace) = zend_string_concat3(
-				ZSTR_VAL(FC(current_module)), ZSTR_LEN(FC(current_module)),
+				ZSTR_VAL(base), ZSTR_LEN(base),
 				"\\", 1, ZSTR_VAL(name), ZSTR_LEN(name));
+			zend_string_release(base);
 		} else {
 			FC(current_namespace) = zend_string_copy(name);
 		}
@@ -11625,7 +11651,7 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 
 	if (!stmt_ast) {
 		ZEND_ASSERT(FC(current_namespace) == NULL);
-		FC(current_namespace) = zend_string_copy(name);
+		FC(current_namespace) = zend_module_namespaced_form(name);
 	}
 
 	/* The roster rides in the op_array's literals: opcache persists it, and a cache hit rebuilds
