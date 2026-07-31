@@ -4021,6 +4021,20 @@ get_function_via_handler:
 					retval = false;
 				}
 			}
+			if (retval
+			 && UNEXPECTED(fcc->function_handler->common.fn_flags & ZEND_ACC_MODULE_INTERNAL)
+			 && !zend_module_scope_or_caller_allows(
+					fcc->function_handler->common.scope, get_scope(frame))) {
+				if (error) {
+					if (*error) {
+						efree(*error);
+					}
+					zend_spprintf(error, 0, "cannot call internal method %s::%s() from outside its module",
+						ZSTR_VAL(fcc->function_handler->common.scope->name),
+						ZSTR_VAL(fcc->function_handler->common.function_name));
+				}
+				retval = false;
+			}
 		}
 	} else if (error) {
 		if (fcc->calling_scope) {
