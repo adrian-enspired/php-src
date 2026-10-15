@@ -222,7 +222,7 @@ ZEND_API ZEND_COLD zend_never_inline void zend_cannot_instantiate_class(
 		zend_throw_error(NULL, "Cannot instantiate trait %s", ZSTR_VAL(ce->name));
 	} else if (ce->ce_flags & ZEND_ACC_ENUM) {
 		zend_throw_error(NULL, "Cannot instantiate enum %s", ZSTR_VAL(ce->name));
-	} else if (ce->ce_flags & ZEND_ACC_MODULE) {
+	} else if (ce->ce_flags2 & ZEND_ACC2_MODULE) {
 		zend_throw_error(NULL, "Cannot instantiate module %s", ZSTR_VAL(ce->name));
 	} else if (ce->ce_flags & (ZEND_ACC_IMPLICIT_ABSTRACT_CLASS|ZEND_ACC_EXPLICIT_ABSTRACT_CLASS)) {
 		zend_throw_error(NULL, "Cannot instantiate abstract class %s", ZSTR_VAL(ce->name));
