@@ -1395,8 +1395,8 @@ ZEND_API zend_class_entry *zend_lookup_class_ex(zend_string *name, zend_string *
 					zend_string_release_ex(load_name, 0);
 					zend_string_release_ex(load_lc, 0);
 					pce = zend_hash_find_ptr(EG(class_table), prefix_lc);
-					if (!zv) {
-						zv = zend_hash_find(EG(class_table), lc_name);
+					if (!ce) {
+						ce = zend_hash_find_ptr(EG(class_table), lc_name);
 					}
 				}
 				zend_string_release_ex(prefix_lc, 0);
@@ -1409,14 +1409,14 @@ ZEND_API zend_class_entry *zend_lookup_class_ex(zend_string *name, zend_string *
 			}
 
 			if (is_module_path) {
-				if (!zv) {
+				if (!ce) {
 					zend_string *bs_name = zend_module_autoload_name(nval, ZSTR_LEN(lc_name));
 					zend_string *bs_lc = zend_string_tolower(bs_name);
 					zend_autoload(bs_name, bs_lc);
 					zend_string_release_ex(bs_name, 0);
 					zend_string_release_ex(bs_lc, 0);
-					zv = zend_hash_find(EG(class_table), lc_name);
-					if (!zv) {
+					ce = zend_hash_find_ptr(EG(class_table), lc_name);
+					if (!ce) {
 						const char *last_sep = first_sep;
 						for (const char *p = first_sep; p != NULL;
 								p = zend_memnstr(p + 2, "::", 2, lend)) {
@@ -1433,7 +1433,7 @@ ZEND_API zend_class_entry *zend_lookup_class_ex(zend_string *name, zend_string *
 							zend_autoload(ns, ns_lc);
 							zend_string_release_ex(ns, 0);
 							zend_string_release_ex(ns_lc, 0);
-							zv = zend_hash_find(EG(class_table), lc_name);
+							ce = zend_hash_find_ptr(EG(class_table), lc_name);
 						}
 					}
 				}
@@ -1441,8 +1441,7 @@ ZEND_API zend_class_entry *zend_lookup_class_ex(zend_string *name, zend_string *
 				if (!key) {
 					zend_string_release_ex(lc_name, 0);
 				}
-				if (zv) {
-					ce = (zend_class_entry *) Z_PTR_P(zv);
+				if (ce) {
 					if (ce_cache) {
 						SET_CE_CACHE(ce_cache, ce);
 					}
