@@ -297,6 +297,9 @@ static inline bool can_elide_return_type_check(
 	if (use_type & MAY_BE_REF) {
 		return false;
 	}
+	if (op_array->fn_flags2 & ZEND_ACC2_FN_PUBLICATION_UNVERIFIED) {
+		return false;
+	}
 
 	if (use_type & MAY_BE_UNDEF) {
 		use_type &= ~MAY_BE_UNDEF;

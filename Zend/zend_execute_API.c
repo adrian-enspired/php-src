@@ -1400,7 +1400,7 @@ ZEND_API zend_class_entry *zend_lookup_class_ex(zend_string *name, zend_string *
 					}
 				}
 				zend_string_release_ex(prefix_lc, 0);
-				if (!pce || !(pce->ce_flags & ZEND_ACC_MODULE)) {
+				if (!pce || !(pce->ce_flags2 & ZEND_ACC2_MODULE)) {
 					/* Not a module at this level -> "A::B::C" is an ordinary (missing)
 					 * class name; fall through to normal autoload, reported unchanged. */
 					is_module_path = false;
@@ -1904,7 +1904,7 @@ static ZEND_COLD void report_class_fetch_error(const zend_string *class_name, ui
 			zend_str_tolower_copy(ZSTR_VAL(mod_lc), cv, last - cv);
 			zend_class_entry *mce = zend_hash_find_ptr(EG(class_table), mod_lc);
 			zend_string_release(mod_lc);
-			if (mce && (mce->ce_flags & ZEND_ACC_MODULE)) {
+			if (mce && (mce->ce_flags2 & ZEND_ACC2_MODULE)) {
 				zend_string *member = zend_string_init(last + 2, cend - (last + 2), 0);
 				zend_string *canon = zend_module_member_canonical_name(mce, member);
 				zend_string_release(member);
@@ -1971,8 +1971,7 @@ check_fetch_type:
 	/* SILENT fetches are not gated: identity, not use. */
 	if (!(fetch_type & ZEND_FETCH_CLASS_SILENT)
 	 && UNEXPECTED(zend_module_runtime_access_denied(ce))) {
-		zend_throw_error(NULL,
-			"Cannot access internal module member \"%s\" from outside its module", ZSTR_VAL(class_name));
+		zend_throw_module_access_error_ex(ce, class_name);
 		return NULL;
 	}
 	return ce;
@@ -2012,8 +2011,7 @@ zend_class_entry *zend_fetch_class_with_scope(
 	/* SILENT fetches are not gated: identity, not use. */
 	if (!(fetch_type & ZEND_FETCH_CLASS_SILENT)
 	 && UNEXPECTED(zend_module_runtime_access_denied(ce))) {
-		zend_throw_error(NULL,
-			"Cannot access internal module member \"%s\" from outside its module", ZSTR_VAL(class_name));
+		zend_throw_module_access_error_ex(ce, class_name);
 		return NULL;
 	}
 	return ce;
@@ -2031,7 +2029,7 @@ static zend_class_entry *zend_module_current_user_scope(void)
 ZEND_API bool zend_module_member_is_internal(const zend_class_entry *ce)
 {
 	uint32_t f = ce->ce_flags2;
-	bool is_module = (ce->ce_flags & ZEND_ACC_MODULE) != 0;
+	bool is_module = (ce->ce_flags2 & ZEND_ACC2_MODULE) != 0;
 	if (!is_module && EXPECTED(!(f & ZEND_ACC2_MODULE_VIS_UNKNOWN))) {
 		return (f & ZEND_ACC2_MODULE_INTERNAL) != 0;
 	}
@@ -2058,16 +2056,74 @@ ZEND_API bool zend_module_member_is_internal(const zend_class_entry *ce)
 	return (!vis || (uintptr_t) vis == ZEND_MODULE_MEMBER_INTERNAL);
 }
 
+ZEND_API ZEND_COLD void zend_throw_module_access_error_ex(const zend_class_entry *ce, const zend_string *display)
+{
+	const char *val = ZSTR_VAL(ce->name);
+	const char *end = val + ZSTR_LEN(ce->name);
+	const char *first = zend_memnstr(val, "::", 2, end);
+	for (const char *p = first ? zend_memnstr(first + 2, "::", 2, end) : NULL; p;
+			p = zend_memnstr(p + 2, "::", 2, end)) {
+		zend_string *lc = zend_string_alloc((size_t) (p - val), 0);
+		zend_str_tolower_copy(ZSTR_VAL(lc), val, (size_t) (p - val));
+		const zend_class_entry *mce = zend_hash_find_ptr(EG(class_table), lc);
+		zend_string_release(lc);
+		if (mce && (mce->ce_flags2 & ZEND_ACC2_MODULE) && zend_module_runtime_access_denied(mce)) {
+			zend_throw_error(NULL,
+				"Cannot access \"%s\": module \"%s\" is internal to its parent module",
+				ZSTR_VAL(display), ZSTR_VAL(mce->name));
+			return;
+		}
+	}
+	zend_throw_error(NULL,
+		"Cannot access internal module member \"%s\" from outside its module", ZSTR_VAL(display));
+}
+
+ZEND_API ZEND_COLD void zend_throw_module_function_access_error(const zend_function *fn)
+{
+	const char *mod;
+	size_t mlen;
+	if (!zend_module_function_is_internal(fn) && zend_module_function_owner_prefix(fn, &mod, &mlen)) {
+		const char *end = mod + mlen;
+		const char *first = zend_memnstr(mod, "::", 2, end);
+		for (const char *p = first ? zend_memnstr(first + 2, "::", 2, end) : NULL; ; p = zend_memnstr(p + 2, "::", 2, end)) {
+			size_t plen = p ? (size_t) (p - mod) : mlen;
+			if (first && plen > (size_t) (first - mod)) {
+				zend_string *lc = zend_string_alloc(plen, 0);
+				zend_str_tolower_copy(ZSTR_VAL(lc), mod, plen);
+				const zend_class_entry *mce = zend_hash_find_ptr(EG(class_table), lc);
+				zend_string_release(lc);
+				if (mce && (mce->ce_flags2 & ZEND_ACC2_MODULE) && zend_module_runtime_access_denied(mce)) {
+					zend_throw_error(NULL,
+						"Cannot call %s(): module \"%s\" is internal to its parent module",
+						ZSTR_VAL(fn->common.function_name), ZSTR_VAL(mce->name));
+					return;
+				}
+			}
+			if (!p) {
+				break;
+			}
+		}
+	}
+	zend_throw_error(NULL,
+		"Cannot call internal module function %s() from outside its module",
+		ZSTR_VAL(fn->common.function_name));
+}
+
 ZEND_API ZEND_COLD void zend_throw_module_access_error(const zend_class_entry *ce)
 {
-	zend_throw_error(NULL,
-		"Cannot access internal module member \"%s\" from outside its module", ZSTR_VAL(ce->name));
+	zend_throw_module_access_error_ex(ce, ce->name);
 }
 
 ZEND_API ZEND_COLD void zend_module_verify_declared_return(const zend_function *fn)
 {
 	const zend_arg_info *ret_info = fn->common.arg_info - 1;
 	const zend_type *single_type;
+
+	if (fn->common.scope
+		? zend_module_access_denied_from(fn->common.scope, NULL, 0, false, false, NULL)
+		: zend_module_function_is_internal(fn)) {
+		return;
+	}
 
 	ZEND_TYPE_FOREACH(ret_info->type, single_type) {
 		if (!ZEND_TYPE_HAS_NAME(*single_type)) {
@@ -2078,7 +2134,7 @@ ZEND_API ZEND_COLD void zend_module_verify_declared_return(const zend_function *
 		if (!ce) {
 			continue;
 		}
-		if (zend_module_member_is_internal(ce)) {
+		if (zend_module_access_denied_from(ce, NULL, 0, false, false, NULL)) {
 			zend_throw_error(NULL,
 				"the return type of %s%s%s() references \"%s\", which is not reachable from "
 				"outside the module: a module's public surface may not expose internal or "
@@ -2143,8 +2199,7 @@ ZEND_API bool zend_module_access_denied_from(const zend_class_entry *ce,
 
 ZEND_API bool zend_module_runtime_access_denied(const zend_class_entry *ce)
 {
-	if (EXPECTED(!(ce->ce_flags2 &
-			(ZEND_ACC2_MODULE_MEMBER | ZEND_ACC2_MODULE_INTERNAL | ZEND_ACC2_MODULE_VIS_UNKNOWN)))) {
+	if (EXPECTED(!(ce->ce_flags2 & ZEND_ACC2_MODULE_GATED))) {
 		return false;
 	}
 
@@ -2204,7 +2259,7 @@ ZEND_API bool zend_module_current_caller_module(const char **pval, size_t *plen)
 	if (scope) {
 		const char *v = ZSTR_VAL(scope->name);
 		const char *e = v + ZSTR_LEN(scope->name);
-		if (scope->ce_flags & ZEND_ACC_MODULE) {
+		if (scope->ce_flags2 & ZEND_ACC2_MODULE) {
 			*pval = v;
 			*plen = ZSTR_LEN(scope->name);
 			return true;
@@ -2247,7 +2302,7 @@ ZEND_API bool zend_module_function_is_internal(const zend_function *fn)
 		zend_string_release(lc_name);
 		return (!vis || (uintptr_t) vis == ZEND_MODULE_MEMBER_INTERNAL);
 	}
-	return (fn->common.fn_flags & ZEND_ACC_MODULE_INTERNAL) != 0;
+	return (fn->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL) != 0;
 }
 
 ZEND_API bool zend_module_function_access_denied(const zend_function *fn)
@@ -2260,6 +2315,12 @@ ZEND_API bool zend_module_function_access_denied(const zend_function *fn)
 	const char *mod;
 	size_t mlen;
 	if (!zend_module_function_owner_prefix(fn, &mod, &mlen)) {
+		return false;
+	}
+
+	if (EXPECTED(!(f2 & ZEND_ACC2_FN_MODULE_VIS_UNKNOWN))
+	 && EXPECTED(!(fn->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL))
+	 && !zend_memnstr(mod, "::", 2, mod + mlen)) {
 		return false;
 	}
 
@@ -2285,7 +2346,7 @@ ZEND_API bool zend_module_function_access_denied(const zend_function *fn)
 			zend_str_tolower_copy(ZSTR_VAL(lc), mod, child_len);
 			zend_class_entry *child_ce = zend_hash_find_ptr(EG(class_table), lc);
 			zend_string_release(lc);
-			if (child_ce && (child_ce->ce_flags & ZEND_ACC_MODULE)
+			if (child_ce && (child_ce->ce_flags2 & ZEND_ACC2_MODULE)
 			 && UNEXPECTED(zend_module_member_is_internal(child_ce))) {
 				if (!have_caller
 				 || !zend_module_container_allows_prefix(child_ce, cval, clen)) {
@@ -2303,7 +2364,7 @@ ZEND_API bool zend_module_function_access_denied(const zend_function *fn)
 ZEND_API zend_string *zend_module_member_canonical_name(
 		const zend_class_entry *module_ce, zend_string *member_name)
 {
-	if (!(module_ce->ce_flags & ZEND_ACC_MODULE)) {
+	if (!(module_ce->ce_flags2 & ZEND_ACC2_MODULE)) {
 		return NULL;
 	}
 	zend_string *lc_mod = zend_string_tolower(module_ce->name);
@@ -2336,8 +2397,7 @@ zend_class_entry *zend_fetch_class_by_name(zend_string *class_name, zend_string 
 	 * use is gated at binding, against the using class. */
 	if (!(fetch_type & (ZEND_FETCH_CLASS_SILENT | ZEND_FETCH_CLASS_NO_MODULE_GATE))
 	 && UNEXPECTED(zend_module_runtime_access_denied(ce))) {
-		zend_throw_error(NULL,
-			"Cannot access internal module member \"%s\" from outside its module", ZSTR_VAL(class_name));
+		zend_throw_module_access_error_ex(ce, class_name);
 		return NULL;
 	}
 	return ce;

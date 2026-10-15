@@ -655,6 +655,12 @@ static zend_property_info* zend_get_known_property_info(const zend_op_array *op_
 		return NULL;
 	}
 
+	/* Internal properties are PUBLIC: bind statically only where access is allowed. */
+	if ((info->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER)
+	 && (!op_array->scope || !zend_module_scope_allows(info->ce, op_array->scope))) {
+		return NULL;
+	}
+
 	if (info->flags & ZEND_ACC_PUBLIC) {
 		if ((info->flags & ZEND_ACC_CHANGED)
 		 && op_array->scope
@@ -2623,6 +2629,9 @@ static int zend_jit(const zend_op_array *op_array, zend_ssa *ssa, const zend_op 
 						}
 						if (op_array->fn_flags & ZEND_ACC_RETURN_REFERENCE) {
 							/* Not worth bothering with */
+							break;
+						}
+						if (op_array->fn_flags2 & ZEND_ACC2_FN_PUBLICATION_UNVERIFIED) {
 							break;
 						}
 						if (OP1_INFO() & MAY_BE_REF) {

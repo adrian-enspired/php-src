@@ -12,10 +12,10 @@ default, property initializer, or constant value -- previously it failed with
 module M {
     public enum Suit: string { case Spades = 's'; case Hearts = 'h'; }
     public class Card {
-        public function fromInside(M::Suit $s = module::Suit::Spades): string { return $s->value; }
+        public function fromInside(\M::Suit $s = module::Suit::Spades): string { return $s->value; }
     }
     public class Deck {
-        public M::Suit $default = module::Suit::Hearts;
+        public \M::Suit $default = module::Suit::Hearts;
     }
 }
 

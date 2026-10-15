@@ -5,7 +5,7 @@ Modules: internal class methods are callable across a module but not from outsid
 module OrderManagement {
     public class Order {
         public function ship(): string {
-            $inv = new OrderManagement::InventoryEngine();
+            $inv = new \OrderManagement::InventoryEngine();
             return $inv->reserveStock();
         }
     }

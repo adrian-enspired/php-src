@@ -11,7 +11,7 @@ if (substr(PHP_OS, 0, 3) == 'WIN') die('skip not for Windows');
 ?>
 --FILE--
 <?php
-echo class_exists("Ven2\\Usr") ? "present\n" : "absent\n";
+try { new ReflectionModule("Ven2\\Usr"); echo "present\n"; } catch (ReflectionException) { echo "absent\n"; }
 echo (new Ven2\Usr\Api\Check())->t(), "\n";
 echo (new Ven2\Usr::Check())->t(), "\n";
 echo (new Ven2\Usr::Api\Check())::class, "\n";

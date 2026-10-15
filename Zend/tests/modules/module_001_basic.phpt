@@ -24,7 +24,7 @@ echo get_class($o), "\n";
 --EXPECT--
 bool(true)
 bool(true)
-bool(false)
+bool(true)
 string(6) "adrian"
 Vendor\User::Profile
 Vendor\User::Profile

@@ -5,7 +5,7 @@ Modules: public members are visible everywhere; internal members only inside the
 module Billing {
     public class Invoice {
         public function makeLedger(): object {
-            return new Billing::Ledger();
+            return new \Billing::Ledger();
         }
     }
     internal class Ledger {

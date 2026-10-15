@@ -18,7 +18,7 @@ module Outer {
 echo Outer::OV, "\n";
 var_dump(new Outer::Widget instanceof Outer::Widget);
 
-var_dump(class_exists("Outer::Inner"));
+var_dump((new ReflectionModule("Outer::Inner"))->getName() === "Outer::Inner");
 
 echo Outer::Inner::IV, "\n";
 
@@ -26,7 +26,7 @@ echo Outer::Inner::Gadget::tag(), "\n";
 echo (new Outer::Inner::Gadget)->who(), "\n";
 
 $r = new ReflectionModule("Outer::Inner");
-echo $r->getName(), " :: ", implode(",", $r->getClasses()), "\n";
+echo $r->getName(), " :: ", implode(",", $r->getClassNames()), "\n";
 ?>
 --EXPECT--
 outer

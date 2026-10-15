@@ -157,6 +157,8 @@ ZEND_API bool zend_module_scope_allows_exact(const zend_class_entry *member_ce, 
 ZEND_API bool zend_module_scope_or_caller_allows(const zend_class_entry *member_ce, const zend_class_entry *scope);
 ZEND_API bool zend_module_container_allows(const zend_class_entry *ce, const zend_class_entry *scope);
 ZEND_API ZEND_COLD void zend_throw_module_access_error(const zend_class_entry *ce);
+ZEND_API ZEND_COLD void zend_throw_module_function_access_error(const zend_function *fn);
+ZEND_API ZEND_COLD void zend_throw_module_access_error_ex(const zend_class_entry *ce, const zend_string *display);
 ZEND_API bool zend_module_owner_path_of(const zend_class_entry *ce, const char **val, size_t *len);
 ZEND_API bool zend_module_access_denied_from(const zend_class_entry *ce,
 		const char *cval, size_t clen, bool have_module, bool unknown_denies,
@@ -169,13 +171,14 @@ ZEND_API bool zend_module_member_is_internal(const zend_class_entry *ce);
 ZEND_API zend_string *zend_module_member_canonical_name(const zend_class_entry *module_ce, zend_string *member_name);
 ZEND_API bool zend_module_function_owner_prefix(const zend_function *fn, const char **prefix, size_t *prefix_len);
 ZEND_API bool zend_module_function_access_denied(const zend_function *fn);
+#define ZEND_MODULE_FN_DENIED(fn) \
+	(UNEXPECTED((fn)->common.fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER) \
+	 && zend_module_function_access_denied(fn))
 ZEND_API bool zend_module_function_is_internal(const zend_function *fn);
 ZEND_API bool zend_module_current_caller_module(const char **pval, size_t *plen);
 ZEND_API void zend_declare_module_const_runtime(zend_string *canonical, zval *value);
 ZEND_API void zend_declare_module_function_runtime(zend_string *canonical, zend_string *alias);
 ZEND_API zend_ast *zend_ast_create_module_qualified_name(zend_ast *module_ast, zend_ast *member_ast);
-ZEND_API zend_ast *zend_ast_create_module_self_qualified_name(zend_ast *member_ast);
-ZEND_API zend_ast *zend_ast_create_module_backing_name(void);
 
 typedef int (*user_opcode_handler_t) (zend_execute_data *execute_data);
 
@@ -322,6 +325,8 @@ typedef struct _zend_oparray_context {
 /* Property is internal(set)                              |     |     |     */
 #define ZEND_ACC_MODULE_INTERNAL_SET     (1 << 13) /*     |     |  X  |     */
 /*                                                        |     |     |     */
+/* Property or class constant is internal                 |     |     |     */
+/* (also the `internal` modifier bit of a method)         |     |     |     */
 #define ZEND_ACC_MODULE_INTERNAL_MEMBER  (1 << 14) /*     |     |  X  |  X  */
 /*                                                        |     |     |     */
 /* Class Flags (unused: 31)                               |     |     |     */
@@ -332,7 +337,6 @@ typedef struct _zend_oparray_context {
 #define ZEND_ACC_TRAIT                   (1 <<  1) /*  X  |     |     |     */
 #define ZEND_ACC_ANON_CLASS              (1 <<  2) /*  X  |     |     |     */
 #define ZEND_ACC_ENUM                    (1 << 28) /*  X  |     |     |     */
-#define ZEND_ACC_MODULE                  (1u << 31) /* X  |     |     |     */
 /*                                                        |     |     |     */
 /* Class linked with parent, interfaces and traits        |     |     |     */
 #define ZEND_ACC_LINKED                  (1 <<  3) /*  X  |     |     |     */
@@ -391,7 +395,7 @@ typedef struct _zend_oparray_context {
 /* Class cannot be serialized or unserialized             |     |     |     */
 #define ZEND_ACC_NOT_SERIALIZABLE        (1 << 29) /*  X  |     |     |     */
 /*                                                        |     |     |     */
-/* Class Flags 2 (ce_flags2) (unused: 1-31)               |     |     |     */
+/* Class Flags 2 (ce_flags2) (unused: 5-31)               |     |     |     */
 /* =========================                              |     |     |     */
 /*                                                        |     |     |     */
 #define ZEND_ACC2_MODULE_INTERNAL        (1 << 0) /*   X  |     |     |     */
@@ -399,13 +403,21 @@ typedef struct _zend_oparray_context {
 #define ZEND_ACC2_MODULE_VIS_UNKNOWN     (1 << 1) /*   X  |     |     |     */
 /*                                                        |     |     |     */
 #define ZEND_ACC2_MODULE_MEMBER          (1 << 2) /*   X  |     |     |     */
+/*                                                        |     |     |     */
+#define ZEND_ACC2_MODULE_NESTED          (1 << 3) /*   X  |     |     |     */
+/* Module backing class (also explicit abstract)          |     |     |     */
+#define ZEND_ACC2_MODULE                 (1 << 4) /*   X  |     |     |     */
+#define ZEND_CLASS_DECL_MODULE 1
+
+#define ZEND_ACC2_MODULE_GATED \
+	(ZEND_ACC2_MODULE_INTERNAL | ZEND_ACC2_MODULE_VIS_UNKNOWN | ZEND_ACC2_MODULE_NESTED)
 
 #define ZEND_MODULE_CACHED_CE_DENIED(ce) ( \
-	UNEXPECTED((ce)->ce_flags2 & \
-		(ZEND_ACC2_MODULE_MEMBER | ZEND_ACC2_MODULE_INTERNAL | ZEND_ACC2_MODULE_VIS_UNKNOWN)) \
+	UNEXPECTED((ce)->ce_flags2 & ZEND_ACC2_MODULE_GATED) \
 	&& UNEXPECTED(zend_module_runtime_access_denied(ce)))
 
 /*                                                        |     |     |     */
+/* Function Flags (unused: 30)                            |     |     |     */
 /* ==============                                         |     |     |     */
 /*                                                        |     |     |     */
 /* Function returning by reference                        |     |     |     */
@@ -464,12 +476,10 @@ typedef struct _zend_oparray_context {
 /* has #[\NoDiscard] attribute                            |     |     |     */
 #define ZEND_ACC_NODISCARD               (1 << 29) /*     |  X  |     |     */
 /*                                                        |     |     |     */
-#define ZEND_ACC_MODULE_INTERNAL         (1u << 30) /*    |  X  |     |     */
-/*                                                        |     |     |     */
 /* op_array uses strict mode types                        |     |     |     */
 #define ZEND_ACC_STRICT_TYPES            (1U << 31) /*    |  X  |     |     */
 /*                                                        |     |     |     */
-/* Function Flags 2 (fn_flags2) (unused: 3-31)            |     |     |     */
+/* Function Flags 2 (fn_flags2) (unused: 5-31)            |     |     |     */
 /* ============================                           |     |     |     */
 /*                                                        |     |     |     */
 /* Function forbids dynamic calls                         |     |     |     */
@@ -479,6 +489,8 @@ typedef struct _zend_oparray_context {
 /*                                                        |     |     |     */
 #define ZEND_ACC2_FN_MODULE_VIS_UNKNOWN  (1 << 2)  /*     |  X  |     |     */
 #define ZEND_ACC2_FN_PUBLICATION_UNVERIFIED (1 << 3)  /*     |  X  |     |     */
+/* Internal method                                        |     |     |     */
+#define ZEND_ACC2_FN_MODULE_INTERNAL     (1 << 4)  /*     |  X  |     |     */
 
 #define ZEND_ACC_PPP_MASK  (ZEND_ACC_PUBLIC | ZEND_ACC_PROTECTED | ZEND_ACC_PRIVATE)
 #define ZEND_ACC_PPP_SET_MASK  (ZEND_ACC_PUBLIC_SET | ZEND_ACC_PROTECTED_SET | ZEND_ACC_PRIVATE_SET)
@@ -505,8 +517,7 @@ static zend_always_inline uint32_t zend_visibility_to_set_visibility(uint32_t vi
 	ZEND_ACC_TRAIT |                    \
 	ZEND_ACC_IMPLICIT_ABSTRACT_CLASS |  \
 	ZEND_ACC_EXPLICIT_ABSTRACT_CLASS |  \
-	ZEND_ACC_ENUM |                     \
-	ZEND_ACC_MODULE                     \
+	ZEND_ACC_ENUM                       \
 )
 
 #define ZEND_SHORT_CIRCUITING_CHAIN_MASK 0x3

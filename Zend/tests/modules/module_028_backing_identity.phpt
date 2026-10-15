@@ -7,13 +7,14 @@ module Widgets {
     internal class Rivet {}
 }
 
-var_dump(class_exists("Widgets"));
+var_dump(class_exists("Widgets"), (new ReflectionModule("Widgets"))->getName());
 
 try { new Widgets(); } catch (\Error $e) { echo $e->getMessage(), "\n"; }
 
 var_dump(new Widgets::Button instanceof Widgets::Button);
 ?>
 --EXPECT--
-bool(true)
+bool(false)
+string(7) "Widgets"
 Cannot instantiate module Widgets
 bool(true)

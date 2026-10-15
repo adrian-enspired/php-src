@@ -506,6 +506,12 @@ ZEND_API ZEND_COLD void zend_argument_must_not_be_empty_error(uint32_t arg_num)
 
 ZEND_API ZEND_COLD void zend_class_redeclaration_error_ex(int type, zend_string *new_name, const zend_class_entry *old_ce)
 {
+	if (old_ce->ce_flags2 & ZEND_ACC2_MODULE) {
+		zend_error(type, "Cannot declare %s: the name is already in use by module %s (declared in %s:%d)",
+			ZSTR_VAL(new_name), ZSTR_VAL(old_ce->name),
+			ZSTR_VAL(old_ce->info.user.filename), old_ce->info.user.line_start);
+		return;
+	}
 	if (old_ce->type == ZEND_INTERNAL_CLASS) {
 		zend_error(type, "Cannot redeclare %s %pS",
 			zend_get_object_type(old_ce),
@@ -4022,7 +4028,7 @@ get_function_via_handler:
 				}
 			}
 			if (retval
-			 && UNEXPECTED(fcc->function_handler->common.fn_flags & ZEND_ACC_MODULE_INTERNAL)
+			 && UNEXPECTED(fcc->function_handler->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
 			 && !zend_module_scope_or_caller_allows(
 					fcc->function_handler->common.scope, get_scope(frame))) {
 				if (error) {
@@ -4161,7 +4167,7 @@ again:
 				if (EXPECTED(func != NULL)) {
 					zend_function *func = zend_fetch_function(Z_STR_P(callable));
 					if (EXPECTED(func != NULL)) {
-						if (UNEXPECTED(zend_module_function_access_denied(func))) {
+						if (ZEND_MODULE_FN_DENIED(func)) {
 							if (error) {
 								zend_spprintf(error, 0,
 									"cannot call internal module function %s() from outside its module",
@@ -5224,6 +5230,8 @@ ZEND_API ZEND_COLD const char *zend_get_object_type_case(const zend_class_entry 
 		return upper_case ? "Interface" : "interface";
 	} else if (ce->ce_flags & ZEND_ACC_ENUM) {
 		return upper_case ? "Enum" : "enum";
+	} else if (ce->ce_flags2 & ZEND_ACC2_MODULE) {
+		return upper_case ? "Module" : "module";
 	} else {
 		return upper_case ? "Class" : "class";
 	}

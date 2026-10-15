@@ -11,7 +11,7 @@ if (substr(PHP_OS, 0, 3) == 'WIN') die('skip not for Windows');
 ?>
 --FILE--
 <?php
-echo class_exists("Vendor\\App") ? "present\n" : "absent\n";
+try { new ReflectionModule("Vendor\\App"); echo "present\n"; } catch (ReflectionException) { echo "absent\n"; }
 echo (new Vendor\App::Service())->ok(), "\n";
 echo (new ReflectionModule("Vendor\\App"))->getName(), "\n";
 echo Vendor\App::OPEN, "\n";

@@ -593,6 +593,15 @@ ZEND_API zend_result open_file_for_scanning(zend_file_handle *file_handle)
 	return SUCCESS;
 }
 
+static bool zend_scan_follows_double_colon(void)
+{
+	const unsigned char *p = SCNG(yy_text);
+	while (p > SCNG(yy_start) && (p[-1] == ' ' || p[-1] == '\t' || p[-1] == '\n' || p[-1] == '\r')) {
+		p--;
+	}
+	return p - SCNG(yy_start) >= 2 && p[-1] == ':' && p[-2] == ':';
+}
+
 static zend_op_array *zend_compile_ast_internal(int type)
 {
 	ZEND_ASSERT(CG(in_compilation));
@@ -1548,11 +1557,38 @@ OPTIONAL_WHITESPACE_OR_COMMENTS ({WHITESPACE}|{MULTI_LINE_COMMENT}|{SINGLE_LINE_
 	RETURN_TOKEN_WITH_IDENT(T_MATCH);
 }
 
-<ST_IN_SCRIPTING>"module" {
+/* `module` and `internal` are contextual keywords, else T_STRING.
+ * module: before a name or "::".
+ * internal: before what can follow a modifier (name, type, "?" but not "??", "\", "(", variable).
+ * Neither right after "::", nor before a word that can follow a class name (extends, as, and, ...). */
+<ST_IN_SCRIPTING>"module"{WHITESPACE_OR_COMMENTS}("extends"|"implements"|"as"|"and"|"or"|"xor"|"instanceof"|"insteadof")[^a-zA-Z0-9_\x80-\xff] {
+	yyless(6);
+	RETURN_TOKEN_WITH_STR(T_STRING, 0);
+}
+<ST_IN_SCRIPTING>"module"{WHITESPACE_OR_COMMENTS}[a-zA-Z_\x80-\xff\\] {
+	yyless(6);
+	if (zend_scan_follows_double_colon()) {
+		RETURN_TOKEN_WITH_STR(T_STRING, 0);
+	}
+	RETURN_TOKEN_WITH_IDENT(T_MODULE);
+}
+<ST_IN_SCRIPTING>"module"{OPTIONAL_WHITESPACE_OR_COMMENTS}"::" {
+	yyless(6);
+	if (zend_scan_follows_double_colon()) {
+		RETURN_TOKEN_WITH_STR(T_STRING, 0);
+	}
 	RETURN_TOKEN_WITH_IDENT(T_MODULE);
 }
 
-<ST_IN_SCRIPTING>"internal" {
+<ST_IN_SCRIPTING>"internal"{WHITESPACE_OR_COMMENTS}("extends"|"implements"|"as"|"and"|"or"|"xor"|"instanceof"|"insteadof")[^a-zA-Z0-9_\x80-\xff] {
+	yyless(8);
+	RETURN_TOKEN_WITH_STR(T_STRING, 0);
+}
+<ST_IN_SCRIPTING>"internal"{WHITESPACE_OR_COMMENTS}([a-zA-Z_\x80-\xff\\($]|"?"[a-zA-Z_\x80-\xff\\]) {
+	yyless(8);
+	if (zend_scan_follows_double_colon()) {
+		RETURN_TOKEN_WITH_STR(T_STRING, 0);
+	}
 	RETURN_TOKEN_WITH_IDENT(T_INTERNAL);
 }
 

@@ -4104,11 +4104,9 @@ static ZEND_VM_HOT ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_I
 			ZEND_VM_TAIL_CALL(zend_undefined_function_helper_SPEC(ZEND_OPCODE_HANDLER_ARGS_PASSTHRU));
 		}
 		fbc = Z_FUNC_P(func);
-		if (UNEXPECTED(zend_module_function_access_denied(fbc))) {
+		if (ZEND_MODULE_FN_DENIED(fbc)) {
 			SAVE_OPLINE();
-			zend_throw_error(NULL,
-				"Cannot call internal module function %s() from outside its module",
-				ZSTR_VAL(fbc->common.function_name));
+			zend_throw_module_function_access_error(fbc);
 			HANDLE_EXCEPTION();
 		}
 		if (EXPECTED(fbc->type == ZEND_USER_FUNCTION) && UNEXPECTED(!RUN_TIME_CACHE(&fbc->op_array))) {
@@ -4197,11 +4195,9 @@ static ZEND_VM_HOT ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_I
 			}
 		}
 		fbc = Z_FUNC_P(func);
-		if (UNEXPECTED(zend_module_function_access_denied(fbc))) {
+		if (ZEND_MODULE_FN_DENIED(fbc)) {
 			SAVE_OPLINE();
-			zend_throw_error(NULL,
-				"Cannot call internal module function %s() from outside its module",
-				ZSTR_VAL(fbc->common.function_name));
+			zend_throw_module_function_access_error(fbc);
 			HANDLE_EXCEPTION();
 		}
 		if (EXPECTED(fbc->type == ZEND_USER_FUNCTION) && UNEXPECTED(!RUN_TIME_CACHE(&fbc->op_array))) {
@@ -4233,11 +4229,9 @@ static ZEND_VM_HOT ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_I
 		ZEND_ASSERT(func != NULL && "Function existence must be checked at compile time");
 		fbc = Z_FUNC_P(func);
 		/* Module functions can be known at compile time: gate here too. */
-		if (UNEXPECTED(zend_module_function_access_denied(fbc))) {
+		if (ZEND_MODULE_FN_DENIED(fbc)) {
 			SAVE_OPLINE();
-			zend_throw_error(NULL,
-				"Cannot call internal module function %s() from outside its module",
-				ZSTR_VAL(fbc->common.function_name));
+			zend_throw_module_function_access_error(fbc);
 			HANDLE_EXCEPTION();
 		}
 		if (EXPECTED(fbc->type == ZEND_USER_FUNCTION) && UNEXPECTED(!RUN_TIME_CACHE(&fbc->op_array))) {
@@ -4264,11 +4258,9 @@ static ZEND_VM_HOT ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_I
 	if (UNEXPECTED(fbc == NULL)) {
 		fbc = Z_PTR(EG(function_table)->arData[Z_EXTRA_P(RT_CONSTANT(opline, opline->op2))].val);
 		/* Preloading can resolve module functions at optimization time: gate here too. */
-		if (UNEXPECTED(zend_module_function_access_denied(fbc))) {
+		if (ZEND_MODULE_FN_DENIED(fbc)) {
 			SAVE_OPLINE();
-			zend_throw_error(NULL,
-				"Cannot call internal module function %s() from outside its module",
-				ZSTR_VAL(fbc->common.function_name));
+			zend_throw_module_function_access_error(fbc);
 			HANDLE_EXCEPTION();
 		}
 		CACHE_PTR(opline->result.num, fbc);
@@ -5384,7 +5376,7 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_
 		}
 	}
 
-	if (clone && (clone->common.fn_flags & ZEND_ACC_MODULE_INTERNAL)
+	if (clone && (clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
 			&& !zend_module_scope_or_caller_allows(clone->common.scope, EX(func)->op_array.scope)) {
 		zend_throw_error(NULL,
 			"Cannot call internal method %s::__clone() from outside its module",
@@ -8026,7 +8018,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 			}
 		} else {
 			zend_string *canonical;
-			if (UNEXPECTED((ce->ce_flags & ZEND_ACC_MODULE))) {
+			if (UNEXPECTED((ce->ce_flags2 & ZEND_ACC2_MODULE))) {
 				zend_constant *mc = zend_module_lookup_module_constant(ce, constant_name, false);
 				if (mc) {
 					ZVAL_COPY_OR_DUP(EX_VAR(opline->result.var), &mc->value);
@@ -8041,10 +8033,25 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 					HANDLE_EXCEPTION();
 				}
 				if ((canonical = zend_module_member_canonical_name(ce, constant_name)) != NULL) {
-					ZVAL_STR(EX_VAR(opline->result.var), canonical);
+					const zend_op *next = opline + 1;
+					if ((next->opcode == ZEND_FETCH_CLASS
+							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
+						|| (next->opcode == ZEND_FETCH_CLASS_NAME
+							&& (next->op1_type & (IS_TMP_VAR|IS_VAR)) && next->op1.var == opline->result.var)) {
+						ZVAL_STR(EX_VAR(opline->result.var), canonical);
 
 
-					ZEND_VM_NEXT_OPCODE();
+						ZEND_VM_NEXT_OPCODE();
+					}
+					zend_throw_error(NULL,
+						"Undefined constant %s::%s: \"%s\" is a member of module \"%s\", not a constant",
+						ZSTR_VAL(ce->name), ZSTR_VAL(constant_name),
+						ZSTR_VAL(canonical), ZSTR_VAL(ce->name));
+					zend_string_release(canonical);
+					ZVAL_UNDEF(EX_VAR(opline->result.var));
+
+
+					HANDLE_EXCEPTION();
 				}
 				zend_throw_error(NULL, "\"%s\" is not a member of module \"%s\"",
 					ZSTR_VAL(constant_name), ZSTR_VAL(ce->name));
@@ -9442,7 +9449,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 			}
 		} else {
 			zend_string *canonical;
-			if (UNEXPECTED((ce->ce_flags & ZEND_ACC_MODULE))) {
+			if (UNEXPECTED((ce->ce_flags2 & ZEND_ACC2_MODULE))) {
 				zend_constant *mc = zend_module_lookup_module_constant(ce, constant_name, false);
 				if (mc) {
 					ZVAL_COPY_OR_DUP(EX_VAR(opline->result.var), &mc->value);
@@ -9455,9 +9462,23 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 					HANDLE_EXCEPTION();
 				}
 				if ((canonical = zend_module_member_canonical_name(ce, constant_name)) != NULL) {
-					ZVAL_STR(EX_VAR(opline->result.var), canonical);
+					const zend_op *next = opline + 1;
+					if ((next->opcode == ZEND_FETCH_CLASS
+							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
+						|| (next->opcode == ZEND_FETCH_CLASS_NAME
+							&& (next->op1_type & (IS_TMP_VAR|IS_VAR)) && next->op1.var == opline->result.var)) {
+						ZVAL_STR(EX_VAR(opline->result.var), canonical);
+						FREE_OP(opline->op2_type, opline->op2.var);
+						ZEND_VM_NEXT_OPCODE();
+					}
+					zend_throw_error(NULL,
+						"Undefined constant %s::%s: \"%s\" is a member of module \"%s\", not a constant",
+						ZSTR_VAL(ce->name), ZSTR_VAL(constant_name),
+						ZSTR_VAL(canonical), ZSTR_VAL(ce->name));
+					zend_string_release(canonical);
+					ZVAL_UNDEF(EX_VAR(opline->result.var));
 					FREE_OP(opline->op2_type, opline->op2.var);
-					ZEND_VM_NEXT_OPCODE();
+					HANDLE_EXCEPTION();
 				}
 				zend_throw_error(NULL, "\"%s\" is not a member of module \"%s\"",
 					ZSTR_VAL(constant_name), ZSTR_VAL(ce->name));
@@ -17799,7 +17820,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_CLONE_SPEC_TM
 		}
 	}
 
-	if (clone && (clone->common.fn_flags & ZEND_ACC_MODULE_INTERNAL)
+	if (clone && (clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
 			&& !zend_module_scope_or_caller_allows(clone->common.scope, EX(func)->op_array.scope)) {
 		zend_throw_error(NULL,
 			"Cannot call internal method %s::__clone() from outside its module",
@@ -26484,7 +26505,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 			}
 		} else {
 			zend_string *canonical;
-			if (UNEXPECTED((ce->ce_flags & ZEND_ACC_MODULE))) {
+			if (UNEXPECTED((ce->ce_flags2 & ZEND_ACC2_MODULE))) {
 				zend_constant *mc = zend_module_lookup_module_constant(ce, constant_name, false);
 				if (mc) {
 					ZVAL_COPY_OR_DUP(EX_VAR(opline->result.var), &mc->value);
@@ -26499,10 +26520,25 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 					HANDLE_EXCEPTION();
 				}
 				if ((canonical = zend_module_member_canonical_name(ce, constant_name)) != NULL) {
-					ZVAL_STR(EX_VAR(opline->result.var), canonical);
+					const zend_op *next = opline + 1;
+					if ((next->opcode == ZEND_FETCH_CLASS
+							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
+						|| (next->opcode == ZEND_FETCH_CLASS_NAME
+							&& (next->op1_type & (IS_TMP_VAR|IS_VAR)) && next->op1.var == opline->result.var)) {
+						ZVAL_STR(EX_VAR(opline->result.var), canonical);
 
 
-					ZEND_VM_NEXT_OPCODE();
+						ZEND_VM_NEXT_OPCODE();
+					}
+					zend_throw_error(NULL,
+						"Undefined constant %s::%s: \"%s\" is a member of module \"%s\", not a constant",
+						ZSTR_VAL(ce->name), ZSTR_VAL(constant_name),
+						ZSTR_VAL(canonical), ZSTR_VAL(ce->name));
+					zend_string_release(canonical);
+					ZVAL_UNDEF(EX_VAR(opline->result.var));
+
+
+					HANDLE_EXCEPTION();
 				}
 				zend_throw_error(NULL, "\"%s\" is not a member of module \"%s\"",
 					ZSTR_VAL(constant_name), ZSTR_VAL(ce->name));
@@ -27061,7 +27097,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 			}
 		} else {
 			zend_string *canonical;
-			if (UNEXPECTED((ce->ce_flags & ZEND_ACC_MODULE))) {
+			if (UNEXPECTED((ce->ce_flags2 & ZEND_ACC2_MODULE))) {
 				zend_constant *mc = zend_module_lookup_module_constant(ce, constant_name, false);
 				if (mc) {
 					ZVAL_COPY_OR_DUP(EX_VAR(opline->result.var), &mc->value);
@@ -27074,9 +27110,23 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 					HANDLE_EXCEPTION();
 				}
 				if ((canonical = zend_module_member_canonical_name(ce, constant_name)) != NULL) {
-					ZVAL_STR(EX_VAR(opline->result.var), canonical);
+					const zend_op *next = opline + 1;
+					if ((next->opcode == ZEND_FETCH_CLASS
+							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
+						|| (next->opcode == ZEND_FETCH_CLASS_NAME
+							&& (next->op1_type & (IS_TMP_VAR|IS_VAR)) && next->op1.var == opline->result.var)) {
+						ZVAL_STR(EX_VAR(opline->result.var), canonical);
+						FREE_OP(opline->op2_type, opline->op2.var);
+						ZEND_VM_NEXT_OPCODE();
+					}
+					zend_throw_error(NULL,
+						"Undefined constant %s::%s: \"%s\" is a member of module \"%s\", not a constant",
+						ZSTR_VAL(ce->name), ZSTR_VAL(constant_name),
+						ZSTR_VAL(canonical), ZSTR_VAL(ce->name));
+					zend_string_release(canonical);
+					ZVAL_UNDEF(EX_VAR(opline->result.var));
 					FREE_OP(opline->op2_type, opline->op2.var);
-					ZEND_VM_NEXT_OPCODE();
+					HANDLE_EXCEPTION();
 				}
 				zend_throw_error(NULL, "\"%s\" is not a member of module \"%s\"",
 					ZSTR_VAL(constant_name), ZSTR_VAL(ce->name));
@@ -33334,7 +33384,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_CLONE_SPEC_UN
 		}
 	}
 
-	if (clone && (clone->common.fn_flags & ZEND_ACC_MODULE_INTERNAL)
+	if (clone && (clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
 			&& !zend_module_scope_or_caller_allows(clone->common.scope, EX(func)->op_array.scope)) {
 		zend_throw_error(NULL,
 			"Cannot call internal method %s::__clone() from outside its module",
@@ -35245,7 +35295,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 			}
 		} else {
 			zend_string *canonical;
-			if (UNEXPECTED((ce->ce_flags & ZEND_ACC_MODULE))) {
+			if (UNEXPECTED((ce->ce_flags2 & ZEND_ACC2_MODULE))) {
 				zend_constant *mc = zend_module_lookup_module_constant(ce, constant_name, false);
 				if (mc) {
 					ZVAL_COPY_OR_DUP(EX_VAR(opline->result.var), &mc->value);
@@ -35260,10 +35310,25 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 					HANDLE_EXCEPTION();
 				}
 				if ((canonical = zend_module_member_canonical_name(ce, constant_name)) != NULL) {
-					ZVAL_STR(EX_VAR(opline->result.var), canonical);
+					const zend_op *next = opline + 1;
+					if ((next->opcode == ZEND_FETCH_CLASS
+							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
+						|| (next->opcode == ZEND_FETCH_CLASS_NAME
+							&& (next->op1_type & (IS_TMP_VAR|IS_VAR)) && next->op1.var == opline->result.var)) {
+						ZVAL_STR(EX_VAR(opline->result.var), canonical);
 
 
-					ZEND_VM_NEXT_OPCODE();
+						ZEND_VM_NEXT_OPCODE();
+					}
+					zend_throw_error(NULL,
+						"Undefined constant %s::%s: \"%s\" is a member of module \"%s\", not a constant",
+						ZSTR_VAL(ce->name), ZSTR_VAL(constant_name),
+						ZSTR_VAL(canonical), ZSTR_VAL(ce->name));
+					zend_string_release(canonical);
+					ZVAL_UNDEF(EX_VAR(opline->result.var));
+
+
+					HANDLE_EXCEPTION();
 				}
 				zend_throw_error(NULL, "\"%s\" is not a member of module \"%s\"",
 					ZSTR_VAL(constant_name), ZSTR_VAL(ce->name));
@@ -35663,7 +35728,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 			}
 		} else {
 			zend_string *canonical;
-			if (UNEXPECTED((ce->ce_flags & ZEND_ACC_MODULE))) {
+			if (UNEXPECTED((ce->ce_flags2 & ZEND_ACC2_MODULE))) {
 				zend_constant *mc = zend_module_lookup_module_constant(ce, constant_name, false);
 				if (mc) {
 					ZVAL_COPY_OR_DUP(EX_VAR(opline->result.var), &mc->value);
@@ -35676,9 +35741,23 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 					HANDLE_EXCEPTION();
 				}
 				if ((canonical = zend_module_member_canonical_name(ce, constant_name)) != NULL) {
-					ZVAL_STR(EX_VAR(opline->result.var), canonical);
+					const zend_op *next = opline + 1;
+					if ((next->opcode == ZEND_FETCH_CLASS
+							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
+						|| (next->opcode == ZEND_FETCH_CLASS_NAME
+							&& (next->op1_type & (IS_TMP_VAR|IS_VAR)) && next->op1.var == opline->result.var)) {
+						ZVAL_STR(EX_VAR(opline->result.var), canonical);
+						FREE_OP(opline->op2_type, opline->op2.var);
+						ZEND_VM_NEXT_OPCODE();
+					}
+					zend_throw_error(NULL,
+						"Undefined constant %s::%s: \"%s\" is a member of module \"%s\", not a constant",
+						ZSTR_VAL(ce->name), ZSTR_VAL(constant_name),
+						ZSTR_VAL(canonical), ZSTR_VAL(ce->name));
+					zend_string_release(canonical);
+					ZVAL_UNDEF(EX_VAR(opline->result.var));
 					FREE_OP(opline->op2_type, opline->op2.var);
-					ZEND_VM_NEXT_OPCODE();
+					HANDLE_EXCEPTION();
 				}
 				zend_throw_error(NULL, "\"%s\" is not a member of module \"%s\"",
 					ZSTR_VAL(constant_name), ZSTR_VAL(ce->name));
@@ -40899,7 +40978,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_CLONE_SPEC_CV
 		}
 	}
 
-	if (clone && (clone->common.fn_flags & ZEND_ACC_MODULE_INTERNAL)
+	if (clone && (clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
 			&& !zend_module_scope_or_caller_allows(clone->common.scope, EX(func)->op_array.scope)) {
 		zend_throw_error(NULL,
 			"Cannot call internal method %s::__clone() from outside its module",
@@ -57597,11 +57676,9 @@ static ZEND_VM_HOT ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_INIT_F
 			ZEND_VM_TAIL_CALL(zend_undefined_function_helper_SPEC_TAILCALL(ZEND_OPCODE_HANDLER_ARGS_PASSTHRU));
 		}
 		fbc = Z_FUNC_P(func);
-		if (UNEXPECTED(zend_module_function_access_denied(fbc))) {
+		if (ZEND_MODULE_FN_DENIED(fbc)) {
 			SAVE_OPLINE();
-			zend_throw_error(NULL,
-				"Cannot call internal module function %s() from outside its module",
-				ZSTR_VAL(fbc->common.function_name));
+			zend_throw_module_function_access_error(fbc);
 			HANDLE_EXCEPTION();
 		}
 		if (EXPECTED(fbc->type == ZEND_USER_FUNCTION) && UNEXPECTED(!RUN_TIME_CACHE(&fbc->op_array))) {
@@ -57690,11 +57767,9 @@ static ZEND_VM_HOT ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_INIT_N
 			}
 		}
 		fbc = Z_FUNC_P(func);
-		if (UNEXPECTED(zend_module_function_access_denied(fbc))) {
+		if (ZEND_MODULE_FN_DENIED(fbc)) {
 			SAVE_OPLINE();
-			zend_throw_error(NULL,
-				"Cannot call internal module function %s() from outside its module",
-				ZSTR_VAL(fbc->common.function_name));
+			zend_throw_module_function_access_error(fbc);
 			HANDLE_EXCEPTION();
 		}
 		if (EXPECTED(fbc->type == ZEND_USER_FUNCTION) && UNEXPECTED(!RUN_TIME_CACHE(&fbc->op_array))) {
@@ -57726,11 +57801,9 @@ static ZEND_VM_HOT ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_INIT_F
 		ZEND_ASSERT(func != NULL && "Function existence must be checked at compile time");
 		fbc = Z_FUNC_P(func);
 		/* Module functions can be known at compile time: gate here too. */
-		if (UNEXPECTED(zend_module_function_access_denied(fbc))) {
+		if (ZEND_MODULE_FN_DENIED(fbc)) {
 			SAVE_OPLINE();
-			zend_throw_error(NULL,
-				"Cannot call internal module function %s() from outside its module",
-				ZSTR_VAL(fbc->common.function_name));
+			zend_throw_module_function_access_error(fbc);
 			HANDLE_EXCEPTION();
 		}
 		if (EXPECTED(fbc->type == ZEND_USER_FUNCTION) && UNEXPECTED(!RUN_TIME_CACHE(&fbc->op_array))) {
@@ -57757,11 +57830,9 @@ static ZEND_VM_HOT ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_INIT_F
 	if (UNEXPECTED(fbc == NULL)) {
 		fbc = Z_PTR(EG(function_table)->arData[Z_EXTRA_P(RT_CONSTANT(opline, opline->op2))].val);
 		/* Preloading can resolve module functions at optimization time: gate here too. */
-		if (UNEXPECTED(zend_module_function_access_denied(fbc))) {
+		if (ZEND_MODULE_FN_DENIED(fbc)) {
 			SAVE_OPLINE();
-			zend_throw_error(NULL,
-				"Cannot call internal module function %s() from outside its module",
-				ZSTR_VAL(fbc->common.function_name));
+			zend_throw_module_function_access_error(fbc);
 			HANDLE_EXCEPTION();
 		}
 		CACHE_PTR(opline->result.num, fbc);
@@ -58877,7 +58948,7 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_CLONE
 		}
 	}
 
-	if (clone && (clone->common.fn_flags & ZEND_ACC_MODULE_INTERNAL)
+	if (clone && (clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
 			&& !zend_module_scope_or_caller_allows(clone->common.scope, EX(func)->op_array.scope)) {
 		zend_throw_error(NULL,
 			"Cannot call internal method %s::__clone() from outside its module",
@@ -61519,7 +61590,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 			}
 		} else {
 			zend_string *canonical;
-			if (UNEXPECTED((ce->ce_flags & ZEND_ACC_MODULE))) {
+			if (UNEXPECTED((ce->ce_flags2 & ZEND_ACC2_MODULE))) {
 				zend_constant *mc = zend_module_lookup_module_constant(ce, constant_name, false);
 				if (mc) {
 					ZVAL_COPY_OR_DUP(EX_VAR(opline->result.var), &mc->value);
@@ -61534,10 +61605,25 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 					HANDLE_EXCEPTION();
 				}
 				if ((canonical = zend_module_member_canonical_name(ce, constant_name)) != NULL) {
-					ZVAL_STR(EX_VAR(opline->result.var), canonical);
+					const zend_op *next = opline + 1;
+					if ((next->opcode == ZEND_FETCH_CLASS
+							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
+						|| (next->opcode == ZEND_FETCH_CLASS_NAME
+							&& (next->op1_type & (IS_TMP_VAR|IS_VAR)) && next->op1.var == opline->result.var)) {
+						ZVAL_STR(EX_VAR(opline->result.var), canonical);
 
 
-					ZEND_VM_NEXT_OPCODE();
+						ZEND_VM_NEXT_OPCODE();
+					}
+					zend_throw_error(NULL,
+						"Undefined constant %s::%s: \"%s\" is a member of module \"%s\", not a constant",
+						ZSTR_VAL(ce->name), ZSTR_VAL(constant_name),
+						ZSTR_VAL(canonical), ZSTR_VAL(ce->name));
+					zend_string_release(canonical);
+					ZVAL_UNDEF(EX_VAR(opline->result.var));
+
+
+					HANDLE_EXCEPTION();
 				}
 				zend_throw_error(NULL, "\"%s\" is not a member of module \"%s\"",
 					ZSTR_VAL(constant_name), ZSTR_VAL(ce->name));
@@ -62935,7 +63021,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 			}
 		} else {
 			zend_string *canonical;
-			if (UNEXPECTED((ce->ce_flags & ZEND_ACC_MODULE))) {
+			if (UNEXPECTED((ce->ce_flags2 & ZEND_ACC2_MODULE))) {
 				zend_constant *mc = zend_module_lookup_module_constant(ce, constant_name, false);
 				if (mc) {
 					ZVAL_COPY_OR_DUP(EX_VAR(opline->result.var), &mc->value);
@@ -62948,9 +63034,23 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 					HANDLE_EXCEPTION();
 				}
 				if ((canonical = zend_module_member_canonical_name(ce, constant_name)) != NULL) {
-					ZVAL_STR(EX_VAR(opline->result.var), canonical);
+					const zend_op *next = opline + 1;
+					if ((next->opcode == ZEND_FETCH_CLASS
+							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
+						|| (next->opcode == ZEND_FETCH_CLASS_NAME
+							&& (next->op1_type & (IS_TMP_VAR|IS_VAR)) && next->op1.var == opline->result.var)) {
+						ZVAL_STR(EX_VAR(opline->result.var), canonical);
+						FREE_OP(opline->op2_type, opline->op2.var);
+						ZEND_VM_NEXT_OPCODE();
+					}
+					zend_throw_error(NULL,
+						"Undefined constant %s::%s: \"%s\" is a member of module \"%s\", not a constant",
+						ZSTR_VAL(ce->name), ZSTR_VAL(constant_name),
+						ZSTR_VAL(canonical), ZSTR_VAL(ce->name));
+					zend_string_release(canonical);
+					ZVAL_UNDEF(EX_VAR(opline->result.var));
 					FREE_OP(opline->op2_type, opline->op2.var);
-					ZEND_VM_NEXT_OPCODE();
+					HANDLE_EXCEPTION();
 				}
 				zend_throw_error(NULL, "\"%s\" is not a member of module \"%s\"",
 					ZSTR_VAL(constant_name), ZSTR_VAL(ce->name));
@@ -71190,7 +71290,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_CLONE_SPEC_TMP_TAI
 		}
 	}
 
-	if (clone && (clone->common.fn_flags & ZEND_ACC_MODULE_INTERNAL)
+	if (clone && (clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
 			&& !zend_module_scope_or_caller_allows(clone->common.scope, EX(func)->op_array.scope)) {
 		zend_throw_error(NULL,
 			"Cannot call internal method %s::__clone() from outside its module",
@@ -79775,7 +79875,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 			}
 		} else {
 			zend_string *canonical;
-			if (UNEXPECTED((ce->ce_flags & ZEND_ACC_MODULE))) {
+			if (UNEXPECTED((ce->ce_flags2 & ZEND_ACC2_MODULE))) {
 				zend_constant *mc = zend_module_lookup_module_constant(ce, constant_name, false);
 				if (mc) {
 					ZVAL_COPY_OR_DUP(EX_VAR(opline->result.var), &mc->value);
@@ -79790,10 +79890,25 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 					HANDLE_EXCEPTION();
 				}
 				if ((canonical = zend_module_member_canonical_name(ce, constant_name)) != NULL) {
-					ZVAL_STR(EX_VAR(opline->result.var), canonical);
+					const zend_op *next = opline + 1;
+					if ((next->opcode == ZEND_FETCH_CLASS
+							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
+						|| (next->opcode == ZEND_FETCH_CLASS_NAME
+							&& (next->op1_type & (IS_TMP_VAR|IS_VAR)) && next->op1.var == opline->result.var)) {
+						ZVAL_STR(EX_VAR(opline->result.var), canonical);
 
 
-					ZEND_VM_NEXT_OPCODE();
+						ZEND_VM_NEXT_OPCODE();
+					}
+					zend_throw_error(NULL,
+						"Undefined constant %s::%s: \"%s\" is a member of module \"%s\", not a constant",
+						ZSTR_VAL(ce->name), ZSTR_VAL(constant_name),
+						ZSTR_VAL(canonical), ZSTR_VAL(ce->name));
+					zend_string_release(canonical);
+					ZVAL_UNDEF(EX_VAR(opline->result.var));
+
+
+					HANDLE_EXCEPTION();
 				}
 				zend_throw_error(NULL, "\"%s\" is not a member of module \"%s\"",
 					ZSTR_VAL(constant_name), ZSTR_VAL(ce->name));
@@ -80352,7 +80467,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 			}
 		} else {
 			zend_string *canonical;
-			if (UNEXPECTED((ce->ce_flags & ZEND_ACC_MODULE))) {
+			if (UNEXPECTED((ce->ce_flags2 & ZEND_ACC2_MODULE))) {
 				zend_constant *mc = zend_module_lookup_module_constant(ce, constant_name, false);
 				if (mc) {
 					ZVAL_COPY_OR_DUP(EX_VAR(opline->result.var), &mc->value);
@@ -80365,9 +80480,23 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 					HANDLE_EXCEPTION();
 				}
 				if ((canonical = zend_module_member_canonical_name(ce, constant_name)) != NULL) {
-					ZVAL_STR(EX_VAR(opline->result.var), canonical);
+					const zend_op *next = opline + 1;
+					if ((next->opcode == ZEND_FETCH_CLASS
+							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
+						|| (next->opcode == ZEND_FETCH_CLASS_NAME
+							&& (next->op1_type & (IS_TMP_VAR|IS_VAR)) && next->op1.var == opline->result.var)) {
+						ZVAL_STR(EX_VAR(opline->result.var), canonical);
+						FREE_OP(opline->op2_type, opline->op2.var);
+						ZEND_VM_NEXT_OPCODE();
+					}
+					zend_throw_error(NULL,
+						"Undefined constant %s::%s: \"%s\" is a member of module \"%s\", not a constant",
+						ZSTR_VAL(ce->name), ZSTR_VAL(constant_name),
+						ZSTR_VAL(canonical), ZSTR_VAL(ce->name));
+					zend_string_release(canonical);
+					ZVAL_UNDEF(EX_VAR(opline->result.var));
 					FREE_OP(opline->op2_type, opline->op2.var);
-					ZEND_VM_NEXT_OPCODE();
+					HANDLE_EXCEPTION();
 				}
 				zend_throw_error(NULL, "\"%s\" is not a member of module \"%s\"",
 					ZSTR_VAL(constant_name), ZSTR_VAL(ce->name));
@@ -86625,7 +86754,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_CLONE_SPEC_UNUSED_
 		}
 	}
 
-	if (clone && (clone->common.fn_flags & ZEND_ACC_MODULE_INTERNAL)
+	if (clone && (clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
 			&& !zend_module_scope_or_caller_allows(clone->common.scope, EX(func)->op_array.scope)) {
 		zend_throw_error(NULL,
 			"Cannot call internal method %s::__clone() from outside its module",
@@ -88536,7 +88665,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 			}
 		} else {
 			zend_string *canonical;
-			if (UNEXPECTED((ce->ce_flags & ZEND_ACC_MODULE))) {
+			if (UNEXPECTED((ce->ce_flags2 & ZEND_ACC2_MODULE))) {
 				zend_constant *mc = zend_module_lookup_module_constant(ce, constant_name, false);
 				if (mc) {
 					ZVAL_COPY_OR_DUP(EX_VAR(opline->result.var), &mc->value);
@@ -88551,10 +88680,25 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 					HANDLE_EXCEPTION();
 				}
 				if ((canonical = zend_module_member_canonical_name(ce, constant_name)) != NULL) {
-					ZVAL_STR(EX_VAR(opline->result.var), canonical);
+					const zend_op *next = opline + 1;
+					if ((next->opcode == ZEND_FETCH_CLASS
+							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
+						|| (next->opcode == ZEND_FETCH_CLASS_NAME
+							&& (next->op1_type & (IS_TMP_VAR|IS_VAR)) && next->op1.var == opline->result.var)) {
+						ZVAL_STR(EX_VAR(opline->result.var), canonical);
 
 
-					ZEND_VM_NEXT_OPCODE();
+						ZEND_VM_NEXT_OPCODE();
+					}
+					zend_throw_error(NULL,
+						"Undefined constant %s::%s: \"%s\" is a member of module \"%s\", not a constant",
+						ZSTR_VAL(ce->name), ZSTR_VAL(constant_name),
+						ZSTR_VAL(canonical), ZSTR_VAL(ce->name));
+					zend_string_release(canonical);
+					ZVAL_UNDEF(EX_VAR(opline->result.var));
+
+
+					HANDLE_EXCEPTION();
 				}
 				zend_throw_error(NULL, "\"%s\" is not a member of module \"%s\"",
 					ZSTR_VAL(constant_name), ZSTR_VAL(ce->name));
@@ -88954,7 +89098,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 			}
 		} else {
 			zend_string *canonical;
-			if (UNEXPECTED((ce->ce_flags & ZEND_ACC_MODULE))) {
+			if (UNEXPECTED((ce->ce_flags2 & ZEND_ACC2_MODULE))) {
 				zend_constant *mc = zend_module_lookup_module_constant(ce, constant_name, false);
 				if (mc) {
 					ZVAL_COPY_OR_DUP(EX_VAR(opline->result.var), &mc->value);
@@ -88967,9 +89111,23 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 					HANDLE_EXCEPTION();
 				}
 				if ((canonical = zend_module_member_canonical_name(ce, constant_name)) != NULL) {
-					ZVAL_STR(EX_VAR(opline->result.var), canonical);
+					const zend_op *next = opline + 1;
+					if ((next->opcode == ZEND_FETCH_CLASS
+							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
+						|| (next->opcode == ZEND_FETCH_CLASS_NAME
+							&& (next->op1_type & (IS_TMP_VAR|IS_VAR)) && next->op1.var == opline->result.var)) {
+						ZVAL_STR(EX_VAR(opline->result.var), canonical);
+						FREE_OP(opline->op2_type, opline->op2.var);
+						ZEND_VM_NEXT_OPCODE();
+					}
+					zend_throw_error(NULL,
+						"Undefined constant %s::%s: \"%s\" is a member of module \"%s\", not a constant",
+						ZSTR_VAL(ce->name), ZSTR_VAL(constant_name),
+						ZSTR_VAL(canonical), ZSTR_VAL(ce->name));
+					zend_string_release(canonical);
+					ZVAL_UNDEF(EX_VAR(opline->result.var));
 					FREE_OP(opline->op2_type, opline->op2.var);
-					ZEND_VM_NEXT_OPCODE();
+					HANDLE_EXCEPTION();
 				}
 				zend_throw_error(NULL, "\"%s\" is not a member of module \"%s\"",
 					ZSTR_VAL(constant_name), ZSTR_VAL(ce->name));
@@ -94190,7 +94348,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_CLONE_SPEC_CV_TAIL
 		}
 	}
 
-	if (clone && (clone->common.fn_flags & ZEND_ACC_MODULE_INTERNAL)
+	if (clone && (clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
 			&& !zend_module_scope_or_caller_allows(clone->common.scope, EX(func)->op_array.scope)) {
 		zend_throw_error(NULL,
 			"Cannot call internal method %s::__clone() from outside its module",
