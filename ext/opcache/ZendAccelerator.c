@@ -4430,6 +4430,10 @@ static bool preload_try_resolve_constants(zend_class_entry *ce)
 	EG(exception) = NULL;
 	CG(in_compilation) = false;
 
+	/* Not progress: the class stays "not updated", or the fixed-point loop never ends. */
+	if (ce->ce_flags2 & ZEND_ACC2_PROPS_UNVERIFIED) {
+		return was_changed;
+	}
 	if (ok) {
 		ce->ce_flags |= ZEND_ACC_CONSTANTS_UPDATED;
 	}

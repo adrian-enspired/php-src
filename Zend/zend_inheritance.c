@@ -1904,6 +1904,11 @@ ZEND_API void zend_do_inheritance_ex(zend_class_entry *ce, zend_class_entry *par
 		}
 	}
 
+	if (UNEXPECTED(parent_ce->ce_flags2 & ZEND_ACC2_PROPS_UNVERIFIED)) {
+		ce->ce_flags2 |= ZEND_ACC2_PROPS_UNVERIFIED;
+		ce->ce_flags &= ~ZEND_ACC_CONSTANTS_UPDATED;
+	}
+
 	if (UNEXPECTED(parent_ce->ce_flags2 & ZEND_ACC2_MODULE_INTERNAL)
 	 && !zend_module_scope_allows(parent_ce, ce)) {
 		zend_error_noreturn(E_COMPILE_ERROR,

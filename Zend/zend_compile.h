@@ -165,6 +165,7 @@ ZEND_API bool zend_module_access_denied_from(const zend_class_entry *ce,
 		const HashTable *local_classes);
 ZEND_API bool zend_module_path_covers_str(const char *aval, size_t alen, const char *dval, size_t dlen);
 ZEND_API ZEND_COLD void zend_module_verify_declared_return(const zend_function *fn);
+ZEND_API ZEND_COLD zend_result zend_module_verify_declared_properties(zend_class_entry *ce);
 ZEND_API bool zend_module_container_allows_prefix(const zend_class_entry *ce, const char *cval, size_t clen);
 ZEND_API bool zend_module_runtime_access_denied(const zend_class_entry *ce);
 ZEND_API bool zend_module_member_is_internal(const zend_class_entry *ce);
@@ -395,7 +396,7 @@ typedef struct _zend_oparray_context {
 /* Class cannot be serialized or unserialized             |     |     |     */
 #define ZEND_ACC_NOT_SERIALIZABLE        (1 << 29) /*  X  |     |     |     */
 /*                                                        |     |     |     */
-/* Class Flags 2 (ce_flags2) (unused: 5-31)               |     |     |     */
+/* Class Flags 2 (ce_flags2) (unused: 6-31)               |     |     |     */
 /* =========================                              |     |     |     */
 /*                                                        |     |     |     */
 #define ZEND_ACC2_MODULE_INTERNAL        (1 << 0) /*   X  |     |     |     */
@@ -407,6 +408,8 @@ typedef struct _zend_oparray_context {
 #define ZEND_ACC2_MODULE_NESTED          (1 << 3) /*   X  |     |     |     */
 /* Module backing class (also explicit abstract)          |     |     |     */
 #define ZEND_ACC2_MODULE                 (1 << 4) /*   X  |     |     |     */
+/* Public property types checked on first use             |     |     |     */
+#define ZEND_ACC2_PROPS_UNVERIFIED       (1 << 5) /*   X  |     |     |     */
 #define ZEND_CLASS_DECL_MODULE 1
 
 #define ZEND_ACC2_MODULE_GATED \
