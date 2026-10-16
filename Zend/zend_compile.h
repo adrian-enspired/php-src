@@ -156,6 +156,7 @@ ZEND_API zend_php_module *zend_register_module(zend_string *name);
 ZEND_API zend_php_module *zend_lookup_module(zend_string *lc_name);
 ZEND_API void zend_declare_module_runtime(zend_string *name, HashTable *members);
 ZEND_API void zend_module_ensure_loaded(zend_string *name, zend_string *lc_name);
+ZEND_API void zend_module_autoload_probe_reset(void);
 ZEND_API void zend_declare_module_member_alias_runtime(zend_string *alias, zend_string *canonical);
 ZEND_API bool zend_module_scope_allows(const zend_class_entry *member_ce, const zend_class_entry *scope);
 /* Exact module only: trait use re-homes members into the using class. */
@@ -1144,6 +1145,7 @@ ZEND_API zend_string *zend_type_to_string(zend_type type);
 #define ZEND_FETCH_CLASS_ALLOW_UNLINKED 0x0400
 #define ZEND_FETCH_CLASS_ALLOW_NEARLY_LINKED 0x0800
 #define ZEND_FETCH_CLASS_NO_MODULE_GATE 0x1000
+#define ZEND_FETCH_CLASS_NO_MODULE_PROBE 0x2000
 
 /* These should not clash with ZEND_ACC_PPP_MASK and ZEND_ACC_PPP_SET_MASK */
 #define ZEND_PARAM_REF      (1<<3)
