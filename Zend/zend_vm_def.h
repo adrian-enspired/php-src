@@ -6369,7 +6369,7 @@ ZEND_VM_HANDLER(181, ZEND_FETCH_CLASS_CONSTANT, VAR|CONST|UNUSED|CLASS_FETCH, CO
 					FREE_OP2();
 					HANDLE_EXCEPTION();
 				}
-				if ((canonical = zend_module_member_canonical_name(ce, constant_name)) != NULL) {
+				if ((canonical = zend_module_member_canonical_name(ce, constant_name, true)) != NULL) {
 					const zend_op *next = opline + 1;
 					if ((next->opcode == ZEND_FETCH_CLASS
 							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)

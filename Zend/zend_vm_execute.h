@@ -8032,7 +8032,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 
 					HANDLE_EXCEPTION();
 				}
-				if ((canonical = zend_module_member_canonical_name(ce, constant_name)) != NULL) {
+				if ((canonical = zend_module_member_canonical_name(ce, constant_name, true)) != NULL) {
 					const zend_op *next = opline + 1;
 					if ((next->opcode == ZEND_FETCH_CLASS
 							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
@@ -9461,7 +9461,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 					FREE_OP(opline->op2_type, opline->op2.var);
 					HANDLE_EXCEPTION();
 				}
-				if ((canonical = zend_module_member_canonical_name(ce, constant_name)) != NULL) {
+				if ((canonical = zend_module_member_canonical_name(ce, constant_name, true)) != NULL) {
 					const zend_op *next = opline + 1;
 					if ((next->opcode == ZEND_FETCH_CLASS
 							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
@@ -26519,7 +26519,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 
 					HANDLE_EXCEPTION();
 				}
-				if ((canonical = zend_module_member_canonical_name(ce, constant_name)) != NULL) {
+				if ((canonical = zend_module_member_canonical_name(ce, constant_name, true)) != NULL) {
 					const zend_op *next = opline + 1;
 					if ((next->opcode == ZEND_FETCH_CLASS
 							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
@@ -27109,7 +27109,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 					FREE_OP(opline->op2_type, opline->op2.var);
 					HANDLE_EXCEPTION();
 				}
-				if ((canonical = zend_module_member_canonical_name(ce, constant_name)) != NULL) {
+				if ((canonical = zend_module_member_canonical_name(ce, constant_name, true)) != NULL) {
 					const zend_op *next = opline + 1;
 					if ((next->opcode == ZEND_FETCH_CLASS
 							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
@@ -35309,7 +35309,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 
 					HANDLE_EXCEPTION();
 				}
-				if ((canonical = zend_module_member_canonical_name(ce, constant_name)) != NULL) {
+				if ((canonical = zend_module_member_canonical_name(ce, constant_name, true)) != NULL) {
 					const zend_op *next = opline + 1;
 					if ((next->opcode == ZEND_FETCH_CLASS
 							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
@@ -35740,7 +35740,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 					FREE_OP(opline->op2_type, opline->op2.var);
 					HANDLE_EXCEPTION();
 				}
-				if ((canonical = zend_module_member_canonical_name(ce, constant_name)) != NULL) {
+				if ((canonical = zend_module_member_canonical_name(ce, constant_name, true)) != NULL) {
 					const zend_op *next = opline + 1;
 					if ((next->opcode == ZEND_FETCH_CLASS
 							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
@@ -61604,7 +61604,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 
 					HANDLE_EXCEPTION();
 				}
-				if ((canonical = zend_module_member_canonical_name(ce, constant_name)) != NULL) {
+				if ((canonical = zend_module_member_canonical_name(ce, constant_name, true)) != NULL) {
 					const zend_op *next = opline + 1;
 					if ((next->opcode == ZEND_FETCH_CLASS
 							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
@@ -63033,7 +63033,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 					FREE_OP(opline->op2_type, opline->op2.var);
 					HANDLE_EXCEPTION();
 				}
-				if ((canonical = zend_module_member_canonical_name(ce, constant_name)) != NULL) {
+				if ((canonical = zend_module_member_canonical_name(ce, constant_name, true)) != NULL) {
 					const zend_op *next = opline + 1;
 					if ((next->opcode == ZEND_FETCH_CLASS
 							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
@@ -79889,7 +79889,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 
 					HANDLE_EXCEPTION();
 				}
-				if ((canonical = zend_module_member_canonical_name(ce, constant_name)) != NULL) {
+				if ((canonical = zend_module_member_canonical_name(ce, constant_name, true)) != NULL) {
 					const zend_op *next = opline + 1;
 					if ((next->opcode == ZEND_FETCH_CLASS
 							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
@@ -80479,7 +80479,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 					FREE_OP(opline->op2_type, opline->op2.var);
 					HANDLE_EXCEPTION();
 				}
-				if ((canonical = zend_module_member_canonical_name(ce, constant_name)) != NULL) {
+				if ((canonical = zend_module_member_canonical_name(ce, constant_name, true)) != NULL) {
 					const zend_op *next = opline + 1;
 					if ((next->opcode == ZEND_FETCH_CLASS
 							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
@@ -88679,7 +88679,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 
 					HANDLE_EXCEPTION();
 				}
-				if ((canonical = zend_module_member_canonical_name(ce, constant_name)) != NULL) {
+				if ((canonical = zend_module_member_canonical_name(ce, constant_name, true)) != NULL) {
 					const zend_op *next = opline + 1;
 					if ((next->opcode == ZEND_FETCH_CLASS
 							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
@@ -89110,7 +89110,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 					FREE_OP(opline->op2_type, opline->op2.var);
 					HANDLE_EXCEPTION();
 				}
-				if ((canonical = zend_module_member_canonical_name(ce, constant_name)) != NULL) {
+				if ((canonical = zend_module_member_canonical_name(ce, constant_name, true)) != NULL) {
 					const zend_op *next = opline + 1;
 					if ((next->opcode == ZEND_FETCH_CLASS
 							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)

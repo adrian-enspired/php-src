@@ -170,7 +170,7 @@ ZEND_API ZEND_COLD zend_result zend_module_verify_declared_properties(zend_class
 ZEND_API bool zend_module_container_allows_prefix(const zend_class_entry *ce, const char *cval, size_t clen);
 ZEND_API bool zend_module_runtime_access_denied(const zend_class_entry *ce);
 ZEND_API bool zend_module_member_is_internal(const zend_class_entry *ce);
-ZEND_API zend_string *zend_module_member_canonical_name(const zend_class_entry *module_ce, zend_string *member_name);
+ZEND_API zend_string *zend_module_member_canonical_name(const zend_class_entry *module_ce, zend_string *member_name, bool autoload);
 ZEND_API bool zend_module_function_owner_prefix(const zend_function *fn, const char **prefix, size_t *prefix_len);
 ZEND_API bool zend_module_function_access_denied(const zend_function *fn);
 #define ZEND_MODULE_FN_DENIED(fn) \
