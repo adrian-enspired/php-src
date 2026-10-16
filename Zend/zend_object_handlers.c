@@ -2062,16 +2062,6 @@ ZEND_API ZEND_COLD zend_never_inline void zend_abstract_method_call(const zend_f
 }
 /* }}} */
 
-static const char *zend_module_owner_last_sep(const char *val, size_t len)
-{
-	const char *last = NULL;
-	const char *end = val + len;
-	for (const char *p = val; (p = zend_memnstr(p, "::", 2, end)) != NULL; p += 2) {
-		last = p;
-	}
-	return last;
-}
-
 static zend_always_inline bool zend_module_path_covers(
 		const char *aval, size_t alen, const char *dval, size_t dlen)
 {
@@ -2087,31 +2077,27 @@ static zend_always_inline bool zend_module_path_covers(
 static zend_always_inline bool zend_module_owner_path(
 		const zend_class_entry *ce, const char **val, size_t *len)
 {
-	const char *v = ZSTR_VAL(ce->name);
 	if (ce->ce_flags2 & ZEND_ACC2_MODULE) {
-		*val = v;
+		*val = ZSTR_VAL(ce->name);
 		*len = ZSTR_LEN(ce->name);
 		return true;
 	}
-	const char *sep = zend_module_owner_last_sep(v, ZSTR_LEN(ce->name));
-	if (!sep) {
+	if (!ce->module_len) {
 		return false;
 	}
-	*val = v;
-	*len = (size_t) (sep - v);
+	*val = ZSTR_VAL(ce->name);
+	*len = ce->module_len;
 	return true;
 }
 
 static zend_always_inline bool zend_module_container_path(
 		const zend_class_entry *ce, const char **val, size_t *len)
 {
-	const char *v = ZSTR_VAL(ce->name);
-	const char *sep = zend_module_owner_last_sep(v, ZSTR_LEN(ce->name));
-	if (!sep) {
+	if (!ce->module_len) {
 		return false;
 	}
-	*val = v;
-	*len = (size_t) (sep - v);
+	*val = ZSTR_VAL(ce->name);
+	*len = ce->module_len;
 	return true;
 }
 

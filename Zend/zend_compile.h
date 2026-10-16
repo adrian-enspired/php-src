@@ -173,6 +173,8 @@ ZEND_API bool zend_module_runtime_access_denied(const zend_class_entry *ce);
 ZEND_API bool zend_module_member_is_internal(const zend_class_entry *ce);
 ZEND_API zend_string *zend_module_member_canonical_name(const zend_class_entry *module_ce, zend_string *member_name, bool autoload);
 ZEND_API bool zend_module_function_owner_prefix(const zend_function *fn, const char **prefix, size_t *prefix_len);
+
+ZEND_API uint32_t zend_module_name_container_len(const zend_string *name);
 ZEND_API bool zend_module_function_access_denied(const zend_function *fn);
 #define ZEND_MODULE_FN_DENIED(fn) \
 	(UNEXPECTED((fn)->common.fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER) \
@@ -632,6 +634,8 @@ struct _zend_op_array {
 	uint32_t cache_size; /* number of run_time_cache_slots * sizeof(void*) */
 	int last_var;        /* number of CV variables */
 	uint32_t last;       /* number of opcodes */
+	/* Length of the owning module's name, a prefix of function_name; 0 if none. */
+	uint32_t module_len;
 
 	zend_op *opcodes;
 	ZEND_MAP_PTR_DEF(HashTable *, static_variables_ptr);
