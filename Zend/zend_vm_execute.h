@@ -8424,13 +8424,13 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_DECLARE_MODUL
 static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_DECLARE_MODULE_MEMBER_ALIAS_SPEC_CONST_CONST_HANDLER(ZEND_OPCODE_HANDLER_ARGS)
 {
 	USE_OPLINE
-	zval *projection;
+	zval *alias;
 	zval *canonical;
 
 	SAVE_OPLINE();
-	projection = RT_CONSTANT(opline, opline->op1);
+	alias = RT_CONSTANT(opline, opline->op1);
 	canonical  = RT_CONSTANT(opline, opline->op2);
-	zend_declare_module_member_alias_runtime(Z_STR_P(projection), Z_STR_P(canonical));
+	zend_declare_module_member_alias_runtime(Z_STR_P(alias), Z_STR_P(canonical));
 
 
 
@@ -61817,13 +61817,13 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_DECLARE_MODULE_SPE
 static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_DECLARE_MODULE_MEMBER_ALIAS_SPEC_CONST_CONST_TAILCALL_HANDLER(ZEND_OPCODE_HANDLER_ARGS)
 {
 	USE_OPLINE
-	zval *projection;
+	zval *alias;
 	zval *canonical;
 
 	SAVE_OPLINE();
-	projection = RT_CONSTANT(opline, opline->op1);
+	alias = RT_CONSTANT(opline, opline->op1);
 	canonical  = RT_CONSTANT(opline, opline->op2);
-	zend_declare_module_member_alias_runtime(Z_STR_P(projection), Z_STR_P(canonical));
+	zend_declare_module_member_alias_runtime(Z_STR_P(alias), Z_STR_P(canonical));
 
 
 

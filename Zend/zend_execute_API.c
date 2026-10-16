@@ -1298,7 +1298,7 @@ static zend_class_entry *zend_module_autoload_miss(zend_string *name, zend_strin
 		if (!mod) {
 			return NULL;
 		}
-		zend_string *canonical = zend_hash_find_ptr(&mod->member_projections, lc_name);
+		zend_string *canonical = zend_hash_find_ptr(&mod->member_names, lc_name);
 		if (!canonical) {
 			return NULL;
 		}

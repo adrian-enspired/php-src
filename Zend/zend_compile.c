@@ -10496,14 +10496,14 @@ static void zend_compile_enum_backing_type(zend_class_entry *ce, zend_ast *enum_
 }
 
 /* Emit on every exit of zend_compile_class_decl(), including the early-binding returns. */
-static void zend_emit_module_member_projection(zend_string *projection, zend_string *name)
+static void zend_emit_module_member_alias(zend_string *alias, zend_string *name)
 {
-	znode proj_node, canon_node;
-	proj_node.op_type = IS_CONST;
-	ZVAL_STR_COPY(&proj_node.u.constant, projection);
-	canon_node.op_type = IS_CONST;
-	ZVAL_STR_COPY(&canon_node.u.constant, name);
-	zend_emit_op(NULL, ZEND_DECLARE_MODULE_MEMBER_ALIAS, &proj_node, &canon_node);
+	znode alias_node, name_node;
+	alias_node.op_type = IS_CONST;
+	ZVAL_STR_COPY(&alias_node.u.constant, alias);
+	name_node.op_type = IS_CONST;
+	ZVAL_STR_COPY(&name_node.u.constant, name);
+	zend_emit_op(NULL, ZEND_DECLARE_MODULE_MEMBER_ALIAS, &alias_node, &name_node);
 }
 
 static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool toplevel) /* {{{ */
@@ -10539,9 +10539,7 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 		if (decl->attr & ZEND_CLASS_DECL_MODULE) {
 			name = zend_string_copy(unqualified_name);
 		} else {
-			name = FC(current_module)
-				? zend_prefix_with_ns(unqualified_name)
-				: zend_prefix_with_ns(unqualified_name);
+			name = zend_prefix_with_ns(unqualified_name);
 			/* The claim may not be loaded yet: the alias is resolved at runtime (empty-name
 			 * sentinel). */
 			if (FC(current_module) && !FC(in_module_block)) {
@@ -10771,7 +10769,7 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 					if (zend_try_early_bind(ce, parent_ce, lcname, NULL)) {
 						zend_string_release(lcname);
 						if (handle) {
-							zend_emit_module_member_projection(handle, name);
+							zend_emit_module_member_alias(handle, name);
 							zend_string_release(handle);
 						}
 						return;
@@ -10784,7 +10782,7 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 				ce->ce_flags |= ZEND_ACC_LINKED;
 				zend_observer_class_linked_notify(ce, lcname);
 				if (handle) {
-					zend_emit_module_member_projection(handle, name);
+					zend_emit_module_member_alias(handle, name);
 					zend_string_release(handle);
 				}
 				return;
@@ -10859,7 +10857,7 @@ link_unbound:
 	}
 
 	if (handle) {
-		zend_emit_module_member_projection(handle, name);
+		zend_emit_module_member_alias(handle, name);
 		zend_string_release(handle);
 	}
 }
@@ -11312,7 +11310,7 @@ static void zend_php_module_dtor(zval *zv) {
 	zend_string_release(mod->lc_name);
 	zend_hash_destroy(&mod->members);
 	zend_hash_destroy(&mod->member_handles);
-	zend_hash_destroy(&mod->member_projections);
+	zend_hash_destroy(&mod->member_names);
 	efree(mod);
 }
 
@@ -11343,7 +11341,7 @@ ZEND_API zend_php_module *zend_register_module(zend_string *name) {
 	mod->lc_name = lc_name;
 	zend_hash_init(&mod->members, 8, NULL, NULL, 0);
 	zend_hash_init(&mod->member_handles, 8, NULL, zend_module_alias_dtor, 0);
-	zend_hash_init(&mod->member_projections, 8, NULL, zend_module_alias_dtor, 0);
+	zend_hash_init(&mod->member_names, 8, NULL, zend_module_alias_dtor, 0);
 	zend_hash_add_ptr(EG(module_registry), lc_name, mod);
 	return mod;
 }
@@ -11372,6 +11370,8 @@ ZEND_API void zend_module_ensure_loaded(zend_string *name, zend_string *lc_name)
 }
 
 ZEND_API void zend_declare_module_runtime(zend_string *name, HashTable *members) {
+	/* Cold path: a member file reached by autoload loads its module's definition first, so claims
+	 * are registered before its members bind. */
 	zend_string *lc_ensure = zend_string_tolower(name);
 	zend_class_entry *bce = zend_hash_find_ptr(EG(class_table), lc_ensure);
 	if (!bce || !(bce->ce_flags2 & ZEND_ACC2_MODULE)) {
@@ -11392,7 +11392,7 @@ ZEND_API void zend_declare_module_runtime(zend_string *name, HashTable *members)
 				zend_string_release(canon);
 			} else if (ZSTR_LEN(mkey) > 0 && ZSTR_VAL(mkey)[0] == '#') {
 				zend_string *mn = zend_string_init(ZSTR_VAL(mkey) + 1, ZSTR_LEN(mkey) - 1, 0);
-				zend_hash_update_ptr(&mod->member_projections, mn, zend_string_copy(Z_STR_P(mval)));
+				zend_hash_update_ptr(&mod->member_names, mn, zend_string_copy(Z_STR_P(mval)));
 				zend_string_release(mn);
 			} else {
 				zend_hash_add_ptr(&mod->members, mkey, (void*)(uintptr_t) Z_LVAL_P(mval));
@@ -11401,13 +11401,13 @@ ZEND_API void zend_declare_module_runtime(zend_string *name, HashTable *members)
 	}
 }
 
-ZEND_API void zend_declare_module_member_alias_runtime(zend_string *projection, zend_string *canonical) {
+ZEND_API void zend_declare_module_member_alias_runtime(zend_string *given, zend_string *canonical) {
 	zend_class_entry *ce = zend_lookup_class_ex(canonical, NULL, ZEND_FETCH_CLASS_NO_AUTOLOAD);
 	if (!ce) {
 		return;
 	}
 	zend_string *alias;
-	if (ZSTR_LEN(projection) == 0) {
+	if (ZSTR_LEN(given) == 0) {
 		if (!ce->module_len) {
 			return;
 		}
@@ -11431,7 +11431,7 @@ ZEND_API void zend_declare_module_member_alias_runtime(zend_string *projection, 
 			return;
 		}
 	} else {
-		alias = zend_string_copy(projection);
+		alias = zend_string_copy(given);
 	}
 	if (zend_register_class_alias_ex(ZSTR_VAL(alias), ZSTR_LEN(alias), ce, /* persistent */ false) != SUCCESS) {
 		zend_string *lc_alias = zend_string_tolower(alias);
@@ -11853,7 +11853,7 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 						zend_hash_update(roster, lc_hf2, &hzv);
 						zend_string *nsname = zend_string_concat3(
 							ZSTR_VAL(name), ZSTR_LEN(name), "\\", 1, ZSTR_VAL(source), ZSTR_LEN(source));
-						zend_hash_update_ptr(&mod->member_projections, lc_hf2, zend_string_copy(nsname));
+						zend_hash_update_ptr(&mod->member_names, lc_hf2, zend_string_copy(nsname));
 						zend_string *pkey = zend_strpprintf(0, "#%s", ZSTR_VAL(lc_hf2));
 						zval pzv;
 						ZVAL_STR_COPY(&pzv, nsname);

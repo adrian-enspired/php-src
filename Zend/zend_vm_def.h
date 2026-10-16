@@ -8494,13 +8494,13 @@ ZEND_VM_HANDLER(214, ZEND_DECLARE_MODULE, CONST, CONST)
 ZEND_VM_HANDLER(215, ZEND_DECLARE_MODULE_MEMBER_ALIAS, CONST, CONST)
 {
 	USE_OPLINE
-	zval *projection;
+	zval *alias;
 	zval *canonical;
 
 	SAVE_OPLINE();
-	projection = GET_OP1_ZVAL_PTR(BP_VAR_R);
+	alias = GET_OP1_ZVAL_PTR(BP_VAR_R);
 	canonical  = GET_OP2_ZVAL_PTR(BP_VAR_R);
-	zend_declare_module_member_alias_runtime(Z_STR_P(projection), Z_STR_P(canonical));
+	zend_declare_module_member_alias_runtime(Z_STR_P(alias), Z_STR_P(canonical));
 	FREE_OP1();
 	FREE_OP2();
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();

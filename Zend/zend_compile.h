@@ -145,7 +145,7 @@ typedef struct _zend_php_module {
 	zend_string *lc_name;
 	HashTable members;
 	HashTable member_handles;
-	HashTable member_projections;
+	HashTable member_names;
 } zend_php_module;
 
 #define ZEND_MODULE_MEMBER_PUBLIC   1
@@ -156,7 +156,7 @@ ZEND_API zend_php_module *zend_register_module(zend_string *name);
 ZEND_API zend_php_module *zend_lookup_module(zend_string *lc_name);
 ZEND_API void zend_declare_module_runtime(zend_string *name, HashTable *members);
 ZEND_API void zend_module_ensure_loaded(zend_string *name, zend_string *lc_name);
-ZEND_API void zend_declare_module_member_alias_runtime(zend_string *projection, zend_string *canonical);
+ZEND_API void zend_declare_module_member_alias_runtime(zend_string *alias, zend_string *canonical);
 ZEND_API bool zend_module_scope_allows(const zend_class_entry *member_ce, const zend_class_entry *scope);
 /* Exact module only: trait use re-homes members into the using class. */
 ZEND_API bool zend_module_scope_allows_exact(const zend_class_entry *member_ce, const zend_class_entry *scope);
@@ -166,6 +166,7 @@ ZEND_API ZEND_COLD void zend_throw_module_access_error(const zend_class_entry *c
 ZEND_API ZEND_COLD void zend_throw_module_function_access_error(const zend_function *fn);
 ZEND_API ZEND_COLD void zend_throw_module_access_error_ex(const zend_class_entry *ce, const zend_string *display);
 ZEND_API bool zend_module_owner_path_of(const zend_class_entry *ce, const char **val, size_t *len);
+/* unknown_denies: an unloaded container denies (compile-time callers). */
 ZEND_API bool zend_module_access_denied_from(const zend_class_entry *ce,
 		const char *cval, size_t clen, bool have_module, bool unknown_denies,
 		const HashTable *local_classes);
@@ -501,6 +502,7 @@ typedef struct _zend_oparray_context {
 #define ZEND_ACC2_FN_MODULE_MEMBER       (1 << 1)  /*     |  X  |     |     */
 /*                                                        |     |     |     */
 #define ZEND_ACC2_FN_MODULE_VIS_UNKNOWN  (1 << 2)  /*     |  X  |     |     */
+/* Return type visibility checked on entry                |     |     |     */
 #define ZEND_ACC2_FN_PUBLICATION_UNVERIFIED (1 << 3)  /*     |  X  |     |     */
 /* Internal method                                        |     |     |     */
 #define ZEND_ACC2_FN_MODULE_INTERNAL     (1 << 4)  /*     |  X  |     |     */
