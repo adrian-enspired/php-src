@@ -11182,7 +11182,8 @@ static void zend_compile_use(zend_ast *ast) /* {{{ */
 			lookup_name = zend_string_tolower(new_name);
 		}
 
-		if (type == ZEND_SYMBOL_CLASS && zend_is_reserved_class_name(new_name)) {
+		if (type == ZEND_SYMBOL_CLASS && zend_is_reserved_class_name(new_name)
+		 && !zend_string_equals_literal_ci(new_name, "internal")) {
 			zend_error_noreturn(E_COMPILE_ERROR, "Cannot use %pS as %pS because '%pS' "
 				"is a special class name", old_name, new_name, new_name);
 		}
