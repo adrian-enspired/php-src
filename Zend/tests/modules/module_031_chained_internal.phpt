@@ -12,13 +12,13 @@ module M {
     }
 }
 
-echo M::Pub::ok(), "\n";
+echo M\Pub::ok(), "\n";
 
 echo "internal class: ";
-try { M::Secret::s(); echo "LEAK\n"; } catch (\Error $e) { echo "blocked\n"; }
+try { M\Secret::s(); echo "LEAK\n"; } catch (\Error $e) { echo "blocked\n"; }
 
 echo "internal method: ";
-try { M::Pub::priv(); echo "LEAK\n"; } catch (\Error $e) { echo "blocked\n"; }
+try { M\Pub::priv(); echo "LEAK\n"; } catch (\Error $e) { echo "blocked\n"; }
 ?>
 --EXPECT--
 ok

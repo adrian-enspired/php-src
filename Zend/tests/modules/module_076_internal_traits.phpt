@@ -21,7 +21,7 @@ module M {
         public function callSec(): string { return $this->sec(); }
     }
 }
-$o = new M::InUser();
+$o = new M\InUser();
 echo $o->pub(), "\n";
 echo $o->callSec(), "\n";
 try { $o->sec(); } catch (\Error $e) { echo $e->getMessage(), "\n"; }
@@ -35,25 +35,25 @@ function run(string $code): string {
 }
 
 echo "--\n";
-echo run('module M { internal trait T { public function p(){ return "p"; } } } class Outside { use M::T; } echo "LEAK";'), "\n";
-echo run('module M { internal trait T { public function p(){ return "p"; } } } module N { public class U { use \M::T; } } echo "LEAK";'), "\n";
+echo run('module M { internal trait T { public function p(){ return "p"; } } } class Outside { use M\T; } echo "LEAK";'), "\n";
+echo run('module M { internal trait T { public function p(){ return "p"; } } } module N { public class U { use \M\T; } } echo "LEAK";'), "\n";
 echo run('module M { public trait T { public function a(){} internal function b(){} } } echo "LEAK";'), "\n";
 echo run('module M { public trait T { public int $x = 1; internal int $y = 2; } } echo "LEAK";'), "\n";
 echo run('module M { trait T { internal function b(){} } } echo "LEAK";'), "\n";
 
 echo "--\n";
 echo run('module M { public trait T { public function a(){ return "a"; } private function h(){ return "h"; } } }'
-       . ' class Outside { use M::T; } echo (new Outside)->a();'), "\n";
+       . ' class Outside { use M\T; } echo (new Outside)->a();'), "\n";
 ?>
 --EXPECTF--
 pub
 sec
-Cannot call internal method M::InUser::sec() from outside its module
+Cannot call internal method M\InUser::sec() from outside its module
 --
-%aCannot access internal module member "M::T" from outside its module%a
-%aCannot access internal module member "M::T" from outside its module%a
-%aTrait M::T declares an internal method M::T::b() but is not itself internal; a trait with internal members must be declared `internal` so it can only be used within its own module%a
-%aTrait M::T declares an internal property M::T::$y but is not itself internal; a trait with internal members must be declared `internal` so it can only be used within its own module%a
-%aTrait M::T declares an internal method M::T::b() but is not itself internal; a trait with internal members must be declared `internal` so it can only be used within its own module%a
+%aCannot access internal module member "M\T" from outside its module%a
+%aCannot access internal module member "M\T" from outside its module%a
+%aTrait M\T declares an internal method M\T::b() but is not itself internal; a trait with internal members must be declared `internal` so it can only be used within its own module%a
+%aTrait M\T declares an internal property M\T::$y but is not itself internal; a trait with internal members must be declared `internal` so it can only be used within its own module%a
+%aTrait M\T declares an internal method M\T::b() but is not itself internal; a trait with internal members must be declared `internal` so it can only be used within its own module%a
 --
 a

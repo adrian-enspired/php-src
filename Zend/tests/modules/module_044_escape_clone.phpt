@@ -17,8 +17,8 @@ module M {
     }
 }
 
-$w = M::Api::make();
-$f = M::Api::makeFreely();
+$w = M\Api::make();
+$f = M\Api::makeFreely();
 
 try { $c = clone $w; echo "opcode: cloned\n"; }
 catch (\Error $e) { echo "opcode: ", $e->getMessage(), "\n"; }
@@ -26,14 +26,14 @@ catch (\Error $e) { echo "opcode: ", $e->getMessage(), "\n"; }
 try { $c = clone($w); echo "fn: cloned\n"; }
 catch (\Error $e) { echo "fn: ", $e->getMessage(), "\n"; }
 
-$ci = M::Api::cloneInside($w);
+$ci = M\Api::cloneInside($w);
 echo "inside: cloned n=", $ci->n, "\n";
 
 $fc = clone $f;
 echo "freely: cloned n=", $fc->n, "\n";
 ?>
 --EXPECT--
-opcode: Cannot call internal method M::Widget::__clone() from outside its module
-fn: Cannot call internal method M::Widget::__clone() from outside its module
+opcode: Cannot call internal method M\Widget::__clone() from outside its module
+fn: Cannot call internal method M\Widget::__clone() from outside its module
 inside: cloned n=1
 freely: cloned n=2

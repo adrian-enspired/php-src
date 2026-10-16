@@ -32,18 +32,18 @@ spl_autoload_register(function ($name) use ($dir) {
 });
 
 echo Shop::VERSION, "\n";
-echo Shop::Money::CURRENCY, "\n";
-echo Shop::Money::tag(), "\n";
-echo Shop::Money::$scale, "\n";
-echo Shop::Money::class, "\n";
-echo Shop::Tax::Rate::STANDARD, "\n";
-echo Shop::Tax::Rate::label(), "\n";
-echo Shop::Line::KIND, "\n";
-echo Shop::Line::make(), "\n";
-echo Shop::Secret::class, "\n";
+echo Shop\Money::CURRENCY, "\n";
+echo Shop\Money::tag(), "\n";
+echo Shop\Money::$scale, "\n";
+echo Shop\Money::class, "\n";
+echo Shop\Tax\Rate::STANDARD, "\n";
+echo Shop\Tax\Rate::label(), "\n";
+echo Shop\Line::KIND, "\n";
+echo Shop\Line::make(), "\n";
+echo Shop\Secret::class, "\n";
 
-try { echo Shop::Secret::KEY; } catch (\Error $e) { echo $e->getMessage(), "\n"; }
-try { echo Shop::Nope::X; } catch (\Error $e) { echo $e->getMessage(), "\n"; }
+try { echo Shop\Secret::KEY; } catch (\Error $e) { echo $e->getMessage(), "\n"; }
+try { echo Shop\Nope::X; } catch (\Error $e) { echo $e->getMessage(), "\n"; }
 ?>
 --CLEAN--
 <?php
@@ -56,11 +56,11 @@ $dir = __DIR__ . '/csc_tmp';
 USD
 money
 2
-Shop::Money
+Shop\Money
 0.20
 vat
 line
 made
-Shop::Secret
-Cannot access internal module member "Shop::Secret" from outside its module
+Shop\Secret
+Cannot access internal module member "Shop\Secret" from outside its module
 "Nope" is not a member of module "Shop"

@@ -17,10 +17,10 @@ module Billing {
 }
 
 echo Billing::RATE, " ", Billing::LABEL, " ", Billing::DERIVED, "\n";
-$c = new Billing::Calc();
+$c = new Billing\Calc();
 echo $c->tax(200), " ", $c->label(), "\n";
 echo Billing::Invoice, " ";
-var_dump(new Billing::Invoice instanceof Billing::Invoice);
+var_dump(new Billing\Invoice instanceof Billing\Invoice);
 echo Billing::class, "\n";
 
 try {

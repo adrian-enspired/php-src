@@ -12,7 +12,7 @@ module M {
     }
 }
 
-$s = new M::S();
+$s = new M\S();
 echo $s->pub(), "\n";
 echo $s->reach(), "\n";
 try {
@@ -25,4 +25,4 @@ try {
 --EXPECT--
 pub
 sec
-Cannot call internal method M::S::sec() from outside its module
+Cannot call internal method M\S::sec() from outside its module

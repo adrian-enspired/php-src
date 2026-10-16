@@ -14,8 +14,8 @@ module M {
     public class Pub { public const K = "pubK"; }
     internal class Sec { public const H = "secH"; }
 
-    public const PUBPATH = "M::Pub";
-    public const SECPATH = "M::Sec";
+    public const PUBPATH = "M\Pub";
+    public const SECPATH = "M\Sec";
 
     public class Api {
         public static function walkPub(): string { return module::PUBPATH::K; }
@@ -25,9 +25,9 @@ module M {
 }
 
 echo "-- from inside the module (member class) --\n";
-echo "walkPub:   ", M::Api::walkPub(), "\n";
-echo "walkSec:   ", M::Api::walkSec(), "\n";
-echo "classWalk: ", M::Api::classWalk(), "\n";
+echo "walkPub:   ", M\Api::walkPub(), "\n";
+echo "walkSec:   ", M\Api::walkSec(), "\n";
+echo "classWalk: ", M\Api::classWalk(), "\n";
 
 echo "\n-- from outside the module --\n";
 echo "public walk M::PUBPATH::K: ", M::PUBPATH::K, "\n";
@@ -37,7 +37,7 @@ try {
 } catch (\Error $e) {
     echo "internal walk M::SECPATH::H: ", $e->getMessage(), "\n";
 }
-echo "class walk M::Pub::K: ", M::Pub::K, "\n";
+echo "class walk M\Pub::K: ", M\Pub::K, "\n";
 ?>
 --EXPECT--
 -- from inside the module (member class) --
@@ -47,5 +47,5 @@ classWalk: pubK
 
 -- from outside the module --
 public walk M::PUBPATH::K: pubK
-internal walk M::SECPATH::H: Cannot access internal module member "M::Sec" from outside its module
-class walk M::Pub::K: pubK
+internal walk M::SECPATH::H: Cannot access internal module member "M\Sec" from outside its module
+class walk M\Pub::K: pubK

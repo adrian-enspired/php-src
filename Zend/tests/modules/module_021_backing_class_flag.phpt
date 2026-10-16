@@ -13,7 +13,7 @@ try {
     echo $e->getMessage(), "\n";
 }
 
-echo Payments::MODE, " ", (new Payments::Gateway() instanceof Payments::Gateway ? "ok" : "no"), "\n";
+echo Payments::MODE, " ", (new Payments\Gateway() instanceof Payments\Gateway ? "ok" : "no"), "\n";
 ?>
 --EXPECT--
 Cannot instantiate module Payments

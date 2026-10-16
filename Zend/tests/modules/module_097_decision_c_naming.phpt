@@ -51,19 +51,19 @@ require "$dir/U.php";
 require "$dir/K.php";
 
 echo "-- root member naming + sibling reference --\n";
-var_dump(class_exists('X\Y\Z::C'));
 var_dump(class_exists('X\Y\Z\C'));
-echo (new X\Y\Z::C)->tag(), "\n";
-echo (new X\Y\Z::C)::class, "\n";
-echo (new X\Y\Z::C)->makeD()->tag(), "\n";
+var_dump(class_exists('X\Y\Z\C'));
+echo (new X\Y\Z\C)->tag(), "\n";
+echo (new X\Y\Z\C)::class, "\n";
+echo (new X\Y\Z\C)->makeD()->tag(), "\n";
 echo (new \X\Y\Z\C)->tag(), "\n";
 
 echo "-- use alias resolves to the imported FQN --\n";
-echo (new X\Y\Z::U)->make()->who(), "\n";
-echo (new X\Y\Z::U)->make()::class, "\n";
+echo (new X\Y\Z\U)->make()->who(), "\n";
+echo (new X\Y\Z\U)->make()::class, "\n";
 
 echo "-- namespaced member: canonical + projection resolve, gated internal in C1 --\n";
-var_dump(class_exists('X\Y\Z::N\K'));
+var_dump(class_exists('X\Y\Z\N\K'));
 var_dump(class_exists('X\Y\Z\N\K'));
 try { new \X\Y\Z\N\K(); echo "NOT GATED\n"; }
 catch (\Error $e) { echo str_contains($e->getMessage(), 'internal module member') ? "gated\n" : "$e\n"; }
@@ -86,7 +86,7 @@ $dir = __DIR__ . '/mod097';
 bool(true)
 bool(true)
 C
-X\Y\Z::C
+X\Y\Z\C
 D
 C
 -- use alias resolves to the imported FQN --

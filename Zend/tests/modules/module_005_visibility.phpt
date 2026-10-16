@@ -5,7 +5,7 @@ Modules: public members are visible everywhere; internal members only inside the
 module Billing {
     public class Invoice {
         public function makeLedger(): object {
-            return new \Billing::Ledger();
+            return new \Billing\Ledger();
         }
     }
     internal class Ledger {
@@ -13,13 +13,13 @@ module Billing {
     }
 }
 
-$inv = new Billing::Invoice();
+$inv = new Billing\Invoice();
 echo $inv::class, "\n";
 
 echo $inv->makeLedger()->tag(), "\n";
 echo $inv->makeLedger()::class, "\n";
 ?>
 --EXPECT--
-Billing::Invoice
+Billing\Invoice
 ledger
-Billing::Ledger
+Billing\Ledger

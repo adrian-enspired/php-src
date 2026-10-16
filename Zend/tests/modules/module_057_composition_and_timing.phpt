@@ -13,16 +13,16 @@ module Core {
     internal class Secret {}
 }
 
-class Widget extends Core::Base {
+class Widget extends Core\Base {
     public function name(): string { return "widget"; }
 }
 $w = new Widget(7);
 echo $w->name(), " ", $w->id, "\n";
-var_dump($w instanceof Core::Plugin, str_contains($w->tag(), "Widget"));
+var_dump($w instanceof Core\Plugin, str_contains($w->tag(), "Widget"));
 
 function maybe(bool $run): string {
     if ($run) {
-        $x = new Core::Secret();
+        $x = new Core\Secret();
         return "ran";
     }
     return "skipped";

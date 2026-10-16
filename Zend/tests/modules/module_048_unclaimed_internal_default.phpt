@@ -26,7 +26,7 @@ file_put_contents("$dir/sibling.php", <<<'PHP'
 <?php
 module Shop;
 class Sibling {
-    public function reachHelper(): string { return (new \Shop::Helper())->tag; }     // same module: allowed
+    public function reachHelper(): string { return (new \Shop\Helper())->tag; }     // same module: allowed
     public function reachViaScope(): void { /* module::Helper would be a compile error: not a member */ }
 }
 PHP);
@@ -35,13 +35,13 @@ require "$dir/def.php";
 require "$dir/api.php";
 require "$dir/sibling.php";
 
-var_dump(class_exists('Shop::Helper', false));
+var_dump(class_exists('Shop\Helper', false));
 
-echo (new Shop::Api)->useHelperIntraFile(), "\n";
+echo (new Shop\Api)->useHelperIntraFile(), "\n";
 
-echo (new Shop::Sibling)->reachHelper(), "\n";
+echo (new Shop\Sibling)->reachHelper(), "\n";
 
-try { new Shop::Helper(); echo "LEAKED\n"; }
+try { new Shop\Helper(); echo "LEAKED\n"; }
 catch (\Error $e) { echo $e->getMessage(), "\n"; }
 ?>
 --CLEAN--
@@ -54,4 +54,4 @@ $dir = __DIR__ . '/uc48_tmp';
 bool(true)
 helper
 helper
-Cannot access internal module member "Shop::Helper" from outside its module
+Cannot access internal module member "Shop\Helper" from outside its module

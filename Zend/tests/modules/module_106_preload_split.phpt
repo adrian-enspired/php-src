@@ -13,8 +13,8 @@ if (substr(PHP_OS, 0, 3) == 'WIN') die('skip not for Windows');
 <?php
 try { new ReflectionModule("Ven2\\Usr"); echo "present\n"; } catch (ReflectionException) { echo "absent\n"; }
 echo (new Ven2\Usr\Api\Check())->t(), "\n";
-echo (new Ven2\Usr::Check())->t(), "\n";
-echo (new Ven2\Usr::Api\Check())::class, "\n";
+echo (new Ven2\Usr\Check())->t(), "\n";
+echo (new Ven2\Usr\Api\Check())::class, "\n";
 
 $n = "Ven2\\Usr\\Api\\Tok";
 try { new $n(); echo "LEAK\n"; } catch (\Throwable $e) { echo "gated\n"; }
@@ -23,5 +23,5 @@ try { new $n(); echo "LEAK\n"; } catch (\Throwable $e) { echo "gated\n"; }
 present
 chk
 chk
-Ven2\Usr::Api\Check
+Ven2\Usr\Api\Check
 gated

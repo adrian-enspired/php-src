@@ -13,13 +13,13 @@ module App {
     }
 }
 
-echo App::Service::make(), "\n";
-echo App::Service::TAG, "\n";
-echo App::Service::$count, "\n";
-App::Service::$count = 5;
-echo App::Service::$count, "\n";
+echo App\Service::make(), "\n";
+echo App\Service::TAG, "\n";
+echo App\Service::$count, "\n";
+App\Service::$count = 5;
+echo App\Service::$count, "\n";
 
-echo App::Registry::tag(), "\n";
+echo App\Registry::tag(), "\n";
 ?>
 --EXPECT--
 made

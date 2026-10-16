@@ -17,9 +17,9 @@ $m = new ReflectionClass('M');
 var_dump($m->isInstantiable());
 var_dump($m->isCloneable());
 
-$a = new ReflectionClass('M::A');
+$a = new ReflectionClass('M\A');
 var_dump($a->isInstantiable(), $a->isCloneable());
-$b = new ReflectionClass('M::B');
+$b = new ReflectionClass('M\B');
 var_dump($b->isInstantiable(), $b->isCloneable());
 
 try { new M(); } catch (\Error $e) { echo $e->getMessage(), "\n"; }

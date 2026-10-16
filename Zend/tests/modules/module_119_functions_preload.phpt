@@ -11,7 +11,7 @@ if (substr(PHP_OS, 0, 3) == 'WIN') die('skip not for Windows');
 ?>
 --FILE--
 <?php
-var_dump(PreFn::x());
+var_dump(PreFn\x());
 var_dump(\PreFn\x());
 var_dump(PreFn::inl());
 var_dump(function_exists('PreFn\inl'));
@@ -28,14 +28,14 @@ print_r($fns);
 string(3) "x:s"
 string(3) "x:s"
 string(3) "inl"
-bool(false)
-Cannot call internal module function PreFn::sec() from outside its module
-Cannot call internal module function PreFn::sec() from outside its module
-Cannot call internal module function PreFn::inlsec() from outside its module
+bool(true)
+Cannot call internal module function PreFn\sec() from outside its module
+Cannot call internal module function PreFn\sec() from outside its module
+Cannot call internal module function PreFn\inlsec() from outside its module
 Array
 (
-    [0] => PreFn::inl
-    [1] => PreFn::inlsec
-    [2] => PreFn::sec
-    [3] => PreFn::x
+    [0] => PreFn\inl
+    [1] => PreFn\inlsec
+    [2] => PreFn\sec
+    [3] => PreFn\x
 )

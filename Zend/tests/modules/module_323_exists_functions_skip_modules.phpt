@@ -12,9 +12,9 @@ var_dump(
     class_exists('W', false),
     $f('W'),
     class_exists('W'),
-    class_exists('W::In'),
+    class_exists('W\In'),
     interface_exists('W'), trait_exists('W'), enum_exists('W'),
-    class_exists('W::C'),
+    class_exists('W\C'),
     in_array('W', get_declared_classes()),
 );
 new ReflectionModule('W');

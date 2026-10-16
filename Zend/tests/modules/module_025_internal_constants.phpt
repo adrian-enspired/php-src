@@ -11,7 +11,7 @@ module Billing {
     }
 }
 
-echo (new Billing::Reader())->read(), "\n";
+echo (new Billing\Reader())->read(), "\n";
 echo Billing::OPEN, "\n";
 
 echo "static: ";

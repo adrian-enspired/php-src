@@ -116,6 +116,9 @@ typedef struct _zend_file_context {
 
 	zend_string *current_module;
 	zend_string *eval_module;
+	uint32_t current_module_container_len;
+	bool current_module_maybe_nested;
+	HashTable *module_block_consts;
 	bool current_member_internal;
 	bool in_module_block;
 
@@ -152,6 +155,7 @@ typedef struct _zend_php_module {
 ZEND_API zend_php_module *zend_register_module(zend_string *name);
 ZEND_API zend_php_module *zend_lookup_module(zend_string *lc_name);
 ZEND_API void zend_declare_module_runtime(zend_string *name, HashTable *members);
+ZEND_API void zend_module_ensure_loaded(zend_string *name, zend_string *lc_name);
 ZEND_API void zend_declare_module_member_alias_runtime(zend_string *projection, zend_string *canonical);
 ZEND_API bool zend_module_scope_allows(const zend_class_entry *member_ce, const zend_class_entry *scope);
 /* Exact module only: trait use re-homes members into the using class. */
@@ -172,10 +176,8 @@ ZEND_API void zend_module_bake_preloaded_visibility(void);
 ZEND_API bool zend_module_container_allows_prefix(const zend_class_entry *ce, const char *cval, size_t clen);
 ZEND_API bool zend_module_runtime_access_denied(const zend_class_entry *ce);
 ZEND_API bool zend_module_member_is_internal(const zend_class_entry *ce);
-ZEND_API zend_string *zend_module_member_canonical_name(const zend_class_entry *module_ce, zend_string *member_name, bool autoload);
 ZEND_API bool zend_module_function_owner_prefix(const zend_function *fn, const char **prefix, size_t *prefix_len);
 
-ZEND_API uint32_t zend_module_name_container_len(const zend_string *name);
 void zend_module_begin_eval_context(void);
 ZEND_API bool zend_module_function_access_denied(const zend_function *fn);
 #define ZEND_MODULE_FN_DENIED(fn) \
@@ -489,18 +491,21 @@ typedef struct _zend_oparray_context {
 /* op_array uses strict mode types                        |     |     |     */
 #define ZEND_ACC_STRICT_TYPES            (1U << 31) /*    |  X  |     |     */
 /*                                                        |     |     |     */
-/* Function Flags 2 (fn_flags2) (unused: 5-31)            |     |     |     */
+/* Function Flags 2 (fn_flags2) (unused: 6-31)            |     |     |     */
 /* ============================                           |     |     |     */
 /*                                                        |     |     |     */
 /* Function forbids dynamic calls                         |     |     |     */
 #define ZEND_ACC2_FORBID_DYN_CALLS       (1 << 0)  /*     |  X  |     |     */
 /*                                                        |     |     |     */
+/* Function or closure belongs to a module                |     |     |     */
 #define ZEND_ACC2_FN_MODULE_MEMBER       (1 << 1)  /*     |  X  |     |     */
 /*                                                        |     |     |     */
 #define ZEND_ACC2_FN_MODULE_VIS_UNKNOWN  (1 << 2)  /*     |  X  |     |     */
 #define ZEND_ACC2_FN_PUBLICATION_UNVERIFIED (1 << 3)  /*     |  X  |     |     */
 /* Internal method                                        |     |     |     */
 #define ZEND_ACC2_FN_MODULE_INTERNAL     (1 << 4)  /*     |  X  |     |     */
+/* Module function of a nested module (or may be)         |     |     |     */
+#define ZEND_ACC2_FN_MODULE_NESTED       (1 << 5)  /*     |  X  |     |     */
 
 #define ZEND_ACC_PPP_MASK  (ZEND_ACC_PUBLIC | ZEND_ACC_PROTECTED | ZEND_ACC_PRIVATE)
 #define ZEND_ACC_PPP_SET_MASK  (ZEND_ACC_PUBLIC_SET | ZEND_ACC_PROTECTED_SET | ZEND_ACC_PRIVATE_SET)

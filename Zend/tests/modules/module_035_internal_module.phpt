@@ -16,7 +16,7 @@ module Outer {
             public static function reachHidden(): string { return (new module::Hidden)->h(); }
 
             public static function reachUp(): string {
-                try { return (new \Outer::OuterSecret)->s(); }
+                try { return (new \Outer\OuterSecret)->s(); }
                 catch (\Error $e) { return "DENIED: " . $e->getMessage(); }
             }
         }
@@ -24,48 +24,48 @@ module Outer {
 
     public class Sibling {
         public function reach(): string {
-            return module::Inner::IV . "/" . module::Inner::Api::make()
-                 . "/" . (new module::Inner::Gadget)->who();
+            return module::Inner::IV . "/" . module::Inner\Api::make()
+                 . "/" . (new module::Inner\Gadget)->who();
         }
     }
 
     public class Main {
         public static function fromOuter(): string {
-            return (new module::Sibling)->reach() . "/" . module::Inner::Api::reachHidden();
+            return (new module::Sibling)->reach() . "/" . module::Inner\Api::reachHidden();
         }
         public static function reachUpProbe(): string {
-            return module::Inner::Api::reachUp();
+            return module::Inner\Api::reachUp();
         }
     }
 }
 
-echo "inside: ", Outer::Main::fromOuter(), "\n";
+echo "inside: ", Outer\Main::fromOuter(), "\n";
 
-echo "reachUp: ", Outer::Main::reachUpProbe(), "\n";
+echo "reachUp: ", Outer\Main::reachUpProbe(), "\n";
 
 $probes = [
-    'const'      => fn() => Outer::Inner::IV,
-    'static-fn'  => fn() => Outer::Inner::Api::make(),
-    'new-member' => fn() => new Outer::Inner::Gadget(),
-    'static-on'  => fn() => Outer::Inner::Gadget::who(),
+    'const'      => fn() => Outer\Inner::IV,
+    'static-fn'  => fn() => Outer\Inner\Api::make(),
+    'new-member' => fn() => new Outer\Inner\Gadget(),
+    'static-on'  => fn() => Outer\Inner\Gadget::who(),
 ];
 foreach ($probes as $label => $probe) {
     try { $probe(); echo "$label: LEAKED\n"; }
     catch (\Error $e) { echo "$label: ", $e->getMessage(), "\n"; }
 }
 
-try { new Outer::Inner::Hidden(); echo "hidden: LEAKED\n"; }
+try { new Outer\Inner\Hidden(); echo "hidden: LEAKED\n"; }
 catch (\Error $e) { echo "hidden: ", $e->getMessage(), "\n"; }
 
-$r = new ReflectionModule("Outer::Inner");
+$r = new ReflectionModule("Outer\Inner");
 echo "reflect: ", $r->getName(), "\n";
 ?>
 --EXPECT--
 inside: iv/made/gadget/hidden
 reachUp: outer-secret
-const: Cannot access internal module member "Outer::Inner" from outside its module
-static-fn: Cannot access "Outer::Inner::Api": module "Outer::Inner" is internal to its parent module
-new-member: Cannot access "Outer::Inner::Gadget": module "Outer::Inner" is internal to its parent module
-static-on: Cannot access "Outer::Inner::Gadget": module "Outer::Inner" is internal to its parent module
-hidden: Cannot access "Outer::Inner::Hidden": module "Outer::Inner" is internal to its parent module
-reflect: Outer::Inner
+const: Cannot access internal module member "Outer\Inner" from outside its module
+static-fn: Cannot access "Outer\Inner\Api": module "Outer\Inner" is internal to its parent module
+new-member: Cannot access "Outer\Inner\Gadget": module "Outer\Inner" is internal to its parent module
+static-on: Cannot access "Outer\Inner\Gadget": module "Outer\Inner" is internal to its parent module
+hidden: Cannot access "Outer\Inner\Hidden": module "Outer\Inner" is internal to its parent module
+reflect: Outer\Inner

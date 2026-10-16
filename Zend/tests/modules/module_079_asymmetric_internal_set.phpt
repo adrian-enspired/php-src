@@ -17,17 +17,17 @@ module M {
         public function make(int $start): Counter { $c = new Counter(); $c->n = $start; return $c; }
     }
 }
-$c = (new M::Factory)->make(5);
+$c = (new M\Factory)->make(5);
 echo $c->n, "\n";
 $c->bump();
 echo $c->n, "\n";
 try { $c->n = 100; } catch (\Error $e) { echo $e->getMessage(), "\n"; }
 echo $c->n, "\n";
 
-module N { public class Poker { public function poke(\M::Counter $x): void { $x->n = 99; } } }
-try { (new N::Poker)->poke($c); } catch (\Error $e) { echo $e->getMessage(), "\n"; }
+module N { public class Poker { public function poke(\M\Counter $x): void { $x->n = 99; } } }
+try { (new N\Poker)->poke($c); } catch (\Error $e) { echo $e->getMessage(), "\n"; }
 
-$r = new ReflectionProperty("M::Counter", "n");
+$r = new ReflectionProperty("M\Counter", "n");
 var_dump($r->isPublic());
 $r->setValue($c, 77);
 echo $c->n, "\n";
@@ -39,7 +39,7 @@ module H {
         public function put(int $v): void { $this->x = $v; }
     }
 }
-$box = new H::Box();
+$box = new H\Box();
 $box->put(10); echo $box->x, "\n";
 try { $box->x = 1; } catch (\Error $e) { echo $e->getMessage(), "\n"; }
 
@@ -51,19 +51,19 @@ module I {
         public function drive(int $v): void { $this->s = $v; }
     }
 }
-$o = new I::Impl();
+$o = new I\Impl();
 $o->drive(3); echo $o->s, "\n";
 try { $o->s = 8; } catch (\Error $e) { echo $e->getMessage(), "\n"; }
 ?>
 --EXPECT--
 5
 6
-Cannot modify internal(set) property M::Counter::$n from global scope
+Cannot modify internal(set) property M\Counter::$n from global scope
 6
-Cannot modify internal(set) property M::Counter::$n from scope N::Poker
+Cannot modify internal(set) property M\Counter::$n from scope N\Poker
 bool(true)
 77
 20
-Cannot modify internal(set) property H::Box::$x from global scope
+Cannot modify internal(set) property H\Box::$x from global scope
 3
-Cannot modify internal(set) property I::Impl::$s from global scope
+Cannot modify internal(set) property I\Impl::$s from global scope

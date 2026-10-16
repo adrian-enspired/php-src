@@ -9,19 +9,19 @@ module Outer {
     }
 }
 
-try { throw new Outer::AppError("boom"); }
-catch (\Outer::AppError $e) { echo "single: ", $e->getMessage(), "\n"; }
+try { throw new Outer\AppError("boom"); }
+catch (\Outer\AppError $e) { echo "single: ", $e->getMessage(), "\n"; }
 
-try { throw new Outer::Inner::IoError("io"); }
-catch (\Outer::Inner::IoError $e) { echo "chained: ", $e->getMessage(), "\n"; }
+try { throw new Outer\Inner\IoError("io"); }
+catch (\Outer\Inner\IoError $e) { echo "chained: ", $e->getMessage(), "\n"; }
 
-foreach ([new Outer::AppError("a"), new Outer::Inner::IoError("b")] as $ex) {
+foreach ([new Outer\AppError("a"), new Outer\Inner\IoError("b")] as $ex) {
     try { throw $ex; }
-    catch (\Outer::AppError | \Outer::Inner::IoError $e) { echo "union: ", get_class($e), "=", $e->getMessage(), "\n"; }
+    catch (\Outer\AppError | \Outer\Inner\IoError $e) { echo "union: ", get_class($e), "=", $e->getMessage(), "\n"; }
 }
 ?>
 --EXPECT--
 single: boom
 chained: io
-union: Outer::AppError=a
-union: Outer::Inner::IoError=b
+union: Outer\AppError=a
+union: Outer\Inner\IoError=b

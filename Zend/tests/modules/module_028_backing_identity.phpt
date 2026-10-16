@@ -11,7 +11,7 @@ var_dump(class_exists("Widgets"), (new ReflectionModule("Widgets"))->getName());
 
 try { new Widgets(); } catch (\Error $e) { echo $e->getMessage(), "\n"; }
 
-var_dump(new Widgets::Button instanceof Widgets::Button);
+var_dump(new Widgets\Button instanceof Widgets\Button);
 ?>
 --EXPECT--
 bool(false)

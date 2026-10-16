@@ -1,5 +1,5 @@
 --TEST--
-Modules: two-tier autoload (module manifest, then "::"->"\" sub-file) with a PSR-4-style loader
+Modules: autoload with a PSR-4-style loader (inline member via its module; member file by name)
 --FILE--
 <?php
 $dir = __DIR__ . '/mod008';
@@ -12,7 +12,7 @@ module User {
     public class Profile {
         public function __construct(public string $name = "anon") {}
     }
-    public Auth\PasswordChecker;   // claim keys on the tail -> Vendor\User::PasswordChecker
+    public Auth\PasswordChecker;   // claim keys on the tail -> Vendor\User\PasswordChecker
 }
 PHP);
 
@@ -33,10 +33,10 @@ spl_autoload_register(function (string $name) use ($dir): void {
     if (is_file($file)) require $file;
 });
 
-$p = new Vendor\User::Profile("adrian");
+$p = new Vendor\User\Profile("adrian");
 echo $p->name, " ", $p::class, "\n";
 
-$c = new Vendor\User::PasswordChecker();
+$c = new Vendor\User\PasswordChecker();
 echo $c->tag(), " ", $c::class, "\n";
 ?>
 --CLEAN--
@@ -49,7 +49,8 @@ $dir = __DIR__ . '/mod008';
 @rmdir($dir);
 ?>
 --EXPECT--
+[autoload] Vendor\User\Profile
 [autoload] Vendor\User
-adrian Vendor\User::Profile
+adrian Vendor\User\Profile
 [autoload] Vendor\User\PasswordChecker
-checker Vendor\User::Auth\PasswordChecker
+checker Vendor\User\Auth\PasswordChecker

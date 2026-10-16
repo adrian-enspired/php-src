@@ -28,11 +28,11 @@ PHP);
 require $dir . '/manifest.php';
 require $dir . '/funcs.php';
 
-$c = Clo::make();
+$c = Clo\make();
 var_dump($c());
-$a = Clo::makeArrow();
+$a = Clo\makeArrow();
 var_dump($a());
-$n = Clo::makeNested();
+$n = Clo\makeNested();
 var_dump($n()());
 
 $out = function () { return \Clo\secret(); };
@@ -49,4 +49,4 @@ $dir = __DIR__ . '/mod115_tmp';
 string(1) "s"
 string(1) "s"
 string(1) "s"
-Cannot call internal module function Clo::secret() from outside its module
+Cannot call internal module function Clo\secret() from outside its module

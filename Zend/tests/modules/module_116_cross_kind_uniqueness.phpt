@@ -12,11 +12,11 @@ function lint(string $code): string {
 
 echo str_contains(
     lint("module XK;\nclass Foo {}\nfunction foo() {}\n"),
-    'Cannot declare module function XK::foo') ? "reject ok: function-after-class\n" : "FAIL 1\n";
+    'Cannot declare module function XK\foo') ? "reject ok: function-after-class\n" : "FAIL 1\n";
 
 echo str_contains(
     lint("module XK2;\nfunction foo() {}\nclass Foo {}\n"),
-    'Cannot declare module member XK2::Foo') ? "reject ok: class-after-function\n" : "FAIL 2\n";
+    'Cannot declare module member XK2\Foo') ? "reject ok: class-after-function\n" : "FAIL 2\n";
 
 echo str_contains(
     lint("module XK3 { public class Foo {} public function foo() {} }\n"),

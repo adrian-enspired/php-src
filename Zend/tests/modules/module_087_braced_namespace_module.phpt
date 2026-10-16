@@ -13,10 +13,10 @@ namespace X\Y {
 }
 
 namespace {
-    var_dump(class_exists('X\Y\Z::C'));
-    echo (new X\Y\Z::C)::class, "\n";
+    var_dump(class_exists('X\Y\Z\C'));
+    echo (new X\Y\Z\C)::class, "\n";
 }
 ?>
 --EXPECT--
 bool(true)
-X\Y\Z::C
+X\Y\Z\C

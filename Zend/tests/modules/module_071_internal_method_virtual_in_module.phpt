@@ -15,15 +15,15 @@ module M {
     }
 }
 
-echo (new M::Derived)->callF(), "\n";
+echo (new M\Derived)->callF(), "\n";
 
-class Outside extends M::Base {}
+class Outside extends M\Base {}
 echo (new Outside)->callF(), "\n";
 
-class PubSub extends M::Pub { public function g(): string { return "overridden"; } }
+class PubSub extends M\Pub { public function g(): string { return "overridden"; } }
 echo (new PubSub)->g(), "\n";
 
-class Caller extends M::Base {
+class Caller extends M\Base {
     public function reach(): string { try { return parent::f(); } catch (\Error $e) { return "denied"; } }
 }
 echo (new Caller)->reach(), "\n";

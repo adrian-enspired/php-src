@@ -18,10 +18,10 @@ spl_autoload_register(function (string $name) use ($dir): void {
     if (is_file($file)) require $file;
 });
 
-echo (new Bank::Account())::class, "\n";
+echo (new Bank\Account())::class, "\n";
 
 try {
-    new Bank::Vault();
+    new Bank\Vault();
     echo "NOT BLOCKED\n";
 } catch (\Error $e) {
     echo get_class($e), ": ", $e->getMessage(), "\n";
@@ -35,5 +35,5 @@ $dir = __DIR__ . '/mod010';
 @rmdir($dir);
 ?>
 --EXPECT--
-Bank::Account
-Error: Cannot access internal module member "Bank::Vault" from outside its module
+Bank\Account
+Error: Cannot access internal module member "Bank\Vault" from outside its module

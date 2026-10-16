@@ -16,10 +16,10 @@ module Outer {
     }
 }
 
-use Billing::Ledger;
-use Billing::Invoice as Inv;
-use Account::Profile;
-use Outer::Inner::Gadget;
+use Billing\Ledger;
+use Billing\Invoice as Inv;
+use Account\Profile;
+use Outer\Inner\Gadget;
 
 echo (new Ledger)->tag(), "\n";
 echo (new Inv)->tag(), "\n";
@@ -29,7 +29,7 @@ echo (new Gadget)->who(), "\n";
 function useLedger(Ledger $l): string { return $l instanceof Ledger ? "yes" : "no"; }
 echo useLedger(new Ledger), "\n";
 
-use Billing::Secret;
+use Billing\Secret;
 try { new Secret(); echo "LEAKED\n"; }
 catch (\Error $e) { echo $e->getMessage(), "\n"; }
 ?>
@@ -39,4 +39,4 @@ invoice
 profile
 gadget
 yes
-Cannot access internal module member "Billing::Secret" from outside its module
+Cannot access internal module member "Billing\Secret" from outside its module

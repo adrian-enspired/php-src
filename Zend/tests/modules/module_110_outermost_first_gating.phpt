@@ -19,13 +19,13 @@ module Core {
     }
 }
 
-echo (new \App\Core::Open::Gadget())->g(), "\n";
+echo (new \App\Core\Open\Gadget())->g(), "\n";
 
-try { new \App\Core::Open::Guts(); echo "LEAK\n"; } catch (\Error $e) { echo "gated-inner\n"; }
+try { new \App\Core\Open\Guts(); echo "LEAK\n"; } catch (\Error $e) { echo "gated-inner\n"; }
 
-try { new \App\Core::Secret::Widget(); echo "LEAK\n"; } catch (\Error $e) { echo "gated-outer\n"; }
+try { new \App\Core\Secret\Widget(); echo "LEAK\n"; } catch (\Error $e) { echo "gated-outer\n"; }
 
-var_dump(class_exists('App\Core::Secret::Widget'));
+var_dump(class_exists('App\Core\Secret\Widget'));
 ?>
 --EXPECT--
 g

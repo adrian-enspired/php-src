@@ -2062,16 +2062,33 @@ ZEND_API ZEND_COLD zend_never_inline void zend_abstract_method_call(const zend_f
 }
 /* }}} */
 
+/* A name prefix doesn't imply nesting ("Vendor\Shop" may be top-level): walk D's containers. */
+static ZEND_COLD bool zend_module_is_ancestor(
+		const char *aval, size_t alen, const char *dval, size_t dlen)
+{
+	zend_class_entry *ce = zend_hash_str_find_ptr_lc(EG(class_table), dval, dlen);
+	while (ce && (ce->ce_flags2 & ZEND_ACC2_MODULE) && ce->module_len >= alen) {
+		if (ce->module_len == alen) {
+			return true;
+		}
+		ce = zend_hash_str_find_ptr_lc(EG(class_table), dval, ce->module_len);
+	}
+	return false;
+}
+
 static zend_always_inline bool zend_module_path_covers(
 		const char *aval, size_t alen, const char *dval, size_t dlen)
 {
 	if (dlen < alen) {
 		return false;
 	}
-	if (dlen != alen && dval[alen] != ':') {
+	if (dlen != alen && dval[alen] != '\\') {
 		return false;
 	}
-	return zend_binary_strncasecmp(dval, alen, aval, alen, alen) == 0;
+	if (zend_binary_strncasecmp(dval, alen, aval, alen, alen) != 0) {
+		return false;
+	}
+	return dlen == alen || zend_module_is_ancestor(aval, alen, dval, dlen);
 }
 
 static zend_always_inline bool zend_module_owner_path(
@@ -2351,10 +2368,10 @@ module_checked: ;
 	} else {
 		if (UNEXPECTED(ce->ce_flags2 & ZEND_ACC2_MODULE)) {
 			zend_string *lc_canonical = zend_string_alloc(
-				ZSTR_LEN(ce->name) + 2 + ZSTR_LEN(function_name), 0);
+				ZSTR_LEN(ce->name) + 1 + ZSTR_LEN(function_name), 0);
 			zend_str_tolower_copy(ZSTR_VAL(lc_canonical), ZSTR_VAL(ce->name), ZSTR_LEN(ce->name));
-			memcpy(ZSTR_VAL(lc_canonical) + ZSTR_LEN(ce->name), "::", 2);
-			zend_str_tolower_copy(ZSTR_VAL(lc_canonical) + ZSTR_LEN(ce->name) + 2,
+			ZSTR_VAL(lc_canonical)[ZSTR_LEN(ce->name)] = '\\';
+			zend_str_tolower_copy(ZSTR_VAL(lc_canonical) + ZSTR_LEN(ce->name) + 1,
 				ZSTR_VAL(function_name), ZSTR_LEN(function_name));
 			zend_function *mfn = zend_hash_find_ptr(EG(function_table), lc_canonical);
 			zend_string_release(lc_canonical);

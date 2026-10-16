@@ -9,21 +9,21 @@ module App {
 }
 
 class Registry {
-    public static $cls = 'App::Service';
+    public static $cls = 'App\Service';
 }
 
-$a = new App::Service("a");
+$a = new App\Service("a");
 echo $a->tag, " ", $a::class, "\n";
 
 $b = new Registry::$cls;
 echo $b->tag, " ", $b::class, "\n";
 
-var_dump($a instanceof App::Service);
+var_dump($a instanceof App\Service);
 
 var_dump($b instanceof Registry::$cls);
 ?>
 --EXPECT--
-a App::Service
-svc App::Service
+a App\Service
+svc App\Service
 bool(true)
 bool(true)

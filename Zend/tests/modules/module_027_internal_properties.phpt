@@ -16,13 +16,13 @@ module Bank {
     }
 }
 
-Bank::Ledger::credit(50);
-Bank::Ledger::credit(25);
-echo Bank::Ledger::balance(), "\n";
+Bank\Ledger::credit(50);
+Bank\Ledger::credit(25);
+echo Bank\Ledger::balance(), "\n";
 echo "outside static: ";
-try { echo Bank::Ledger::$balance; } catch (\Error $e) { echo $e->getMessage(), "\n"; }
+try { echo Bank\Ledger::$balance; } catch (\Error $e) { echo $e->getMessage(), "\n"; }
 
-$a = new Bank::Account();
+$a = new Bank\Account();
 $a->rotate("1234");
 var_dump($a->check("1234"));
 echo "outside instance read: ";
@@ -32,7 +32,7 @@ try { $a->pin = "9999"; echo "ALLOWED\n"; } catch (\Error $e) { echo "blocked\n"
 ?>
 --EXPECT--
 75
-outside static: Cannot access internal module property Bank::Ledger::$balance from outside its module
+outside static: Cannot access internal module property Bank\Ledger::$balance from outside its module
 bool(true)
-outside instance read: Cannot access internal module property Bank::Account::$pin from outside its module
+outside instance read: Cannot access internal module property Bank\Account::$pin from outside its module
 outside instance write: blocked

@@ -6,12 +6,12 @@ module M {
     internal class Sec {}
     public class Api { public static function make(): object { return new module::Sec; } }
 }
-$o = M::Api::make();
-$n = "M::Sec";
+$o = M\Api::make();
+$n = "M\Sec";
 
-var_dump($o instanceof M::Sec);
+var_dump($o instanceof M\Sec);
 var_dump($o instanceof $n);
-var_dump(is_a($o, "M::Sec"));
+var_dump(is_a($o, "M\Sec"));
 var_dump(is_a($o, $n));
 var_dump((new stdClass) instanceof $n);
 

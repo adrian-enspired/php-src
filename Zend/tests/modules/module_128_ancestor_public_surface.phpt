@@ -14,12 +14,12 @@ module M {
     public   class Fine {}
     public module N {
         public class Api {
-            public function ok(): \M::Fine { return new \M::Fine(); }
-            internal function hidden(): \M::Secret { return new \M::Secret(); }
+            public function ok(): \M\Fine { return new \M\Fine(); }
+            internal function hidden(): \M\Secret { return new \M\Secret(); }
         }
     }
 }
-echo "compiled: ", get_class((new M::N::Api)->ok()), "\n";
+echo "compiled: ", get_class((new M\N\Api)->ok()), "\n";
 ?>
 --EXPECT--
-compiled: M::Fine
+compiled: M\Fine

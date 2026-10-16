@@ -13,18 +13,18 @@ module Core {
         public function w(): string { return "w"; }
     }
     public class Bridge {
-        public function callSecret(): string { return \App\Core::Secret::w(); }
+        public function callSecret(): string { return \App\Core\Secret::w(); }
     }
 }
 
 echo \App\Core::ping(), "\n";
-echo \App\Core::Open::g(), "\n";
+echo \App\Core\Open::g(), "\n";
 
-try { \App\Core::Open::guts(); echo "LEAK\n"; } catch (\Error $e) { echo "gated-inner\n"; }
+try { \App\Core\Open::guts(); echo "LEAK\n"; } catch (\Error $e) { echo "gated-inner\n"; }
 
-try { \App\Core::Secret::w(); echo "LEAK\n"; } catch (\Error $e) { echo "gated-outer\n"; }
+try { \App\Core\Secret::w(); echo "LEAK\n"; } catch (\Error $e) { echo "gated-outer\n"; }
 
-echo (new \App\Core::Bridge())->callSecret(), "\n";
+echo (new \App\Core\Bridge())->callSecret(), "\n";
 ?>
 --EXPECT--
 core

@@ -8017,7 +8017,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 				CACHE_POLYMORPHIC_PTR(opline->extended_value, ce, value);
 			}
 		} else {
-			zend_string *canonical;
 			if (UNEXPECTED((ce->ce_flags2 & ZEND_ACC2_MODULE))) {
 				zend_constant *mc = zend_module_lookup_module_constant(ce, constant_name, false);
 				if (mc) {
@@ -8032,33 +8031,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 
 					HANDLE_EXCEPTION();
 				}
-				if ((canonical = zend_module_member_canonical_name(ce, constant_name, true)) != NULL) {
-					const zend_op *next = opline + 1;
-					if ((next->opcode == ZEND_FETCH_CLASS
-							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
-						|| (next->opcode == ZEND_FETCH_CLASS_NAME
-							&& (next->op1_type & (IS_TMP_VAR|IS_VAR)) && next->op1.var == opline->result.var)) {
-						ZVAL_STR(EX_VAR(opline->result.var), canonical);
-
-
-						ZEND_VM_NEXT_OPCODE();
-					}
-					zend_throw_error(NULL,
-						"Undefined constant %s::%s: \"%s\" is a member of module \"%s\", not a constant",
-						ZSTR_VAL(ce->name), ZSTR_VAL(constant_name),
-						ZSTR_VAL(canonical), ZSTR_VAL(ce->name));
-					zend_string_release(canonical);
-					ZVAL_UNDEF(EX_VAR(opline->result.var));
-
-
-					HANDLE_EXCEPTION();
-				}
-				zend_throw_error(NULL, "\"%s\" is not a member of module \"%s\"",
-					ZSTR_VAL(constant_name), ZSTR_VAL(ce->name));
-				ZVAL_UNDEF(EX_VAR(opline->result.var));
-
-
-				HANDLE_EXCEPTION();
 			}
 			zend_throw_error(NULL, "Undefined constant %pS::%pS",
 				ce->name, constant_name);
@@ -9448,7 +9420,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 				CACHE_POLYMORPHIC_PTR(opline->extended_value, ce, value);
 			}
 		} else {
-			zend_string *canonical;
 			if (UNEXPECTED((ce->ce_flags2 & ZEND_ACC2_MODULE))) {
 				zend_constant *mc = zend_module_lookup_module_constant(ce, constant_name, false);
 				if (mc) {
@@ -9461,30 +9432,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 					FREE_OP(opline->op2_type, opline->op2.var);
 					HANDLE_EXCEPTION();
 				}
-				if ((canonical = zend_module_member_canonical_name(ce, constant_name, true)) != NULL) {
-					const zend_op *next = opline + 1;
-					if ((next->opcode == ZEND_FETCH_CLASS
-							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
-						|| (next->opcode == ZEND_FETCH_CLASS_NAME
-							&& (next->op1_type & (IS_TMP_VAR|IS_VAR)) && next->op1.var == opline->result.var)) {
-						ZVAL_STR(EX_VAR(opline->result.var), canonical);
-						FREE_OP(opline->op2_type, opline->op2.var);
-						ZEND_VM_NEXT_OPCODE();
-					}
-					zend_throw_error(NULL,
-						"Undefined constant %s::%s: \"%s\" is a member of module \"%s\", not a constant",
-						ZSTR_VAL(ce->name), ZSTR_VAL(constant_name),
-						ZSTR_VAL(canonical), ZSTR_VAL(ce->name));
-					zend_string_release(canonical);
-					ZVAL_UNDEF(EX_VAR(opline->result.var));
-					FREE_OP(opline->op2_type, opline->op2.var);
-					HANDLE_EXCEPTION();
-				}
-				zend_throw_error(NULL, "\"%s\" is not a member of module \"%s\"",
-					ZSTR_VAL(constant_name), ZSTR_VAL(ce->name));
-				ZVAL_UNDEF(EX_VAR(opline->result.var));
-				FREE_OP(opline->op2_type, opline->op2.var);
-				HANDLE_EXCEPTION();
 			}
 			zend_throw_error(NULL, "Undefined constant %pS::%pS",
 				ce->name, constant_name);
@@ -18639,12 +18586,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_N
 		if (UNEXPECTED(Z_TYPE_P(op) != IS_OBJECT)) {
 			ZVAL_DEREF(op);
 			if (Z_TYPE_P(op) != IS_OBJECT) {
-				if (Z_TYPE_P(op) == IS_STRING
-						&& zend_memnstr(Z_STRVAL_P(op), "::", 2, Z_STRVAL_P(op) + Z_STRLEN_P(op))) {
-					ZVAL_STR_COPY(EX_VAR(opline->result.var), Z_STR_P(op));
-					zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
-					ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
-				}
 				zend_type_error("Cannot use \"::class\" on %s", zend_zval_value_name(op));
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
@@ -26504,7 +26445,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 				CACHE_POLYMORPHIC_PTR(opline->extended_value, ce, value);
 			}
 		} else {
-			zend_string *canonical;
 			if (UNEXPECTED((ce->ce_flags2 & ZEND_ACC2_MODULE))) {
 				zend_constant *mc = zend_module_lookup_module_constant(ce, constant_name, false);
 				if (mc) {
@@ -26519,33 +26459,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 
 					HANDLE_EXCEPTION();
 				}
-				if ((canonical = zend_module_member_canonical_name(ce, constant_name, true)) != NULL) {
-					const zend_op *next = opline + 1;
-					if ((next->opcode == ZEND_FETCH_CLASS
-							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
-						|| (next->opcode == ZEND_FETCH_CLASS_NAME
-							&& (next->op1_type & (IS_TMP_VAR|IS_VAR)) && next->op1.var == opline->result.var)) {
-						ZVAL_STR(EX_VAR(opline->result.var), canonical);
-
-
-						ZEND_VM_NEXT_OPCODE();
-					}
-					zend_throw_error(NULL,
-						"Undefined constant %s::%s: \"%s\" is a member of module \"%s\", not a constant",
-						ZSTR_VAL(ce->name), ZSTR_VAL(constant_name),
-						ZSTR_VAL(canonical), ZSTR_VAL(ce->name));
-					zend_string_release(canonical);
-					ZVAL_UNDEF(EX_VAR(opline->result.var));
-
-
-					HANDLE_EXCEPTION();
-				}
-				zend_throw_error(NULL, "\"%s\" is not a member of module \"%s\"",
-					ZSTR_VAL(constant_name), ZSTR_VAL(ce->name));
-				ZVAL_UNDEF(EX_VAR(opline->result.var));
-
-
-				HANDLE_EXCEPTION();
 			}
 			zend_throw_error(NULL, "Undefined constant %pS::%pS",
 				ce->name, constant_name);
@@ -27096,7 +27009,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 				CACHE_POLYMORPHIC_PTR(opline->extended_value, ce, value);
 			}
 		} else {
-			zend_string *canonical;
 			if (UNEXPECTED((ce->ce_flags2 & ZEND_ACC2_MODULE))) {
 				zend_constant *mc = zend_module_lookup_module_constant(ce, constant_name, false);
 				if (mc) {
@@ -27109,30 +27021,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 					FREE_OP(opline->op2_type, opline->op2.var);
 					HANDLE_EXCEPTION();
 				}
-				if ((canonical = zend_module_member_canonical_name(ce, constant_name, true)) != NULL) {
-					const zend_op *next = opline + 1;
-					if ((next->opcode == ZEND_FETCH_CLASS
-							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
-						|| (next->opcode == ZEND_FETCH_CLASS_NAME
-							&& (next->op1_type & (IS_TMP_VAR|IS_VAR)) && next->op1.var == opline->result.var)) {
-						ZVAL_STR(EX_VAR(opline->result.var), canonical);
-						FREE_OP(opline->op2_type, opline->op2.var);
-						ZEND_VM_NEXT_OPCODE();
-					}
-					zend_throw_error(NULL,
-						"Undefined constant %s::%s: \"%s\" is a member of module \"%s\", not a constant",
-						ZSTR_VAL(ce->name), ZSTR_VAL(constant_name),
-						ZSTR_VAL(canonical), ZSTR_VAL(ce->name));
-					zend_string_release(canonical);
-					ZVAL_UNDEF(EX_VAR(opline->result.var));
-					FREE_OP(opline->op2_type, opline->op2.var);
-					HANDLE_EXCEPTION();
-				}
-				zend_throw_error(NULL, "\"%s\" is not a member of module \"%s\"",
-					ZSTR_VAL(constant_name), ZSTR_VAL(ce->name));
-				ZVAL_UNDEF(EX_VAR(opline->result.var));
-				FREE_OP(opline->op2_type, opline->op2.var);
-				HANDLE_EXCEPTION();
 			}
 			zend_throw_error(NULL, "Undefined constant %pS::%pS",
 				ce->name, constant_name);
@@ -33465,13 +33353,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_N
 		if (UNEXPECTED(Z_TYPE_P(op) != IS_OBJECT)) {
 			ZVAL_DEREF(op);
 			if (Z_TYPE_P(op) != IS_OBJECT) {
-				if (Z_TYPE_P(op) == IS_STRING
-						&& zend_memnstr(Z_STRVAL_P(op), "::", 2, Z_STRVAL_P(op) + Z_STRLEN_P(op))) {
-					ZVAL_STR_COPY(EX_VAR(opline->result.var), Z_STR_P(op));
-
-
-					ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
-				}
 				zend_type_error("Cannot use \"::class\" on %s", zend_zval_value_name(op));
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 
@@ -35294,7 +35175,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 				CACHE_POLYMORPHIC_PTR(opline->extended_value, ce, value);
 			}
 		} else {
-			zend_string *canonical;
 			if (UNEXPECTED((ce->ce_flags2 & ZEND_ACC2_MODULE))) {
 				zend_constant *mc = zend_module_lookup_module_constant(ce, constant_name, false);
 				if (mc) {
@@ -35309,33 +35189,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 
 					HANDLE_EXCEPTION();
 				}
-				if ((canonical = zend_module_member_canonical_name(ce, constant_name, true)) != NULL) {
-					const zend_op *next = opline + 1;
-					if ((next->opcode == ZEND_FETCH_CLASS
-							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
-						|| (next->opcode == ZEND_FETCH_CLASS_NAME
-							&& (next->op1_type & (IS_TMP_VAR|IS_VAR)) && next->op1.var == opline->result.var)) {
-						ZVAL_STR(EX_VAR(opline->result.var), canonical);
-
-
-						ZEND_VM_NEXT_OPCODE();
-					}
-					zend_throw_error(NULL,
-						"Undefined constant %s::%s: \"%s\" is a member of module \"%s\", not a constant",
-						ZSTR_VAL(ce->name), ZSTR_VAL(constant_name),
-						ZSTR_VAL(canonical), ZSTR_VAL(ce->name));
-					zend_string_release(canonical);
-					ZVAL_UNDEF(EX_VAR(opline->result.var));
-
-
-					HANDLE_EXCEPTION();
-				}
-				zend_throw_error(NULL, "\"%s\" is not a member of module \"%s\"",
-					ZSTR_VAL(constant_name), ZSTR_VAL(ce->name));
-				ZVAL_UNDEF(EX_VAR(opline->result.var));
-
-
-				HANDLE_EXCEPTION();
 			}
 			zend_throw_error(NULL, "Undefined constant %pS::%pS",
 				ce->name, constant_name);
@@ -35727,7 +35580,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 				CACHE_POLYMORPHIC_PTR(opline->extended_value, ce, value);
 			}
 		} else {
-			zend_string *canonical;
 			if (UNEXPECTED((ce->ce_flags2 & ZEND_ACC2_MODULE))) {
 				zend_constant *mc = zend_module_lookup_module_constant(ce, constant_name, false);
 				if (mc) {
@@ -35740,30 +35592,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 					FREE_OP(opline->op2_type, opline->op2.var);
 					HANDLE_EXCEPTION();
 				}
-				if ((canonical = zend_module_member_canonical_name(ce, constant_name, true)) != NULL) {
-					const zend_op *next = opline + 1;
-					if ((next->opcode == ZEND_FETCH_CLASS
-							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
-						|| (next->opcode == ZEND_FETCH_CLASS_NAME
-							&& (next->op1_type & (IS_TMP_VAR|IS_VAR)) && next->op1.var == opline->result.var)) {
-						ZVAL_STR(EX_VAR(opline->result.var), canonical);
-						FREE_OP(opline->op2_type, opline->op2.var);
-						ZEND_VM_NEXT_OPCODE();
-					}
-					zend_throw_error(NULL,
-						"Undefined constant %s::%s: \"%s\" is a member of module \"%s\", not a constant",
-						ZSTR_VAL(ce->name), ZSTR_VAL(constant_name),
-						ZSTR_VAL(canonical), ZSTR_VAL(ce->name));
-					zend_string_release(canonical);
-					ZVAL_UNDEF(EX_VAR(opline->result.var));
-					FREE_OP(opline->op2_type, opline->op2.var);
-					HANDLE_EXCEPTION();
-				}
-				zend_throw_error(NULL, "\"%s\" is not a member of module \"%s\"",
-					ZSTR_VAL(constant_name), ZSTR_VAL(ce->name));
-				ZVAL_UNDEF(EX_VAR(opline->result.var));
-				FREE_OP(opline->op2_type, opline->op2.var);
-				HANDLE_EXCEPTION();
 			}
 			zend_throw_error(NULL, "Undefined constant %pS::%pS",
 				ce->name, constant_name);
@@ -41719,13 +41547,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_N
 		if (UNEXPECTED(Z_TYPE_P(op) != IS_OBJECT)) {
 			ZVAL_DEREF(op);
 			if (Z_TYPE_P(op) != IS_OBJECT) {
-				if (Z_TYPE_P(op) == IS_STRING
-						&& zend_memnstr(Z_STRVAL_P(op), "::", 2, Z_STRVAL_P(op) + Z_STRLEN_P(op))) {
-					ZVAL_STR_COPY(EX_VAR(opline->result.var), Z_STR_P(op));
-
-
-					ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
-				}
 				zend_type_error("Cannot use \"::class\" on %s", zend_zval_value_name(op));
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 
@@ -61589,7 +61410,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 				CACHE_POLYMORPHIC_PTR(opline->extended_value, ce, value);
 			}
 		} else {
-			zend_string *canonical;
 			if (UNEXPECTED((ce->ce_flags2 & ZEND_ACC2_MODULE))) {
 				zend_constant *mc = zend_module_lookup_module_constant(ce, constant_name, false);
 				if (mc) {
@@ -61604,33 +61424,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 
 					HANDLE_EXCEPTION();
 				}
-				if ((canonical = zend_module_member_canonical_name(ce, constant_name, true)) != NULL) {
-					const zend_op *next = opline + 1;
-					if ((next->opcode == ZEND_FETCH_CLASS
-							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
-						|| (next->opcode == ZEND_FETCH_CLASS_NAME
-							&& (next->op1_type & (IS_TMP_VAR|IS_VAR)) && next->op1.var == opline->result.var)) {
-						ZVAL_STR(EX_VAR(opline->result.var), canonical);
-
-
-						ZEND_VM_NEXT_OPCODE();
-					}
-					zend_throw_error(NULL,
-						"Undefined constant %s::%s: \"%s\" is a member of module \"%s\", not a constant",
-						ZSTR_VAL(ce->name), ZSTR_VAL(constant_name),
-						ZSTR_VAL(canonical), ZSTR_VAL(ce->name));
-					zend_string_release(canonical);
-					ZVAL_UNDEF(EX_VAR(opline->result.var));
-
-
-					HANDLE_EXCEPTION();
-				}
-				zend_throw_error(NULL, "\"%s\" is not a member of module \"%s\"",
-					ZSTR_VAL(constant_name), ZSTR_VAL(ce->name));
-				ZVAL_UNDEF(EX_VAR(opline->result.var));
-
-
-				HANDLE_EXCEPTION();
 			}
 			zend_throw_error(NULL, "Undefined constant %pS::%pS",
 				ce->name, constant_name);
@@ -63020,7 +62813,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 				CACHE_POLYMORPHIC_PTR(opline->extended_value, ce, value);
 			}
 		} else {
-			zend_string *canonical;
 			if (UNEXPECTED((ce->ce_flags2 & ZEND_ACC2_MODULE))) {
 				zend_constant *mc = zend_module_lookup_module_constant(ce, constant_name, false);
 				if (mc) {
@@ -63033,30 +62825,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 					FREE_OP(opline->op2_type, opline->op2.var);
 					HANDLE_EXCEPTION();
 				}
-				if ((canonical = zend_module_member_canonical_name(ce, constant_name, true)) != NULL) {
-					const zend_op *next = opline + 1;
-					if ((next->opcode == ZEND_FETCH_CLASS
-							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
-						|| (next->opcode == ZEND_FETCH_CLASS_NAME
-							&& (next->op1_type & (IS_TMP_VAR|IS_VAR)) && next->op1.var == opline->result.var)) {
-						ZVAL_STR(EX_VAR(opline->result.var), canonical);
-						FREE_OP(opline->op2_type, opline->op2.var);
-						ZEND_VM_NEXT_OPCODE();
-					}
-					zend_throw_error(NULL,
-						"Undefined constant %s::%s: \"%s\" is a member of module \"%s\", not a constant",
-						ZSTR_VAL(ce->name), ZSTR_VAL(constant_name),
-						ZSTR_VAL(canonical), ZSTR_VAL(ce->name));
-					zend_string_release(canonical);
-					ZVAL_UNDEF(EX_VAR(opline->result.var));
-					FREE_OP(opline->op2_type, opline->op2.var);
-					HANDLE_EXCEPTION();
-				}
-				zend_throw_error(NULL, "\"%s\" is not a member of module \"%s\"",
-					ZSTR_VAL(constant_name), ZSTR_VAL(ce->name));
-				ZVAL_UNDEF(EX_VAR(opline->result.var));
-				FREE_OP(opline->op2_type, opline->op2.var);
-				HANDLE_EXCEPTION();
 			}
 			zend_throw_error(NULL, "Undefined constant %pS::%pS",
 				ce->name, constant_name);
@@ -72109,12 +71877,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_NAME_S
 		if (UNEXPECTED(Z_TYPE_P(op) != IS_OBJECT)) {
 			ZVAL_DEREF(op);
 			if (Z_TYPE_P(op) != IS_OBJECT) {
-				if (Z_TYPE_P(op) == IS_STRING
-						&& zend_memnstr(Z_STRVAL_P(op), "::", 2, Z_STRVAL_P(op) + Z_STRLEN_P(op))) {
-					ZVAL_STR_COPY(EX_VAR(opline->result.var), Z_STR_P(op));
-					zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
-					ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
-				}
 				zend_type_error("Cannot use \"::class\" on %s", zend_zval_value_name(op));
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
@@ -79874,7 +79636,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 				CACHE_POLYMORPHIC_PTR(opline->extended_value, ce, value);
 			}
 		} else {
-			zend_string *canonical;
 			if (UNEXPECTED((ce->ce_flags2 & ZEND_ACC2_MODULE))) {
 				zend_constant *mc = zend_module_lookup_module_constant(ce, constant_name, false);
 				if (mc) {
@@ -79889,33 +79650,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 
 					HANDLE_EXCEPTION();
 				}
-				if ((canonical = zend_module_member_canonical_name(ce, constant_name, true)) != NULL) {
-					const zend_op *next = opline + 1;
-					if ((next->opcode == ZEND_FETCH_CLASS
-							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
-						|| (next->opcode == ZEND_FETCH_CLASS_NAME
-							&& (next->op1_type & (IS_TMP_VAR|IS_VAR)) && next->op1.var == opline->result.var)) {
-						ZVAL_STR(EX_VAR(opline->result.var), canonical);
-
-
-						ZEND_VM_NEXT_OPCODE();
-					}
-					zend_throw_error(NULL,
-						"Undefined constant %s::%s: \"%s\" is a member of module \"%s\", not a constant",
-						ZSTR_VAL(ce->name), ZSTR_VAL(constant_name),
-						ZSTR_VAL(canonical), ZSTR_VAL(ce->name));
-					zend_string_release(canonical);
-					ZVAL_UNDEF(EX_VAR(opline->result.var));
-
-
-					HANDLE_EXCEPTION();
-				}
-				zend_throw_error(NULL, "\"%s\" is not a member of module \"%s\"",
-					ZSTR_VAL(constant_name), ZSTR_VAL(ce->name));
-				ZVAL_UNDEF(EX_VAR(opline->result.var));
-
-
-				HANDLE_EXCEPTION();
 			}
 			zend_throw_error(NULL, "Undefined constant %pS::%pS",
 				ce->name, constant_name);
@@ -80466,7 +80200,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 				CACHE_POLYMORPHIC_PTR(opline->extended_value, ce, value);
 			}
 		} else {
-			zend_string *canonical;
 			if (UNEXPECTED((ce->ce_flags2 & ZEND_ACC2_MODULE))) {
 				zend_constant *mc = zend_module_lookup_module_constant(ce, constant_name, false);
 				if (mc) {
@@ -80479,30 +80212,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 					FREE_OP(opline->op2_type, opline->op2.var);
 					HANDLE_EXCEPTION();
 				}
-				if ((canonical = zend_module_member_canonical_name(ce, constant_name, true)) != NULL) {
-					const zend_op *next = opline + 1;
-					if ((next->opcode == ZEND_FETCH_CLASS
-							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
-						|| (next->opcode == ZEND_FETCH_CLASS_NAME
-							&& (next->op1_type & (IS_TMP_VAR|IS_VAR)) && next->op1.var == opline->result.var)) {
-						ZVAL_STR(EX_VAR(opline->result.var), canonical);
-						FREE_OP(opline->op2_type, opline->op2.var);
-						ZEND_VM_NEXT_OPCODE();
-					}
-					zend_throw_error(NULL,
-						"Undefined constant %s::%s: \"%s\" is a member of module \"%s\", not a constant",
-						ZSTR_VAL(ce->name), ZSTR_VAL(constant_name),
-						ZSTR_VAL(canonical), ZSTR_VAL(ce->name));
-					zend_string_release(canonical);
-					ZVAL_UNDEF(EX_VAR(opline->result.var));
-					FREE_OP(opline->op2_type, opline->op2.var);
-					HANDLE_EXCEPTION();
-				}
-				zend_throw_error(NULL, "\"%s\" is not a member of module \"%s\"",
-					ZSTR_VAL(constant_name), ZSTR_VAL(ce->name));
-				ZVAL_UNDEF(EX_VAR(opline->result.var));
-				FREE_OP(opline->op2_type, opline->op2.var);
-				HANDLE_EXCEPTION();
 			}
 			zend_throw_error(NULL, "Undefined constant %pS::%pS",
 				ce->name, constant_name);
@@ -86835,13 +86544,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_NAME_S
 		if (UNEXPECTED(Z_TYPE_P(op) != IS_OBJECT)) {
 			ZVAL_DEREF(op);
 			if (Z_TYPE_P(op) != IS_OBJECT) {
-				if (Z_TYPE_P(op) == IS_STRING
-						&& zend_memnstr(Z_STRVAL_P(op), "::", 2, Z_STRVAL_P(op) + Z_STRLEN_P(op))) {
-					ZVAL_STR_COPY(EX_VAR(opline->result.var), Z_STR_P(op));
-
-
-					ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
-				}
 				zend_type_error("Cannot use \"::class\" on %s", zend_zval_value_name(op));
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 
@@ -88664,7 +88366,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 				CACHE_POLYMORPHIC_PTR(opline->extended_value, ce, value);
 			}
 		} else {
-			zend_string *canonical;
 			if (UNEXPECTED((ce->ce_flags2 & ZEND_ACC2_MODULE))) {
 				zend_constant *mc = zend_module_lookup_module_constant(ce, constant_name, false);
 				if (mc) {
@@ -88679,33 +88380,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 
 					HANDLE_EXCEPTION();
 				}
-				if ((canonical = zend_module_member_canonical_name(ce, constant_name, true)) != NULL) {
-					const zend_op *next = opline + 1;
-					if ((next->opcode == ZEND_FETCH_CLASS
-							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
-						|| (next->opcode == ZEND_FETCH_CLASS_NAME
-							&& (next->op1_type & (IS_TMP_VAR|IS_VAR)) && next->op1.var == opline->result.var)) {
-						ZVAL_STR(EX_VAR(opline->result.var), canonical);
-
-
-						ZEND_VM_NEXT_OPCODE();
-					}
-					zend_throw_error(NULL,
-						"Undefined constant %s::%s: \"%s\" is a member of module \"%s\", not a constant",
-						ZSTR_VAL(ce->name), ZSTR_VAL(constant_name),
-						ZSTR_VAL(canonical), ZSTR_VAL(ce->name));
-					zend_string_release(canonical);
-					ZVAL_UNDEF(EX_VAR(opline->result.var));
-
-
-					HANDLE_EXCEPTION();
-				}
-				zend_throw_error(NULL, "\"%s\" is not a member of module \"%s\"",
-					ZSTR_VAL(constant_name), ZSTR_VAL(ce->name));
-				ZVAL_UNDEF(EX_VAR(opline->result.var));
-
-
-				HANDLE_EXCEPTION();
 			}
 			zend_throw_error(NULL, "Undefined constant %pS::%pS",
 				ce->name, constant_name);
@@ -89097,7 +88771,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 				CACHE_POLYMORPHIC_PTR(opline->extended_value, ce, value);
 			}
 		} else {
-			zend_string *canonical;
 			if (UNEXPECTED((ce->ce_flags2 & ZEND_ACC2_MODULE))) {
 				zend_constant *mc = zend_module_lookup_module_constant(ce, constant_name, false);
 				if (mc) {
@@ -89110,30 +88783,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 					FREE_OP(opline->op2_type, opline->op2.var);
 					HANDLE_EXCEPTION();
 				}
-				if ((canonical = zend_module_member_canonical_name(ce, constant_name, true)) != NULL) {
-					const zend_op *next = opline + 1;
-					if ((next->opcode == ZEND_FETCH_CLASS
-							&& (next->op2_type & (IS_TMP_VAR|IS_VAR)) && next->op2.var == opline->result.var)
-						|| (next->opcode == ZEND_FETCH_CLASS_NAME
-							&& (next->op1_type & (IS_TMP_VAR|IS_VAR)) && next->op1.var == opline->result.var)) {
-						ZVAL_STR(EX_VAR(opline->result.var), canonical);
-						FREE_OP(opline->op2_type, opline->op2.var);
-						ZEND_VM_NEXT_OPCODE();
-					}
-					zend_throw_error(NULL,
-						"Undefined constant %s::%s: \"%s\" is a member of module \"%s\", not a constant",
-						ZSTR_VAL(ce->name), ZSTR_VAL(constant_name),
-						ZSTR_VAL(canonical), ZSTR_VAL(ce->name));
-					zend_string_release(canonical);
-					ZVAL_UNDEF(EX_VAR(opline->result.var));
-					FREE_OP(opline->op2_type, opline->op2.var);
-					HANDLE_EXCEPTION();
-				}
-				zend_throw_error(NULL, "\"%s\" is not a member of module \"%s\"",
-					ZSTR_VAL(constant_name), ZSTR_VAL(ce->name));
-				ZVAL_UNDEF(EX_VAR(opline->result.var));
-				FREE_OP(opline->op2_type, opline->op2.var);
-				HANDLE_EXCEPTION();
 			}
 			zend_throw_error(NULL, "Undefined constant %pS::%pS",
 				ce->name, constant_name);
@@ -95089,13 +94738,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_NAME_S
 		if (UNEXPECTED(Z_TYPE_P(op) != IS_OBJECT)) {
 			ZVAL_DEREF(op);
 			if (Z_TYPE_P(op) != IS_OBJECT) {
-				if (Z_TYPE_P(op) == IS_STRING
-						&& zend_memnstr(Z_STRVAL_P(op), "::", 2, Z_STRVAL_P(op) + Z_STRLEN_P(op))) {
-					ZVAL_STR_COPY(EX_VAR(opline->result.var), Z_STR_P(op));
-
-
-					ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
-				}
 				zend_type_error("Cannot use \"::class\" on %s", zend_zval_value_name(op));
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 

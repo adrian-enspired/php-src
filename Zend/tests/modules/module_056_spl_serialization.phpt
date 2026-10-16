@@ -20,19 +20,19 @@ module Coll {
     }
 }
 
-$bag = new Coll::Bag(1, 2, 3);
+$bag = new Coll\Bag(1, 2, 3);
 echo count($bag), "\n";
 $sum = 0; foreach ($bag as $v) $sum += $v; echo $sum, "\n";
 $bag[] = 4; echo $bag[3], "\n";
 echo json_encode($bag), "\n";
 
-$p = new Coll::Point(3, 4);
+$p = new Coll\Point(3, 4);
 $p2 = unserialize(serialize($p));
-var_dump($p2 instanceof Coll::Point, $p2->label());
+var_dump($p2 instanceof Coll\Point, $p2->label());
 
-echo (new Coll::Point(y: 9, x: 8))->label(), "\n";
+echo (new Coll\Point(y: 9, x: 8))->label(), "\n";
 
-$gen = (function() { yield new Coll::Point(1,1); yield new Coll::Point(2,2); })();
+$gen = (function() { yield new Coll\Point(1,1); yield new Coll\Point(2,2); })();
 echo iterator_to_array($gen)[1]->label(), "\n";
 
 $wm = new WeakMap(); $wm[$p] = "meta";

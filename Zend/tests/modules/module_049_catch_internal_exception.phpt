@@ -17,26 +17,26 @@ module Bank {
 }
 
 try {
-    Bank::Api::withdraw(500);
+    Bank\Api::withdraw(500);
     echo "no throw\n";
-} catch (Bank::Overdraft $e) {
+} catch (Bank\Overdraft $e) {
     echo "caught: ", $e->getMessage(), "\n";
-    var_dump($e instanceof Bank::Overdraft);
-    var_dump(is_a($e, 'Bank::Overdraft'));
+    var_dump($e instanceof Bank\Overdraft);
+    var_dump(is_a($e, 'Bank\Overdraft'));
 }
 
 try {
-    Bank::Api::withdraw(500);
-} catch (\LogicException | Bank::Overdraft $e) {
+    Bank\Api::withdraw(500);
+} catch (\LogicException | Bank\Overdraft $e) {
     echo "union caught: ", get_class($e), "\n";
 }
 
-try { new Bank::Overdraft("x"); echo "LEAKED new\n"; }
+try { new Bank\Overdraft("x"); echo "LEAKED new\n"; }
 catch (\Error $e) { echo $e->getMessage(), "\n"; }
 ?>
 --EXPECT--
 caught: insufficient funds
 bool(true)
 bool(true)
-union caught: Bank::Overdraft
-Cannot access internal module member "Bank::Overdraft" from outside its module
+union caught: Bank\Overdraft
+Cannot access internal module member "Bank\Overdraft" from outside its module

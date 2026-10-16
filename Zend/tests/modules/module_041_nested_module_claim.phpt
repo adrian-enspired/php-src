@@ -15,11 +15,13 @@ module Outer {
 PHP);
 file_put_contents("$dir/pub.php", <<<'PHP'
 <?php
-module Outer::Pub { public class Gadget { public function w(): string { return "gadget"; } } }
+module Outer;
+module Pub { public class Gadget { public function w(): string { return "gadget"; } } }
 PHP);
 file_put_contents("$dir/priv.php", <<<'PHP'
 <?php
-module Outer::Priv {
+module Outer;
+module Priv {
     public class Secret { public function s(): string { return "secret"; } }
 }
 PHP);
@@ -30,12 +32,12 @@ require "$dir/priv.php";
 
 $r = new ReflectionModule("Outer");
 echo "modules: ", implode(",", $r->getModuleNames()), "\n";
-echo "vis Pub:  ", $r->getSymbolVisibility("Outer::Pub"), "\n";
-echo "vis Priv: ", $r->getSymbolVisibility("Outer::Priv"), "\n";
+echo "vis Pub:  ", $r->getSymbolVisibility("Outer\Pub"), "\n";
+echo "vis Priv: ", $r->getSymbolVisibility("Outer\Priv"), "\n";
 
-echo "pub: ", (new Outer::Pub::Gadget)->w(), "\n";
+echo "pub: ", (new Outer\Pub\Gadget)->w(), "\n";
 
-try { new Outer::Priv::Secret(); echo "LEAKED\n"; }
+try { new Outer\Priv\Secret(); echo "LEAKED\n"; }
 catch (\Error $e) { echo "priv outside: denied\n"; }
 
 $out = shell_exec(getenv('TEST_PHP_EXECUTABLE') . ' -n -r ' . escapeshellarg('module A; module B; class C {}') . ' 2>&1');
@@ -48,7 +50,7 @@ $dir = __DIR__ . '/nmc_tmp';
 @rmdir($dir);
 ?>
 --EXPECT--
-modules: Outer::Pub,Outer::Priv
+modules: Outer\Pub,Outer\Priv
 vis Pub:  public
 vis Priv: internal
 pub: gadget

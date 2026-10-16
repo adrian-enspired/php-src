@@ -1,7 +1,7 @@
 --TEST--
 Modules (C): cold access by flat MEMBER NAME resolves via the n-tier member-name map
 --DESCRIPTION--
-A sub-namespaced member's flat member name (Vendor\User::Checker) drops the sub-namespace, so the
+A sub-namespaced member's flat member name (Vendor\User\Checker) drops the sub-namespace, so the
 naive "::"->"\" transform (Vendor\User\Checker) would miss the member file (at
 Vendor\User\Auth\Checker). After tier-1 loads the module, the n-tier consults the module's
 member-name -> namespaced-name map to autoload the right file. A root member (member name ==
@@ -15,9 +15,9 @@ file_put_contents("$dir/manifest.php", <<<'PHP'
 <?php
 namespace Vendor;
 module User {
-    public Auth\Checker;      // member name Vendor\User::Checker; namespaced Vendor\User\Auth\Checker
-    internal Auth\Hidden;     // member name Vendor\User::Hidden; internal
-    public Root;              // root: member name == canonical Vendor\User::Root
+    public Auth\Checker;      // member name Vendor\User\Checker; namespaced Vendor\User\Auth\Checker
+    internal Auth\Hidden;     // member name Vendor\User\Hidden; internal
+    public Root;              // root: member name == canonical Vendor\User\Root
 }
 PHP);
 
@@ -42,10 +42,10 @@ spl_autoload_register(function (string $n) use ($dir): void {
     if ($n === 'Vendor\\User\\Root')          { require "$dir/root.php";     return; }
 });
 
-echo (new Vendor\User::Checker())->tag(), "\n";
-echo (new Vendor\User::Checker())::class, "\n";
-echo (new Vendor\User::Root())->tag(), "\n";
-try { new Vendor\User::Hidden(); echo "LEAK\n"; } catch (\Error $e) { echo "gated\n"; }
+echo (new Vendor\User\Checker())->tag(), "\n";
+echo (new Vendor\User\Checker())::class, "\n";
+echo (new Vendor\User\Root())->tag(), "\n";
+try { new Vendor\User\Hidden(); echo "LEAK\n"; } catch (\Error $e) { echo "gated\n"; }
 ?>
 --CLEAN--
 <?php
@@ -55,6 +55,6 @@ $dir = __DIR__ . '/mod108';
 ?>
 --EXPECT--
 chk
-Vendor\User::Auth\Checker
+Vendor\User\Auth\Checker
 root
 gated

@@ -16,7 +16,7 @@ module App {
     }
 }
 
-$s = new App::Service();
+$s = new App\Service();
 echo $s->bare(), "\n";
 echo $s->rooted(), "\n";
 echo $s->globalConst(), "\n";
@@ -25,7 +25,7 @@ module Widgets {
     public interface Drawable {}
     public class Button implements Drawable {}
 }
-var_dump((new Widgets::Button) instanceof Widgets::Drawable);
+var_dump((new Widgets\Button) instanceof Widgets\Drawable);
 ?>
 --EXPECT--
 OK4

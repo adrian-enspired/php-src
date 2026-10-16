@@ -12,7 +12,7 @@ module M {
     }
 }
 
-$w = M::Api::make();
+$w = M\Api::make();
 
 echo "surface: ", $w->pub(), "\n";
 
@@ -26,11 +26,11 @@ $cn = get_class($w);
 try { $x = new $cn; echo "new get_class: made\n"; }
 catch (\Error $e) { echo "new get_class: ", $e->getMessage(), "\n"; }
 
-echo "inside: ", get_class(M::Api::reNew($w)), "\n";
+echo "inside: ", get_class(M\Api::reNew($w)), "\n";
 ?>
 --EXPECT--
 surface: pub
-new $w: Cannot instantiate internal module member "M::Widget" from outside its module
-new ::class: Cannot access internal module member "M::Widget" from outside its module
-new get_class: Cannot access internal module member "M::Widget" from outside its module
-inside: M::Widget
+new $w: Cannot instantiate internal module member "M\Widget" from outside its module
+new ::class: Cannot access internal module member "M\Widget" from outside its module
+new get_class: Cannot access internal module member "M\Widget" from outside its module
+inside: M\Widget
