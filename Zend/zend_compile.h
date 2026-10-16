@@ -115,6 +115,7 @@ typedef struct _zend_file_context {
 	bool has_bracketed_namespaces;
 
 	zend_string *current_module;
+	zend_string *eval_module;
 	bool current_member_internal;
 	bool in_module_block;
 
@@ -175,6 +176,7 @@ ZEND_API zend_string *zend_module_member_canonical_name(const zend_class_entry *
 ZEND_API bool zend_module_function_owner_prefix(const zend_function *fn, const char **prefix, size_t *prefix_len);
 
 ZEND_API uint32_t zend_module_name_container_len(const zend_string *name);
+void zend_module_begin_eval_context(void);
 ZEND_API bool zend_module_function_access_denied(const zend_function *fn);
 #define ZEND_MODULE_FN_DENIED(fn) \
 	(UNEXPECTED((fn)->common.fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER) \
