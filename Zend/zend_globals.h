@@ -143,6 +143,7 @@ struct _zend_compiler_globals {
 
 	zend_ast *ast;
 	zend_arena *ast_arena;
+	unsigned char *last_internal_modifier;
 
 	zend_stack delayed_oplines_stack;
 	HashTable *memoized_exprs;
