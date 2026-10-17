@@ -430,7 +430,7 @@ static zend_always_inline zend_constant* _zend_quick_get_constant(
 	}
 
 	if (UNEXPECTED(ZEND_CONSTANT_FLAGS(c)
-			& (CONST_MODULE_ALIAS | CONST_MODULE_INTERNAL | CONST_MODULE_VIS_UNKNOWN))) {
+			& CONST_MODULE_ANY)) {
 		c = zend_module_constant_resolve(c, check_defined_only);
 		if (!c) {
 			if (!check_defined_only) {

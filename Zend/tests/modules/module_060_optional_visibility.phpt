@@ -26,7 +26,7 @@ class UsesT { use M\T; }
 echo (new UsesT())->hi(), "\n";
 echo M\E::One->value, "\n";
 
-echo M::K, "\n";
+echo M\K, "\n";
 
 var_dump(new M\Inner\G() instanceof M\Inner\G);
 

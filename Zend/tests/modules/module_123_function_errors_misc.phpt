@@ -20,8 +20,8 @@ echo str_contains(
 
 echo str_contains(
     lint("module M;\n#[MyAttr]\nconst K = 1;\n"),
-    'Attributes are not supported on a module constant declared in a membership file')
-    ? "reject ok: attributed member-file const\n" : "FAIL 3\n";
+    'No syntax errors')
+    ? "allow ok: attributed member-file const\n" : "FAIL 3\n";
 
 module Claims { public ghost; }
 try { Claims\ghost(); echo "LEAK\n"; }
@@ -49,6 +49,6 @@ $dir = __DIR__ . '/mod123_tmp';
 --EXPECTF--
 reject ok: static function
 reject ok: protected function
-reject ok: attributed member-file const
+allow ok: attributed member-file const
 Call to undefined function Claims\ghost()
 int(4)

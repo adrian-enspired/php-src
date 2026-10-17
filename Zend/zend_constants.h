@@ -30,7 +30,8 @@
 #define CONST_ATTRIBUTED		(1<<5)				/* Allocated as zend_attributed_constant */
 #define CONST_MODULE_INTERNAL	(1<<6)
 #define CONST_MODULE_VIS_UNKNOWN	(1<<7)
-#define CONST_MODULE_ALIAS		(1<<8)
+#define CONST_MODULE_NESTED		(1<<8)
+#define CONST_MODULE_ANY		(CONST_MODULE_INTERNAL | CONST_MODULE_VIS_UNKNOWN | CONST_MODULE_NESTED)
 
 #define CONST_IS_RECURSIVE(c) (Z_CONSTANT_FLAGS((c)->value) & CONST_RECURSIVE)
 #define CONST_PROTECT_RECURSION(c) \
@@ -118,11 +119,9 @@ ZEND_API zend_constant *zend_register_double_constant(const char *name, size_t n
 ZEND_API zend_constant *zend_register_string_constant(const char *name, size_t name_len, const char *strval, int flags, int module_number);
 ZEND_API zend_constant *zend_register_stringl_constant(const char *name, size_t name_len, const char *strval, size_t strlen, int flags, int module_number);
 ZEND_API zend_constant *zend_register_constant(zend_constant *c);
-ZEND_API zend_constant *zend_register_constant_with_key(zend_constant *c, zend_string *key);
 /* Lowercase up to and including the last separator; the tail stays case-sensitive. */
 ZEND_API zend_string *zend_module_const_key(const zend_string *name);
 ZEND_API zend_constant *zend_module_constant_resolve(zend_constant *c, bool silent);
-ZEND_API zend_constant *zend_module_lookup_module_constant(const zend_class_entry *bce, const zend_string *const_name, bool silent);
 void ZEND_ATTRIBUTE_NONNULL zend_constant_add_attributes(zend_constant *c, HashTable *attributes);
 #ifdef ZTS
 void zend_copy_constants(HashTable *target, HashTable *source);

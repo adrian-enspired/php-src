@@ -175,6 +175,8 @@ ZEND_API bool zend_module_path_covers_str(const char *aval, size_t alen, const c
 ZEND_API ZEND_COLD void zend_module_verify_declared_return(const zend_function *fn);
 ZEND_API ZEND_COLD zend_result zend_module_verify_declared_properties(zend_class_entry *ce);
 ZEND_API void zend_module_bake_preloaded_visibility(void);
+ZEND_API void zend_module_preload_capture_constants(void);
+ZEND_API void zend_module_preload_restore_constants(void);
 ZEND_API bool zend_module_container_allows_prefix(const zend_class_entry *ce, const char *cval, size_t clen);
 ZEND_API bool zend_module_runtime_access_denied(const zend_class_entry *ce);
 ZEND_API bool zend_module_member_is_internal(const zend_class_entry *ce);
@@ -187,7 +189,13 @@ ZEND_API bool zend_module_function_access_denied(const zend_function *fn);
 	 && zend_module_function_access_denied(fn))
 ZEND_API bool zend_module_function_is_internal(const zend_function *fn);
 ZEND_API bool zend_module_current_caller_module(const char **pval, size_t *plen);
-ZEND_API void zend_declare_module_const_runtime(zend_string *canonical, zval *value);
+/* ADOPT: op2 unused; the preceding ZEND_DECLARE_ATTRIBUTED_CONST registered the constant. */
+#define ZEND_MODULE_CONST_LEN_MASK      0x00ffffff
+#define ZEND_MODULE_CONST_VIS_KNOWN     (1u << 28)
+#define ZEND_MODULE_CONST_INTERNAL      (1u << 29)
+#define ZEND_MODULE_CONST_ADOPT         (1u << 30)
+ZEND_API struct _zend_constant *zend_declare_module_const_runtime(zend_string *name, zval *value, uint32_t ext);
+ZEND_API uint32_t zend_module_const_owner_len(const struct _zend_constant *c);
 ZEND_API void zend_declare_module_function_runtime(zend_string *canonical, zend_string *alias);
 ZEND_API zend_ast *zend_ast_create_module_qualified_name(zend_ast *module_ast, zend_ast *member_ast);
 

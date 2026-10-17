@@ -15,12 +15,12 @@ module Outer {
     }
 }
 
-echo Outer::OV, "\n";
+echo Outer\OV, "\n";
 var_dump(new Outer\Widget instanceof Outer\Widget);
 
 var_dump((new ReflectionModule("Outer\Inner"))->getName() === "Outer\Inner");
 
-echo Outer\Inner::IV, "\n";
+echo Outer\Inner\IV, "\n";
 
 echo Outer\Inner\Gadget::tag(), "\n";
 echo (new Outer\Inner\Gadget)->who(), "\n";

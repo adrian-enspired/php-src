@@ -13,12 +13,12 @@ if (substr(PHP_OS, 0, 3) == 'WIN') die('skip not for Windows');
 <?php
 var_dump(PreFn\x());
 var_dump(\PreFn\x());
-var_dump(PreFn::inl());
+var_dump(PreFn\inl());
 var_dump(function_exists('PreFn\inl'));
 
-try { PreFn::sec(); echo "LEAK\n"; } catch (\Error $e) { echo $e->getMessage(), "\n"; }
+try { PreFn\sec(); echo "LEAK\n"; } catch (\Error $e) { echo $e->getMessage(), "\n"; }
 try { \PreFn\sec(); echo "LEAK\n"; } catch (\Error $e) { echo $e->getMessage(), "\n"; }
-try { PreFn::inlsec(); echo "LEAK\n"; } catch (\Error $e) { echo $e->getMessage(), "\n"; }
+try { PreFn\inlsec(); echo "LEAK\n"; } catch (\Error $e) { echo $e->getMessage(), "\n"; }
 
 $fns = (new ReflectionModule('PreFn'))->getFunctionNames();
 sort($fns);

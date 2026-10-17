@@ -30,12 +30,12 @@ echo "walkSec:   ", M\Api::walkSec(), "\n";
 echo "classWalk: ", M\Api::classWalk(), "\n";
 
 echo "\n-- from outside the module --\n";
-echo "public walk M::PUBPATH::K: ", M::PUBPATH::K, "\n";
+echo "public walk M\PUBPATH::K: ", (M\PUBPATH)::K, "\n";
 try {
-    $x = M::SECPATH::H;
+    $x = (M\SECPATH)::H;
     echo "LEAK internal walk\n";
 } catch (\Error $e) {
-    echo "internal walk M::SECPATH::H: ", $e->getMessage(), "\n";
+    echo "internal walk M\SECPATH::H: ", $e->getMessage(), "\n";
 }
 echo "class walk M\Pub::K: ", M\Pub::K, "\n";
 ?>
@@ -46,6 +46,6 @@ walkSec:   secH
 classWalk: pubK
 
 -- from outside the module --
-public walk M::PUBPATH::K: pubK
-internal walk M::SECPATH::H: Cannot access internal module member "M\Sec" from outside its module
+public walk M\PUBPATH::K: pubK
+internal walk M\SECPATH::H: Cannot access internal module member "M\Sec" from outside its module
 class walk M\Pub::K: pubK

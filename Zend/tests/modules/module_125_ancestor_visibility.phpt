@@ -23,7 +23,7 @@ module X {
 
         public class Mid {
             public static function up():   string { return \X\XSecret::tag(); }
-            public static function konst(): string { return \X::XCONST; }
+            public static function konst(): string { return \X\XCONST; }
             public static function own():  string { return module::YSecret::tag(); }
         }
 
@@ -31,7 +31,7 @@ module X {
             public class Deep {
                 public static function up1(): string { return \X\Y\YSecret::tag(); }
                 public static function up2(): string { return \X\XSecret::tag(); }
-                public static function konst(): string { return \X::XCONST; }
+                public static function konst(): string { return \X\XCONST; }
                 public static function cousin(): string {
                     try { return \X\W\WSecret::tag(); }
                     catch (\Error $e) { return "denied"; }
@@ -53,11 +53,11 @@ module X {
 
 echo "-- up the chain (allowed) --\n";
 echo "X\Y      -> X\XSecret  : ", X\Y\Mid::up(), "\n";
-echo "X\Y      -> X::XCONST   : ", X\Y\Mid::konst(), "\n";
+echo "X\Y      -> X\\XCONST   : ", X\Y\Mid::konst(), "\n";
 echo "X\Y      -> own internal: ", X\Y\Mid::own(), "\n";
 echo "X\Y\Z   -> X\Y secret : ", X\Y\Z\Deep::up1(), "\n";
 echo "X\Y\Z   -> X secret    : ", X\Y\Z\Deep::up2(), "\n";
-echo "X\Y\Z   -> X::XCONST   : ", X\Y\Z\Deep::konst(), "\n";
+echo "X\Y\Z   -> X\\XCONST   : ", X\Y\Z\Deep::konst(), "\n";
 
 echo "-- down the chain (denied) --\n";
 echo "X         -> X\Y secret : ", X\Root::down(), "\n";
@@ -68,16 +68,16 @@ echo "X\Y\Z   -> X\W secret : ", X\Y\Z\Deep::cousin(), "\n";
 
 echo "-- from outside the tree (denied) --\n";
 try { X\XSecret::tag(); echo "LEAKED\n"; } catch (\Error $e) { echo "outside   -> X secret    : denied\n"; }
-try { echo X::XCONST; echo "LEAKED\n"; } catch (\Error $e) { echo "outside   -> X::XCONST   : denied\n"; }
+try { echo X\XCONST; echo "LEAKED\n"; } catch (\Error $e) { echo "outside   -> X\\XCONST   : denied\n"; }
 ?>
 --EXPECT--
 -- up the chain (allowed) --
 X\Y      -> X\XSecret  : x-secret
-X\Y      -> X::XCONST   : x-const
+X\Y      -> X\XCONST   : x-const
 X\Y      -> own internal: y-secret
 X\Y\Z   -> X\Y secret : y-secret
 X\Y\Z   -> X secret    : x-secret
-X\Y\Z   -> X::XCONST   : x-const
+X\Y\Z   -> X\XCONST   : x-const
 -- down the chain (denied) --
 X         -> X\Y secret : denied
 -- sideways (denied) --
@@ -85,4 +85,4 @@ X\W      -> X\Y secret : denied
 X\Y\Z   -> X\W secret : denied
 -- from outside the tree (denied) --
 outside   -> X secret    : denied
-outside   -> X::XCONST   : denied
+outside   -> X\XCONST   : denied

@@ -12,19 +12,19 @@ module Billing {
 }
 
 echo (new Billing\Reader())->read(), "\n";
-echo Billing::OPEN, "\n";
+echo Billing\OPEN, "\n";
 
 echo "static: ";
-try { echo Billing::SECRET; } catch (\Error $e) { echo $e->getMessage(), "\n"; }
+try { echo Billing\SECRET; } catch (\Error $e) { echo $e->getMessage(), "\n"; }
 
 echo "dynamic: ";
-try { echo constant("Billing::SECRET"); } catch (\Error $e) { echo $e->getMessage(), "\n"; }
+try { echo constant("Billing\SECRET"); } catch (\Error $e) { echo $e->getMessage(), "\n"; }
 
-echo "reflection: ", (new ReflectionClassConstant("Billing", "SECRET"))->getValue(), "\n";
+echo "reflection: ", (new ReflectionConstant("Billing\SECRET"))->getValue(), "\n";
 ?>
 --EXPECT--
 42
 1
-static: Cannot access internal module constant Billing::SECRET from outside its module
-dynamic: Cannot access internal module constant Billing::SECRET from outside its module
+static: Cannot access internal module constant Billing\SECRET from outside its module
+dynamic: Cannot access internal module constant Billing\SECRET from outside its module
 reflection: 42

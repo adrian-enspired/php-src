@@ -24,7 +24,7 @@ module Outer {
 
     public class Sibling {
         public function reach(): string {
-            return module::Inner::IV . "/" . module::Inner\Api::make()
+            return Inner\IV . "/" . module::Inner\Api::make()
                  . "/" . (new module::Inner\Gadget)->who();
         }
     }
@@ -44,7 +44,7 @@ echo "inside: ", Outer\Main::fromOuter(), "\n";
 echo "reachUp: ", Outer\Main::reachUpProbe(), "\n";
 
 $probes = [
-    'const'      => fn() => Outer\Inner::IV,
+    'const'      => fn() => Outer\Inner\IV,
     'static-fn'  => fn() => Outer\Inner\Api::make(),
     'new-member' => fn() => new Outer\Inner\Gadget(),
     'static-on'  => fn() => Outer\Inner\Gadget::who(),
@@ -63,7 +63,7 @@ echo "reflect: ", $r->getName(), "\n";
 --EXPECT--
 inside: iv/made/gadget/hidden
 reachUp: outer-secret
-const: Cannot access internal module member "Outer\Inner" from outside its module
+const: Cannot access Outer\Inner\IV: module "Outer\Inner" is internal to its parent module
 static-fn: Cannot access "Outer\Inner\Api": module "Outer\Inner" is internal to its parent module
 new-member: Cannot access "Outer\Inner\Gadget": module "Outer\Inner" is internal to its parent module
 static-on: Cannot access "Outer\Inner\Gadget": module "Outer\Inner" is internal to its parent module

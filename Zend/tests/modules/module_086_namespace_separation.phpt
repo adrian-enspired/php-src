@@ -21,7 +21,7 @@ var_dump(class_exists('X\Y\X\Y\Z\C'));
 
 $o = new \X\Y\Z\C;
 echo $o::class, "\n";
-echo \X\Y\Z::V, "\n";
+echo \X\Y\Z\V, "\n";
 ?>
 --EXPECT--
 bool(true)
