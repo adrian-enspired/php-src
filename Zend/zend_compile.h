@@ -169,7 +169,7 @@ ZEND_API ZEND_COLD void zend_throw_module_access_error_ex(const zend_class_entry
 ZEND_API bool zend_module_owner_path_of(const zend_class_entry *ce, const char **val, size_t *len);
 /* unknown_denies: an unloaded container denies (compile-time callers). */
 ZEND_API bool zend_module_access_denied_from(const zend_class_entry *ce,
-		const char *cval, size_t clen, const zend_class_entry *cscope, bool have_module,
+		const char *cval, size_t clen, const zend_class_entry *cscope,
 		bool unknown_denies, const HashTable *local_classes);
 #define ZEND_MODULE_PARENT_UNKNOWN UINT32_MAX
 ZEND_API uint32_t zend_module_owner_parent_hint(const zend_class_entry *scope);
