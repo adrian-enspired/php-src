@@ -56,10 +56,18 @@ static zend_function* ZEND_FASTCALL zend_jit_find_func_helper(zend_string *name,
 	zval *func = zend_hash_find_known_hash(EG(function_table), name);
 	zend_function *fbc;
 
-	if (UNEXPECTED(func == NULL)) {
-		return NULL;
+	if (EXPECTED(func != NULL)) {
+		fbc = Z_FUNC_P(func);
+	} else {
+		const zend_op *opline = EG(current_execute_data)->opline;
+		if (opline->opcode != ZEND_INIT_FCALL_BY_NAME) {
+			return NULL;
+		}
+		fbc = zend_module_function_autoload(Z_STR_P(RT_CONSTANT(opline, opline->op2)));
+		if (!fbc) {
+			return NULL;
+		}
 	}
-	fbc = Z_FUNC_P(func);
 	/* A denied call throws and returns NULL; the undefined-function stub sees the exception. */
 	if (ZEND_MODULE_FN_DENIED(fbc)) {
 		zend_throw_module_function_access_error(fbc);

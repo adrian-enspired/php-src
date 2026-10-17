@@ -4100,10 +4100,18 @@ static ZEND_VM_HOT ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_I
 	if (UNEXPECTED(fbc == NULL)) {
 		function_name = (zval*)RT_CONSTANT(opline, opline->op2);
 		func = zend_hash_find_known_hash(EG(function_table), Z_STR_P(function_name+1));
-		if (UNEXPECTED(func == NULL)) {
-			ZEND_VM_TAIL_CALL(zend_undefined_function_helper_SPEC(ZEND_OPCODE_HANDLER_ARGS_PASSTHRU));
+		if (EXPECTED(func != NULL)) {
+			fbc = Z_FUNC_P(func);
+		} else {
+			SAVE_OPLINE();
+			fbc = zend_module_function_autoload(Z_STR_P(function_name));
+			if (UNEXPECTED(fbc == NULL)) {
+				if (UNEXPECTED(EG(exception))) {
+					HANDLE_EXCEPTION();
+				}
+				ZEND_VM_TAIL_CALL(zend_undefined_function_helper_SPEC(ZEND_OPCODE_HANDLER_ARGS_PASSTHRU));
+			}
 		}
-		fbc = Z_FUNC_P(func);
 		if (ZEND_MODULE_FN_DENIED(fbc)) {
 			SAVE_OPLINE();
 			zend_throw_module_function_access_error(fbc);
@@ -57444,10 +57452,18 @@ static ZEND_VM_HOT ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_INIT_F
 	if (UNEXPECTED(fbc == NULL)) {
 		function_name = (zval*)RT_CONSTANT(opline, opline->op2);
 		func = zend_hash_find_known_hash(EG(function_table), Z_STR_P(function_name+1));
-		if (UNEXPECTED(func == NULL)) {
-			ZEND_VM_TAIL_CALL(zend_undefined_function_helper_SPEC_TAILCALL(ZEND_OPCODE_HANDLER_ARGS_PASSTHRU));
+		if (EXPECTED(func != NULL)) {
+			fbc = Z_FUNC_P(func);
+		} else {
+			SAVE_OPLINE();
+			fbc = zend_module_function_autoload(Z_STR_P(function_name));
+			if (UNEXPECTED(fbc == NULL)) {
+				if (UNEXPECTED(EG(exception))) {
+					HANDLE_EXCEPTION();
+				}
+				ZEND_VM_TAIL_CALL(zend_undefined_function_helper_SPEC_TAILCALL(ZEND_OPCODE_HANDLER_ARGS_PASSTHRU));
+			}
 		}
-		fbc = Z_FUNC_P(func);
 		if (ZEND_MODULE_FN_DENIED(fbc)) {
 			SAVE_OPLINE();
 			zend_throw_module_function_access_error(fbc);

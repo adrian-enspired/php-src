@@ -3915,10 +3915,18 @@ ZEND_VM_HOT_HANDLER(59, ZEND_INIT_FCALL_BY_NAME, ANY, CONST, NUM|CACHE_SLOT)
 	if (UNEXPECTED(fbc == NULL)) {
 		function_name = (zval*)RT_CONSTANT(opline, opline->op2);
 		func = zend_hash_find_known_hash(EG(function_table), Z_STR_P(function_name+1));
-		if (UNEXPECTED(func == NULL)) {
-			ZEND_VM_DISPATCH_TO_HELPER(zend_undefined_function_helper);
+		if (EXPECTED(func != NULL)) {
+			fbc = Z_FUNC_P(func);
+		} else {
+			SAVE_OPLINE();
+			fbc = zend_module_function_autoload(Z_STR_P(function_name));
+			if (UNEXPECTED(fbc == NULL)) {
+				if (UNEXPECTED(EG(exception))) {
+					HANDLE_EXCEPTION();
+				}
+				ZEND_VM_DISPATCH_TO_HELPER(zend_undefined_function_helper);
+			}
 		}
-		fbc = Z_FUNC_P(func);
 		if (ZEND_MODULE_FN_DENIED(fbc)) {
 			SAVE_OPLINE();
 			zend_throw_module_function_access_error(fbc);
