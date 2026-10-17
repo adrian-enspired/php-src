@@ -169,15 +169,19 @@ ZEND_API ZEND_COLD void zend_throw_module_access_error_ex(const zend_class_entry
 ZEND_API bool zend_module_owner_path_of(const zend_class_entry *ce, const char **val, size_t *len);
 /* unknown_denies: an unloaded container denies (compile-time callers). */
 ZEND_API bool zend_module_access_denied_from(const zend_class_entry *ce,
-		const char *cval, size_t clen, bool have_module, bool unknown_denies,
+		const char *cval, size_t clen, uint32_t cparent, bool have_module, bool unknown_denies,
 		const HashTable *local_classes);
+#define ZEND_MODULE_PARENT_UNKNOWN UINT32_MAX
+ZEND_API uint32_t zend_module_owner_parent_hint(const zend_class_entry *scope);
 ZEND_API bool zend_module_path_covers_str(const char *aval, size_t alen, const char *dval, size_t dlen);
-ZEND_API ZEND_COLD void zend_module_verify_declared_return(const zend_function *fn);
+ZEND_API void zend_module_verify_declared_return(const zend_function *fn);
 ZEND_API ZEND_COLD zend_result zend_module_verify_declared_properties(zend_class_entry *ce);
 ZEND_API void zend_module_bake_preloaded_visibility(void);
+ZEND_API struct _zend_constant *zend_module_materialize_constant(const char *name, size_t len, bool autoload);
+ZEND_API void zend_module_materialize_constants_of(zend_class_entry *ce);
 ZEND_API void zend_module_preload_capture_constants(void);
 ZEND_API void zend_module_preload_restore_constants(void);
-ZEND_API bool zend_module_container_allows_prefix(const zend_class_entry *ce, const char *cval, size_t clen);
+ZEND_API bool zend_module_container_allows_prefix(const zend_class_entry *ce, const char *cval, size_t clen, uint32_t cparent);
 ZEND_API bool zend_module_runtime_access_denied(const zend_class_entry *ce);
 ZEND_API bool zend_module_member_is_internal(const zend_class_entry *ce);
 ZEND_API bool zend_module_function_owner_prefix(const zend_function *fn, const char **prefix, size_t *prefix_len);

@@ -31,8 +31,8 @@ spl_autoload_register(function ($name) use ($dir) {
     if (isset($map[$name]) && is_file($map[$name])) require $map[$name];
 });
 
-echo Shop\Money::CURRENCY, "\n";
 echo Shop\VERSION, "\n";
+echo Shop\Money::CURRENCY, "\n";
 echo Shop\Money::tag(), "\n";
 echo Shop\Money::$scale, "\n";
 echo Shop\Money::class, "\n";
@@ -52,8 +52,8 @@ $dir = __DIR__ . '/csc_tmp';
 @rmdir($dir);
 ?>
 --EXPECT--
-USD
 3.0
+USD
 money
 2
 Shop\Money

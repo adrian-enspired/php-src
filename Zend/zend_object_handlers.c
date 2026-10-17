@@ -2091,6 +2091,39 @@ static zend_always_inline bool zend_module_path_covers(
 	return dlen == alen || zend_module_is_ancestor(aval, alen, dval, dlen);
 }
 
+static zend_always_inline bool zend_module_path_covers_hint(
+		const char *aval, size_t alen, const char *dval, size_t dlen, uint32_t dparent)
+{
+	if (dlen < alen) {
+		return false;
+	}
+	if (dlen != alen && dval[alen] != '\\') {
+		return false;
+	}
+	if (zend_binary_strncasecmp(dval, alen, aval, alen, alen) != 0) {
+		return false;
+	}
+	if (dlen == alen) {
+		return true;
+	}
+	if (dparent == alen) {
+		return true;
+	}
+	if (dparent < alen) {
+		return false;
+	}
+	return zend_module_is_ancestor(aval, alen, dval, dlen);
+}
+
+ZEND_API uint32_t zend_module_owner_parent_hint(const zend_class_entry *scope)
+{
+	if (!(scope->ce_flags2 & ZEND_ACC2_MODULE_NESTED)) {
+		return 0;
+	}
+	uint32_t parent = (scope->ce_flags2 & ZEND_ACC2_MODULE) ? scope->module_len : scope->module_owner_parent_len;
+	return parent ? parent : ZEND_MODULE_PARENT_UNKNOWN;
+}
+
 static zend_always_inline bool zend_module_owner_path(
 		const zend_class_entry *ce, const char **val, size_t *len)
 {
@@ -2159,7 +2192,7 @@ ZEND_API bool zend_module_scope_allows(
 	if (!zend_module_owner_path(scope, &sval, &slen)) {
 		return false;
 	}
-	return zend_module_path_covers(mval, mlen, sval, slen);
+	return zend_module_path_covers_hint(mval, mlen, sval, slen, zend_module_owner_parent_hint(scope));
 }
 
 ZEND_API bool zend_module_scope_allows_exact(
@@ -2200,7 +2233,7 @@ ZEND_API bool zend_module_container_allows(
 	if (!zend_module_owner_path(scope, &sval, &slen)) {
 		return false;
 	}
-	return zend_module_path_covers(cval, clen, sval, slen);
+	return zend_module_path_covers_hint(cval, clen, sval, slen, zend_module_owner_parent_hint(scope));
 }
 
 ZEND_API bool zend_module_owner_path_of(const zend_class_entry *ce, const char **val, size_t *len)
@@ -2215,14 +2248,14 @@ ZEND_API bool zend_module_path_covers_str(
 }
 
 ZEND_API bool zend_module_container_allows_prefix(
-		const zend_class_entry *ce, const char *cval, size_t clen)
+		const zend_class_entry *ce, const char *cval, size_t clen, uint32_t cparent)
 {
 	const char *conv;
 	size_t conlen;
 	if (!zend_module_container_path(ce, &conv, &conlen)) {
 		return true;
 	}
-	return zend_module_path_covers(conv, conlen, cval, clen);
+	return zend_module_path_covers_hint(conv, conlen, cval, clen, cparent);
 }
 
 static ZEND_COLD void zend_bad_module_method_call(const zend_function *fbc)

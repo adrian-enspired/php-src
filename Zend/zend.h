@@ -150,6 +150,7 @@ C23_ENUM(zend_class_type, uint8_t) {
 
 struct _zend_class_entry {
 	zend_class_type type;
+	uint16_t module_owner_parent_len;
 	zend_string *name;
 	/* class_entry or string depending on ZEND_ACC_LINKED */
 	union {
