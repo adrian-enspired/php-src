@@ -24,5 +24,5 @@ $r = (new ReflectionClass('Billing\TaxReport'))->newInstanceArgs([['a' => 1]]);
 echo get_class($r), ' data=', json_encode($r->data), "\n";
 ?>
 --EXPECT--
-ordinary new on a public class with an internal constructor: Cannot instantiate class Billing\TaxReport via internal constructor from outside its module
+ordinary new on a public class with an internal constructor: Call to internal Billing\TaxReport::__construct() from global scope
 ReflectionClass::newInstanceArgs: Billing\TaxReport data={"a":1}

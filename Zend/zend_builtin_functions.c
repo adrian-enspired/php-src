@@ -103,9 +103,10 @@ ZEND_FUNCTION(clone)
 	 * mirroring how a private __clone() prevents cloning from outside. */
 	if (clone && (clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
 			&& !zend_module_scope_or_caller_allows(clone->common.scope, scope)) {
-		zend_throw_error(NULL,
-			"Cannot call internal method %s::__clone() from outside its module",
-			ZSTR_VAL(clone->common.scope->name));
+		zend_throw_error(NULL, "Call to internal method %s::__clone() from %s%s",
+			ZSTR_VAL(clone->common.scope->name),
+			scope ? "scope " : "global scope",
+			scope ? ZSTR_VAL(scope->name) : "");
 		RETURN_THROWS();
 	}
 

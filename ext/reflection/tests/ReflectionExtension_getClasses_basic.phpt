@@ -8,7 +8,7 @@ $ext = new ReflectionExtension('reflection');
 var_dump($ext->getClasses());
 ?>
 --EXPECTF--
-array(27) {
+array(28) {
   ["ReflectionException"]=>
   object(ReflectionClass)#%d (1) {
     ["name"]=>
@@ -143,5 +143,10 @@ array(27) {
   object(ReflectionEnum)#%d (1) {
     ["name"]=>
     string(16) "PropertyHookType"
+  }
+  ["ModuleMemberKind"]=>
+  object(ReflectionEnum)#%d (1) {
+    ["name"]=>
+    string(16) "ModuleMemberKind"
   }
 }

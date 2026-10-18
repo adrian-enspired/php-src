@@ -7,7 +7,7 @@ $dir = __DIR__ . '/mod117_tmp';
 
 file_put_contents($dir . '/manifest.php', <<<'PHP'
 <?php
-module ColdFn { public pf; public KPUB; }
+module ColdFn { public function pf; public const KPUB; }
 PHP);
 
 file_put_contents($dir . '/funcs.php', <<<'PHP'

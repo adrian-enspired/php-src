@@ -142,6 +142,26 @@ ZEND_API void zend_objects_destroy_object(zend_object *object)
 					zend_visibility_string(destructor->common.fn_flags), object->ce->name);
 				return;
 			}
+		} else if (UNEXPECTED(destructor->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)) {
+			/* PHP Modules: an `internal` destructor, like a private one, runs only where it
+			 * may be called. */
+			if (EG(current_execute_data)) {
+				zend_class_entry *scope = zend_get_executed_scope();
+				if (!zend_module_scope_or_caller_allows(destructor->common.scope, scope)) {
+					zend_throw_error(NULL,
+						"Call to internal %s::__destruct() from %s%s",
+						ZSTR_VAL(object->ce->name),
+						scope ? "scope " : "global scope",
+						scope ? ZSTR_VAL(scope->name) : ""
+					);
+					return;
+				}
+			} else {
+				zend_error(E_WARNING,
+					"Call to internal %s::__destruct() from global scope during shutdown ignored",
+					ZSTR_VAL(object->ce->name));
+				return;
+			}
 		}
 
 		GC_ADDREF(object);

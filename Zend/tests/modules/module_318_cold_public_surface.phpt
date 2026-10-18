@@ -34,7 +34,7 @@ PHP);
 file_put_contents("$dir/def.php", <<<'PHP'
 <?php
 module F {
-    public Api; public Pub; public PubImpl; internal Hidden; public pf; internal qf;
+    public Api; public Pub; public PubImpl; internal Hidden; public function pf; internal function qf;
     internal module In { public class G {} }
 }
 PHP);

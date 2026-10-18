@@ -9,7 +9,7 @@ file_put_contents($dir . '/manifest.php', <<<'PHP'
 <?php
 namespace Vendor\Package;
 module Feature {
-    public x;          // claims the member-file function below
+    public function x; // claims the member-file function below
     public Widget;
 }
 PHP);
