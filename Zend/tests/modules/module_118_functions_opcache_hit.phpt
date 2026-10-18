@@ -14,7 +14,7 @@ $cache = $dir . '/cache';
 
 file_put_contents($dir . '/manifest.php', <<<'PHP'
 <?php
-module OcFn { public x; public RATE; }
+module OcFn { public function x; public const RATE; }
 PHP);
 
 file_put_contents($dir . '/funcs.php', <<<'PHP'

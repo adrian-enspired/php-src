@@ -8,7 +8,7 @@ $dir = __DIR__ . '/mod124_tmp';
 file_put_contents($dir . '/manifest.php', <<<'PHP'
 <?php
 module GateM {
-    public make; public readConst; public callMethod; public viaClosure; public touchProp;
+    public function make; public function readConst; public function callMethod; public function viaClosure; public function touchProp;
     internal Hidden;
 }
 PHP);

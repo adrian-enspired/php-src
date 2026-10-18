@@ -10,10 +10,10 @@ function lint(string $code): string {
     return $out;
 }
 
-// `static function` in the block stays reserved (rejected), unchanged
+// a module has no static functions
 echo str_contains(
     lint("module M { public static function f(): int { return 1; } }\n"),
-    'Module-level static functions are not supported') ? "reject ok: static function\n" : "FAIL 1\n";
+    'unexpected token "static"') ? "reject ok: static function\n" : "FAIL 1\n";
 
 // only public/internal are module visibilities
 echo str_contains(
@@ -27,7 +27,7 @@ echo str_contains(
     ? "allow ok: attributed member-file const\n" : "FAIL 3\n";
 
 // a claimed-but-undefined function is undefined at the call, not before
-module Claims { public ghost; }
+module Claims { public function ghost; }
 try { Claims\ghost(); echo "LEAK\n"; }
 catch (\Error $e) { echo $e->getMessage(), "\n"; }
 
@@ -35,7 +35,7 @@ catch (\Error $e) { echo $e->getMessage(), "\n"; }
 // in both inline bodies and member files
 $dir = __DIR__ . '/mod123_tmp';
 @mkdir($dir);
-file_put_contents($dir . '/m.php', "<?php\nmodule GfA { public t; }\n");
+file_put_contents($dir . '/m.php', "<?php\nmodule GfA { public function t; }\n");
 file_put_contents($dir . '/f.php', <<<'PHP'
 <?php
 module GfA;

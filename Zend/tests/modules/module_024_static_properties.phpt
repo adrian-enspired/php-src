@@ -1,13 +1,12 @@
 --TEST--
-Modules: module-level static properties are deferred (compile error)
+Modules: a module has no static properties (syntax error)
 --FILE--
 <?php
-// Module-level `static` property members are deferred to a future proposal (module state /
-// instantiable modules). Declaring one is a compile-time error; a module may still declare
-// classes, interfaces, enums, traits, constants, and nested modules.
+// `static` property declarations in a module block are a syntax error. Static properties
+// on member classes are unaffected.
 module Counter {
     public static int $count = 0;
 }
 ?>
 --EXPECTF--
-Fatal error: Module-level static properties are not supported in %s on line %d
+Parse error: syntax error, unexpected token "static" in %s on line %d

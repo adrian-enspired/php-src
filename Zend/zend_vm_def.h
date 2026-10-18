@@ -6215,9 +6215,10 @@ ZEND_VM_COLD_CONST_HANDLER(110, ZEND_CLONE, CONST|TMP|UNUSED|THIS|CV, ANY)
 	 * mirroring how a private __clone() prevents cloning from outside. */
 	if (clone && (clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
 			&& !zend_module_scope_or_caller_allows(clone->common.scope, EX(func)->op_array.scope)) {
-		zend_throw_error(NULL,
-			"Cannot call internal method %s::__clone() from outside its module",
-			ZSTR_VAL(clone->common.scope->name));
+		zend_throw_error(NULL, "Call to internal method %s::__clone() from %s%s",
+			ZSTR_VAL(clone->common.scope->name),
+			EX(func)->op_array.scope ? "scope " : "global scope",
+			EX(func)->op_array.scope ? ZSTR_VAL(EX(func)->op_array.scope->name) : "");
 		FREE_OP1();
 		ZVAL_UNDEF(EX_VAR(opline->result.var));
 		HANDLE_EXCEPTION();

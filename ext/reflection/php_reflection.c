@@ -104,6 +104,7 @@ PHPAPI zend_class_entry *reflection_enum_backed_case_ptr;
 PHPAPI zend_class_entry *reflection_fiber_ptr;
 PHPAPI zend_class_entry *reflection_constant_ptr;
 PHPAPI zend_class_entry *reflection_property_hook_type_ptr;
+static zend_class_entry *reflection_module_member_kind_ptr;
 
 #define GET_REFLECTION_OBJECT() do { \
 	intern = Z_REFLECTION_P(ZEND_THIS); \
@@ -8369,7 +8370,7 @@ static bool reflection_module_constant_is_internal(const zend_constant *c)
 	zend_str_tolower_copy(ZSTR_VAL(lcm), ZSTR_VAL(c->name), mlen);
 	zend_php_module *m = zend_lookup_module(lcm);
 	zend_string_release(lcm);
-	zend_string *lc_name = zend_string_tolower(c->name);
+	zend_string *lc_name = zend_module_member_key_str(c->name, ZEND_MODULE_KIND_CONST);
 	void *vis = m ? zend_hash_find_ptr(&m->members, lc_name) : NULL;
 	zend_string_release(lc_name);
 	return !vis || (uintptr_t) vis == ZEND_MODULE_MEMBER_INTERNAL;
@@ -8377,6 +8378,21 @@ static bool reflection_module_constant_is_internal(const zend_constant *c)
 
 /* The module constants owned by `bce`, inline ones first in declaration order, then the
  * member-file ones in declaration order (name -> zend_constant*). Caller destroys. */
+/* A constant registered as another's member name ("public const Sub\\K as L;"). */
+static bool reflection_module_const_is_alias(const zend_class_entry *bce, const zend_string *name)
+{
+	zend_string *lc_mod = zend_string_tolower(bce->name);
+	zend_php_module *m = zend_lookup_module(lc_mod);
+	zend_string_release(lc_mod);
+	if (!m || !zend_hash_num_elements(&m->member_names)) {
+		return false;
+	}
+	zend_string *key = zend_module_member_key_str(name, ZEND_MODULE_KIND_CONST);
+	bool alias = zend_hash_exists(&m->member_names, key);
+	zend_string_release(key);
+	return alias;
+}
+
 static void reflection_module_collect_constants(const zend_class_entry *bce, HashTable *out)
 {
 	zend_hash_init(out, 8, NULL, NULL, 0);
@@ -8387,7 +8403,7 @@ static void reflection_module_collect_constants(const zend_class_entry *bce, Has
 			zend_string *tail = zend_string_init(ZSTR_VAL(key) + 1, ZSTR_LEN(key) - 1, 0);
 			zend_constant *c = reflection_module_find_constant(bce, tail);
 			zend_string_release(tail);
-			if (c) {
+			if (c && !reflection_module_const_is_alias(bce, c->name)) {
 				zend_hash_add_ptr(out, c->name, c);
 			}
 		}
@@ -8404,7 +8420,7 @@ static void reflection_module_collect_constants(const zend_class_entry *bce, Has
 			zend_string *ckey = zend_module_const_key(cn);
 			zend_constant *c = zend_hash_find_ptr(EG(zend_constants), ckey);
 			zend_string_release(ckey);
-			if (c) {
+			if (c && !reflection_module_const_is_alias(bce, c->name)) {
 				zend_hash_add_ptr(out, c->name, c);
 			}
 		} ZEND_HASH_FOREACH_END();
@@ -8427,9 +8443,10 @@ typedef enum { RMV_NONE, RMV_PUBLIC, RMV_INTERNAL } reflection_module_visibility
 
 /* Resolve a member of module `bce` named either relative to the module ("Widget",
  * "Crypto\Checker", an `as` member name, "Inner" for a nested module, a constant "K", a
- * function "f") or by its full name ("M\Widget"), and report its declared visibility.
- * Member names are unique across kinds within a module. */
-static reflection_module_visibility reflection_module_member_visibility(zend_class_entry *bce, zend_string *symbol)
+ * function "f") or by its full name ("M\Widget"), and report its declared visibility: from
+ * its definition if it is loaded, else from the module's claims. `loaded` (if given) says
+ * which. */
+static reflection_module_visibility reflection_module_member_visibility_ex(zend_class_entry *bce, zend_string *symbol, bool *loaded, int kind)
 {
 	const char *sv = ZSTR_VAL(symbol);
 	size_t sl = ZSTR_LEN(symbol);
@@ -8459,13 +8476,15 @@ static reflection_module_visibility reflection_module_member_visibility(zend_cla
 	zend_string *lc = zend_string_tolower(canonical);
 
 	/* class-like member or nested module (canonical key, or an `as`-handle alias key) */
-	zend_class_entry *member_ce = zend_hash_find_ptr(EG(class_table), lc);
+	zend_class_entry *member_ce = (kind < 0 || kind == ZEND_MODULE_KIND_CLASS)
+		? zend_hash_find_ptr(EG(class_table), lc) : NULL;
 	if (member_ce && member_ce != bce && reflection_module_owner_of(member_ce) == bce) {
 		result = reflection_module_class_is_internal(member_ce) ? RMV_INTERNAL : RMV_PUBLIC;
 		goto done;
 	}
 	/* module function */
-	zend_function *fn = zend_hash_find_ptr(EG(function_table), lc);
+	zend_function *fn = (kind < 0 || kind == ZEND_MODULE_KIND_FUNCTION)
+		? zend_hash_find_ptr(EG(function_table), lc) : NULL;
 	if (fn && fn->type == ZEND_USER_FUNCTION && (fn->common.fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER)) {
 		const char *pv;
 		size_t pl;
@@ -8476,12 +8495,40 @@ static reflection_module_visibility reflection_module_member_visibility(zend_cla
 		}
 	}
 	/* module constant */
-	zend_constant *mc = reflection_module_find_constant(bce, tail);
+	zend_constant *mc = (kind < 0 || kind == ZEND_MODULE_KIND_CONST)
+		? reflection_module_find_constant(bce, tail) : NULL;
 	if (mc) {
 		result = reflection_module_constant_is_internal(mc) ? RMV_INTERNAL : RMV_PUBLIC;
 		goto done;
 	}
+	/* claimed, not loaded: the claim (by the member's name or its member name), looked up
+	 * as a class-like, then a function, then a constant */
+	{
+		zend_string *lc_mod = zend_string_tolower(bce->name);
+		zend_php_module *mod = zend_lookup_module(lc_mod);
+		zend_string_release(lc_mod);
+		void *vis = NULL;
+		for (uint32_t k = ZEND_MODULE_KIND_CLASS; mod && !vis && k <= ZEND_MODULE_KIND_CONST; k++) {
+			if (kind >= 0 && (uint32_t) kind != k) {
+				continue;
+			}
+			zend_string *key = zend_module_member_key_str(canonical, k);
+			vis = zend_hash_find_ptr(&mod->members, key);
+			zend_string_release(key);
+		}
+		if (vis) {
+			if (loaded) {
+				*loaded = false;
+			}
+			result = (uintptr_t) vis == ZEND_MODULE_MEMBER_INTERNAL ? RMV_INTERNAL : RMV_PUBLIC;
+			goto claimed;
+		}
+	}
 done:
+	if (loaded) {
+		*loaded = result != RMV_NONE;
+	}
+claimed:
 	zend_string_release(lc);
 	zend_string_release(canonical);
 	zend_string_release(tail);
@@ -8720,31 +8767,38 @@ ZEND_METHOD(ReflectionModule, getConstants)
 	} REFLECTION_MODULE_FOREACH_CONSTANT_END();
 }
 
+/* The optional ModuleMemberKind argument: the symbol table to look in (-1: any, a class-like
+ * first, then a function, then a constant). */
+#define REFLECTION_MODULE_MEMBER_PARAMS(symbol, kind) \
+	zend_object *_kind_obj = NULL; \
+	ZEND_PARSE_PARAMETERS_START(1, 2) \
+		Z_PARAM_STR(symbol) \
+		Z_PARAM_OPTIONAL \
+		Z_PARAM_OBJ_OF_CLASS_OR_NULL(_kind_obj, reflection_module_member_kind_ptr) \
+	ZEND_PARSE_PARAMETERS_END(); \
+	int kind = _kind_obj ? zend_enum_fetch_case_id(_kind_obj) - ZEND_ENUM_ModuleMemberKind_ClassLike : -1
+
 ZEND_METHOD(ReflectionModule, hasMember)
 {
 	zend_class_entry *bce;
 	zend_string *symbol;
-	ZEND_PARSE_PARAMETERS_START(1, 1)
-		Z_PARAM_STR(symbol)
-	ZEND_PARSE_PARAMETERS_END();
+	REFLECTION_MODULE_MEMBER_PARAMS(symbol, kind);
 	GET_REFLECTION_MODULE(bce);
-	RETURN_BOOL(reflection_module_member_visibility(bce, symbol) != RMV_NONE);
+	RETURN_BOOL(reflection_module_member_visibility_ex(bce, symbol, NULL, kind) != RMV_NONE);
 }
 
 /* "public" or "internal" -- the member's DECLARED visibility (its claim; unclaimed
  * members default to internal), never whether the caller may access it. The member is
- * named relative to the module ("Widget", "Crypto\Checker", an `as` handle, "K", "f",
- * "Inner") or by canonical name ("M::Widget"). */
+ * named relative to the module ("Widget", "Crypto\Checker", a member name, "K", "f",
+ * "Inner") or by its full name ("M\Widget"). */
 ZEND_METHOD(ReflectionModule, getSymbolVisibility)
 {
 	zend_class_entry *bce;
 	zend_string *symbol;
-	ZEND_PARSE_PARAMETERS_START(1, 1)
-		Z_PARAM_STR(symbol)
-	ZEND_PARSE_PARAMETERS_END();
+	REFLECTION_MODULE_MEMBER_PARAMS(symbol, kind);
 	GET_REFLECTION_MODULE(bce);
 
-	switch (reflection_module_member_visibility(bce, symbol)) {
+	switch (reflection_module_member_visibility_ex(bce, symbol, NULL, kind)) {
 		case RMV_PUBLIC:
 			RETURN_STRING("public");
 		case RMV_INTERNAL:
@@ -8755,6 +8809,22 @@ ZEND_METHOD(ReflectionModule, getSymbolVisibility)
 				"Symbol \"%s\" is not a member of module \"%s\"", ZSTR_VAL(symbol), ZSTR_VAL(bce->name));
 			RETURN_THROWS();
 	}
+}
+
+ZEND_METHOD(ReflectionModule, isMemberLoaded)
+{
+	zend_class_entry *bce;
+	zend_string *symbol;
+	REFLECTION_MODULE_MEMBER_PARAMS(symbol, kind);
+	GET_REFLECTION_MODULE(bce);
+
+	bool loaded;
+	if (reflection_module_member_visibility_ex(bce, symbol, &loaded, kind) == RMV_NONE) {
+		zend_throw_exception_ex(reflection_exception_ptr, 0,
+			"Symbol \"%s\" is not a member of module \"%s\"", ZSTR_VAL(symbol), ZSTR_VAL(bce->name));
+		RETURN_THROWS();
+	}
+	RETURN_BOOL(loaded);
 }
 
 /* Attributes declared on the module's `module { }` block (stored on the backing class,
@@ -8935,6 +9005,7 @@ PHP_MINIT_FUNCTION(reflection) /* {{{ */
 	reflection_constant_ptr->default_object_handlers = &reflection_object_handlers;
 
 	reflection_property_hook_type_ptr = register_class_PropertyHookType();
+	reflection_module_member_kind_ptr = register_class_ModuleMemberKind();
 
 	REFLECTION_G(key_initialized) = false;
 

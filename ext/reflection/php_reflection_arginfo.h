@@ -1,5 +1,5 @@
 /* This is a generated file, edit php_reflection.stub.php instead.
- * Stub hash: 0ac99909b2b3a3f13a6c43d62cc582e19c55f3bb
+ * Stub hash: f1e6d92dc9d797519342252bb0f0571dca95736a
  * Has decl header: yes */
 
 #include "zend_attributes.h"
@@ -808,10 +808,19 @@ ZEND_END_ARG_INFO()
 
 #define arginfo_class_ReflectionModule_getConstants arginfo_class_ReflectionFunctionAbstract_getClosureUsedVariables
 
-#define arginfo_class_ReflectionModule_hasMember arginfo_class_ReflectionEnum_hasCase
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_ReflectionModule_hasMember, 0, 1, _IS_BOOL, 0)
+	ZEND_ARG_TYPE_INFO(0, name, IS_STRING, 0)
+	ZEND_ARG_OBJ_INFO_WITH_DEFAULT_VALUE(0, kind, ModuleMemberKind, 1, "null")
+ZEND_END_ARG_INFO()
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_ReflectionModule_getSymbolVisibility, 0, 1, IS_STRING, 0)
 	ZEND_ARG_TYPE_INFO(0, symbolName, IS_STRING, 0)
+	ZEND_ARG_OBJ_INFO_WITH_DEFAULT_VALUE(0, kind, ModuleMemberKind, 1, "null")
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_ReflectionModule_isMemberLoaded, 0, 1, _IS_BOOL, 0)
+	ZEND_ARG_TYPE_INFO(0, symbolName, IS_STRING, 0)
+	ZEND_ARG_OBJ_INFO_WITH_DEFAULT_VALUE(0, kind, ModuleMemberKind, 1, "null")
 ZEND_END_ARG_INFO()
 
 #define arginfo_class_ReflectionModule_getAttributes arginfo_class_ReflectionFunctionAbstract_getAttributes
@@ -1125,6 +1134,7 @@ ZEND_METHOD(ReflectionModule, getFunctionNames);
 ZEND_METHOD(ReflectionModule, getConstants);
 ZEND_METHOD(ReflectionModule, hasMember);
 ZEND_METHOD(ReflectionModule, getSymbolVisibility);
+ZEND_METHOD(ReflectionModule, isMemberLoaded);
 ZEND_METHOD(ReflectionModule, getAttributes);
 
 static const zend_function_entry class_Reflection_methods[] = {
@@ -1539,6 +1549,7 @@ static const zend_function_entry class_ReflectionModule_methods[] = {
 	ZEND_ME(ReflectionModule, getConstants, arginfo_class_ReflectionModule_getConstants, ZEND_ACC_PUBLIC)
 	ZEND_ME(ReflectionModule, hasMember, arginfo_class_ReflectionModule_hasMember, ZEND_ACC_PUBLIC)
 	ZEND_ME(ReflectionModule, getSymbolVisibility, arginfo_class_ReflectionModule_getSymbolVisibility, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, isMemberLoaded, arginfo_class_ReflectionModule_isMemberLoaded, ZEND_ACC_PUBLIC)
 	ZEND_ME(ReflectionModule, getAttributes, arginfo_class_ReflectionModule_getAttributes, ZEND_ACC_PUBLIC)
 	ZEND_FE_END
 };
@@ -1738,6 +1749,19 @@ static zend_class_entry *register_class_ReflectionObject(zend_class_entry *class
 
 	INIT_CLASS_ENTRY(ce, "ReflectionObject", class_ReflectionObject_methods);
 	class_entry = zend_register_internal_class_with_flags(&ce, class_entry_ReflectionClass, 0);
+
+	return class_entry;
+}
+
+static zend_class_entry *register_class_ModuleMemberKind(void)
+{
+	zend_class_entry *class_entry = zend_register_internal_enum("ModuleMemberKind", IS_UNDEF, NULL);
+
+	zend_enum_add_case_cstr(class_entry, "ClassLike", NULL);
+
+	zend_enum_add_case_cstr(class_entry, "Function", NULL);
+
+	zend_enum_add_case_cstr(class_entry, "Constant", NULL);
 
 	return class_entry;
 }

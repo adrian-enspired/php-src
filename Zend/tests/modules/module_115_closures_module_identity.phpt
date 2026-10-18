@@ -7,7 +7,7 @@ $dir = __DIR__ . '/mod115_tmp';
 
 file_put_contents($dir . '/manifest.php', <<<'PHP'
 <?php
-module Clo { public make; public makeArrow; public makeNested; }
+module Clo { public function make; public function makeArrow; public function makeNested; }
 PHP);
 
 file_put_contents($dir . '/funcs.php', <<<'PHP'

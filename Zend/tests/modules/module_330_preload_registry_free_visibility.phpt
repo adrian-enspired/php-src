@@ -18,7 +18,7 @@ $dir = __DIR__ . '/m330_tmp';
 file_put_contents("$dir/def.php", <<<'PHP'
 <?php
 module O {
-    public Api; internal Secret; public pf; internal qf;
+    public Api; internal Secret; public function pf; internal function qf;
     public module In { public class G { function t() { return "g"; } } internal class Hid {} }
     internal module Hide { public class H {} }
     public class Inside { static function reach() { return get_class(new \O\Hide\H); } }

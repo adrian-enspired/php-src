@@ -36,7 +36,7 @@ $fc = clone $f;
 echo "freely: cloned n=", $fc->n, "\n";
 ?>
 --EXPECT--
-opcode: Cannot call internal method M\Widget::__clone() from outside its module
-fn: Cannot call internal method M\Widget::__clone() from outside its module
+opcode: Call to internal method M\Widget::__clone() from global scope
+fn: Call to internal method M\Widget::__clone() from global scope
 inside: cloned n=1
 freely: cloned n=2

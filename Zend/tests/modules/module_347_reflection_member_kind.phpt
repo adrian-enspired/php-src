@@ -1,0 +1,24 @@
+--TEST--
+Modules: ReflectionModule member lookups take an optional ModuleMemberKind
+--FILE--
+<?php
+module M { class S {} internal function s() {} internal const S = 1; public function Gone; }
+$r = new ReflectionModule('M');
+foreach ([null, ModuleMemberKind::ClassLike, ModuleMemberKind::Function, ModuleMemberKind::Constant] as $k) {
+    $l = $k ? $k->name : 'any';
+    echo "$l: ", var_export($r->hasMember('S', $k), true), ' ';
+    try { echo $r->getSymbolVisibility('S', $k), ' loaded=', var_export($r->isMemberLoaded('S', $k), true); } catch (ReflectionException $e) { echo $e->getMessage(); }
+    echo "\n";
+}
+echo 'Gone fn: ', $r->getSymbolVisibility('Gone', ModuleMemberKind::Function), ' loaded=', var_export($r->isMemberLoaded('Gone', ModuleMemberKind::Function), true), "\n";
+var_dump($r->hasMember('Gone', ModuleMemberKind::ClassLike));
+try { $r->hasMember('S', 'x'); } catch (TypeError $e) { echo $e->getMessage(), "\n"; }
+?>
+--EXPECT--
+any: true public loaded=true
+ClassLike: true public loaded=true
+Function: true internal loaded=true
+Constant: true internal loaded=true
+Gone fn: public loaded=false
+bool(false)
+ReflectionModule::hasMember(): Argument #2 ($kind) must be of type ?ModuleMemberKind, string given

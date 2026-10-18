@@ -2162,7 +2162,7 @@ ZEND_API uint32_t zend_module_owner_parent_hint(const zend_class_entry *scope)
 }
 
 /* The module that OWNS `ce`'s own internal members (methods, properties, constants).
- * For a module backing class that is the module itself (its internal statics belong to
+ * For a module backing class that is the module itself (its internal constants belong to
  * it); for a member class it is its containing module (ce->module_len). False => not in a
  * module, nothing to gate. */
 static zend_always_inline bool zend_module_owner_path(
@@ -2653,9 +2653,10 @@ ZEND_API zend_function *zend_std_get_constructor(zend_object *zobj) /* {{{ */
 			 * everywhere but instantiable only from inside its module. */
 			const zend_class_entry *scope = get_fake_or_executed_scope();
 			if (!zend_module_scope_or_caller_allows(constructor->common.scope, scope)) {
-				zend_throw_error(NULL,
-					"Cannot instantiate class %s via internal constructor from outside its module",
-					ZSTR_VAL(zobj->ce->name));
+				zend_throw_error(NULL, "Call to internal %s::__construct() from %s%s",
+					ZSTR_VAL(constructor->common.scope->name),
+					scope ? "scope " : "global scope",
+					scope ? ZSTR_VAL(scope->name) : "");
 				zend_object_store_ctor_failed(zobj);
 				constructor = NULL;
 			}

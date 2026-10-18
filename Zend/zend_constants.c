@@ -678,7 +678,7 @@ ZEND_API zend_constant *zend_module_constant_resolve(zend_constant *c, bool sile
 		zend_php_module *m = zend_lookup_module(lc_mod);
 		zend_string_release(lc_mod);
 		if (m) {
-			zend_string *lc_name = zend_string_tolower(c->name);
+			zend_string *lc_name = zend_module_member_key_str(c->name, ZEND_MODULE_KIND_CONST);
 			void *vis = zend_hash_find_ptr(&m->members, lc_name);
 			zend_string_release(lc_name);
 			internal = (!vis || (uintptr_t) vis == ZEND_MODULE_MEMBER_INTERNAL);

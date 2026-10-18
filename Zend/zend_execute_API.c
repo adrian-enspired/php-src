@@ -2257,6 +2257,54 @@ static int zend_module_container_decision(const zend_class_entry *ce)
 	return (!vis || (uintptr_t) vis == ZEND_MODULE_MEMBER_INTERNAL);
 }
 
+static bool zend_module_preloaded_rosters;
+
+/* PHP Modules: the module registry (claims, member names) is per request, and a preloaded
+ * module's definition never runs again to rebuild it. Store each module's roster on its
+ * backing class, under a name no PHP code can write, and rebuild the registry from it per
+ * request -- so a member loaded at runtime, and reflection, still see the claims. */
+#define ZEND_MODULE_PRELOAD_ROSTER "\0roster"
+
+static void zend_module_preload_capture_rosters(void)
+{
+	if (!EG(module_registry)) {
+		return;
+	}
+	zend_php_module *mod;
+	ZEND_HASH_MAP_FOREACH_PTR(EG(module_registry), mod) {
+		zend_class_entry *ce = zend_hash_find_ptr(EG(class_table), mod->lc_name);
+		if (!ce || ce->type != ZEND_USER_CLASS || !(ce->ce_flags2 & ZEND_ACC2_MODULE)
+		 || (ce->ce_flags & ZEND_ACC_IMMUTABLE)) {
+			continue;
+		}
+		zend_string *rkey = zend_string_init(ZEND_MODULE_PRELOAD_ROSTER, sizeof(ZEND_MODULE_PRELOAD_ROSTER) - 1, 0);
+		if (zend_hash_exists(&ce->constants_table, rkey)) {
+			zend_string_release(rkey);
+			continue;
+		}
+		/* the same encoding as the ZEND_DECLARE_MODULE roster (zend_declare_module_runtime) */
+		zval roster;
+		array_init(&roster);
+		zend_string *key;
+		void *ptr;
+		ZEND_HASH_MAP_FOREACH_STR_KEY_PTR(&mod->members, key, ptr) {
+			add_assoc_long_ex(&roster, ZSTR_VAL(key), ZSTR_LEN(key), (zend_long) (uintptr_t) ptr);
+		} ZEND_HASH_FOREACH_END();
+		ZEND_HASH_MAP_FOREACH_STR_KEY_PTR(&mod->member_handles, key, ptr) {
+			zend_string *k = zend_strpprintf(0, "@%s", ZSTR_VAL(key));
+			add_assoc_str_ex(&roster, ZSTR_VAL(k), ZSTR_LEN(k), zend_string_copy((zend_string *) ptr));
+			zend_string_release(k);
+		} ZEND_HASH_FOREACH_END();
+		ZEND_HASH_MAP_FOREACH_STR_KEY_PTR(&mod->member_names, key, ptr) {
+			zend_string *k = zend_strpprintf(0, "#%s", ZSTR_VAL(key));
+			add_assoc_str_ex(&roster, ZSTR_VAL(k), ZSTR_LEN(k), zend_string_copy((zend_string *) ptr));
+			zend_string_release(k);
+		} ZEND_HASH_FOREACH_END();
+		zend_declare_class_constant_ex(ce, zend_new_interned_string(rkey), &roster, ZEND_ACC_PRIVATE, NULL);
+		zend_module_preloaded_rosters = true;
+	} ZEND_HASH_FOREACH_END();
+}
+
 /* PHP Modules: preloaded classes and functions keep their flags in shared memory, but the
  * module registry is not rebuilt per request for preloaded modules (their definitions never
  * run again). Visibility that is normally resolved from the registry at runtime -- a member
@@ -2265,6 +2313,8 @@ static int zend_module_container_decision(const zend_class_entry *ce)
  * the preload script still exists. Anything whose module was not preloaded is left as is. */
 ZEND_API void zend_module_bake_preloaded_visibility(void)
 {
+	zend_module_preload_capture_rosters();
+
 	zend_class_entry *ce;
 	ZEND_HASH_MAP_FOREACH_PTR(EG(class_table), ce) {
 		if (ce->type != ZEND_USER_CLASS) {
@@ -2374,7 +2424,7 @@ ZEND_API void zend_module_preload_capture_constants(void)
 			zend_string *lc_mod = zend_string_tolower(ce->name);
 			zend_php_module *m = zend_lookup_module(lc_mod);
 			zend_string_release(lc_mod);
-			zend_string *lc_name = zend_string_tolower(name);
+			zend_string *lc_name = zend_module_member_key_str(name, ZEND_MODULE_KIND_CONST);
 			void *vis = m ? zend_hash_find_ptr(&m->members, lc_name) : NULL;
 			zend_string_release(lc_name);
 			internal = !vis || (uintptr_t) vis == ZEND_MODULE_MEMBER_INTERNAL;
@@ -2395,7 +2445,7 @@ ZEND_API void zend_module_preload_capture_constants(void)
 
 ZEND_API void zend_module_preload_restore_constants(void)
 {
-	if (!zend_module_preloaded_constants) {
+	if (!zend_module_preloaded_constants && !zend_module_preloaded_rosters) {
 		return;
 	}
 	zend_class_entry *ce;
@@ -2403,6 +2453,11 @@ ZEND_API void zend_module_preload_restore_constants(void)
 		if (ce->type != ZEND_USER_CLASS || !(ce->ce_flags2 & ZEND_ACC2_MODULE)
 		 || !(ce->ce_flags & ZEND_ACC_PRELOADED)) {
 			continue;
+		}
+		zend_class_constant *rc = zend_hash_str_find_ptr(&ce->constants_table,
+			ZEND_MODULE_PRELOAD_ROSTER, sizeof(ZEND_MODULE_PRELOAD_ROSTER) - 1);
+		if (rc && Z_TYPE(rc->value) == IS_ARRAY) {
+			zend_declare_module_runtime(ce->name, Z_ARRVAL(rc->value));
 		}
 		zend_string *cname;
 		zend_class_constant *cc;
@@ -2578,7 +2633,7 @@ ZEND_API bool zend_module_function_is_internal(const zend_function *fn)
 		if (!m) {
 			return true;
 		}
-		zend_string *lc_name = zend_string_tolower(fn->common.function_name);
+		zend_string *lc_name = zend_module_member_key_str(fn->common.function_name, ZEND_MODULE_KIND_FUNCTION);
 		void *vis = zend_hash_find_ptr(&m->members, lc_name);
 		zend_string_release(lc_name);
 		return (!vis || (uintptr_t) vis == ZEND_MODULE_MEMBER_INTERNAL);
@@ -2588,9 +2643,9 @@ ZEND_API bool zend_module_function_is_internal(const zend_function *fn)
 
 /* PHP Modules: true if the currently-executing code may NOT call module function `fn`.
  * One predicted-not-taken flag test for every non-module function. Called only at call-
- * RESOLUTION points (INIT_*FCALL cache-fill, dynamic-call / callable resolution, the
- * backing-class static-call fallback) — never on a cached call path, so a call site that
- * resolves once pays this once, mirroring the internal-method gate's caching discipline.
+ * RESOLUTION points (INIT_*FCALL cache-fill, dynamic-call / callable resolution) — never
+ * on a cached call path, so a call site that resolves once pays this once, mirroring the
+ * internal-method gate's caching discipline.
  * Applies the same outermost-first boundary walk as class access: an internal ancestor
  * module denies even a public leaf function; the leaf itself is denied unless the caller
  * is in exactly its module. */

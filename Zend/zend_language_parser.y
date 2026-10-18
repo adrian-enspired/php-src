@@ -264,7 +264,7 @@ static YYSIZE_T zend_yytnamerr(char*, const char*);
 %type <ast> unprefixed_use_declarations const_decl inner_statement
 %type <ast> expr optional_expr while_statement for_statement foreach_variable
 %type <ast> foreach_statement declare_statement finally_statement unset_variable variable
-%type <ast> module_relative_name module_member_list module_member module_member_inner module_ns_member_ref
+%type <ast> nested_module module_relative_name module_member_list module_member module_member_inner module_ns_member_ref
 %type <ast> module_self internal_as_name keyword_as_type_name union_type_tail_element
 %type <ast> parameter_head property_head union_type_without_static_tail_element
 %type <num> member_visibility
@@ -1551,7 +1551,8 @@ function_call:
 			{ $$ = zend_ast_create(ZEND_AST_STATIC_CALL, $1, $3, $4); }
 	|	module_self T_PAAMAYIM_NEKUDOTAYIM member_name argument_list
 			{ $$ = zend_ast_create(ZEND_AST_STATIC_CALL, $1, $3, $4); }
-			/* PHP Modules: "module::f(...)" self-call to a backing-class static method. */
+			/* PHP Modules: "module::f(...)" calls module function "<module>\f". Outside a
+			 * module, "Module::f()" is a static call on a class named Module. */
 	|	variable_class_name T_PAAMAYIM_NEKUDOTAYIM member_name argument_list
 			{ $$ = zend_ast_create(ZEND_AST_STATIC_CALL, $1, $3, $4); }
 	|	module_ns_member_ref argument_list
@@ -1674,33 +1675,41 @@ module_member_inner:
 			  zend_ast *g = zend_ast_create(ZEND_AST_CLASS_CONST_GROUP, $3, NULL, NULL);
 			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, g); }
 	|	member_visibility function_declaration_statement
-			/* PHP Modules: an INLINE module function — a real user function (canonical name
-			 * "M::f", registered in the function table), NOT a backing-class method. Plain
-			 * `function` (no `static`): module functions are ordinary functions; the
-			 * `static function` form below stays reserved (and rejected) for a future
-			 * static/instance distinction under instantiable modules. Like every inline
-			 * member it is module-only: no projected namespaced name. */
+			/* PHP Modules: an INLINE module function — a real user function named in the
+			 * module's namespace ("M\f", registered in the function table), not a method of
+			 * the backing class. */
 			{ $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, $2); }
-	|	member_visibility T_STATIC function returns_ref identifier backup_doc_comment '(' parameter_list ')'
-		return_type backup_fn_flags method_body backup_fn_flags
-			{ zend_ast *m = zend_ast_create_decl(ZEND_AST_METHOD,
-				  $4 | ZEND_ACC_PUBLIC | ZEND_ACC_STATIC | $13, $3, $6,
-				  zend_ast_get_str($5), $8, NULL, $12, $10, NULL);
-			  CG(extra_fn_flags) = $11;
-			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, m); }
-	|	member_visibility T_STATIC optional_type_without_static property_list ';'
-			{ zend_ast *p = zend_ast_create(ZEND_AST_PROP_GROUP, $3, $4, NULL);
-			  p->attr = ZEND_ACC_PUBLIC | ZEND_ACC_STATIC;
+	|	member_visibility function returns_ref namespace_name ';'
+			/* PHP Modules: a claim of a FUNCTION ("public function f;"). Like `use function`, it
+			 * names the function table; a claim without a keyword names a class-like. */
+			{ zend_ast *c = zend_module_function_claim($3, zend_ast_create(ZEND_AST_MODULE_CLAIM, $4));
+			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, c); }
+	|	member_visibility function returns_ref namespace_name T_AS identifier ';'
+			{ zend_ast *c = zend_module_function_claim($3, zend_ast_create(ZEND_AST_MODULE_CLAIM_AS, $4, $6));
+			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, c); }
+	|	member_visibility T_CONST namespace_name ';'
+			/* PHP Modules: a claim of a CONSTANT ("internal const K;"), like `use const`. */
+			{ zend_ast *c = zend_ast_create(ZEND_AST_MODULE_CLAIM, $3);
+			  c->attr = ZEND_MODULE_CLAIM_CONST;
+			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, c); }
+	|	member_visibility T_CONST namespace_name T_AS identifier ';'
+			{ zend_ast *c = zend_ast_create(ZEND_AST_MODULE_CLAIM_AS, $3, $5);
+			  c->attr = ZEND_MODULE_CLAIM_CONST;
+			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, c); }
+	|	member_visibility_explicit optional_type_without_static property_list ';'
+			/* PHP Modules: a property, parsed (with a visibility or a type, so that `$x;` and
+			 * `$a = 1;` stay syntax errors) only for the compiler to reject it. */
+			{ zend_ast *p = zend_ast_create(ZEND_AST_PROP_GROUP, $2, $3, NULL);
+			  p->attr = ZEND_ACC_PUBLIC;
 			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, p); }
-	|	member_visibility T_MODULE namespace_declaration_name { RESET_DOC_COMMENT(); } '{' module_member_list '}'
-			{ zend_ast *m = zend_ast_create(ZEND_AST_MODULE, $3, $6, NULL);
-			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, m); }
-	|	member_visibility T_MODULE namespace_declaration_name ';'
-			{ zend_ast *m = zend_ast_create(ZEND_AST_MODULE, $3, NULL, NULL);
-			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, m); }
-			/* PHP Modules: a body-less claim of a NESTED MODULE — the enclosing module
-			 * forward-declares "Inner" (defined in its own file). A MODULE node with a
-			 * NULL member list distinguishes it from the block form above. */
+	|	type_expr_without_static property_list ';'
+			{ zend_ast *p = zend_ast_create(ZEND_AST_PROP_GROUP, $1, $2, NULL);
+			  p->attr = ZEND_ACC_PUBLIC;
+			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, ZEND_MODULE_MEMBER_PUBLIC, p); }
+	|	nested_module
+			{ $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, ZEND_MODULE_MEMBER_PUBLIC, $1); }
+	|	member_visibility_explicit nested_module
+			{ $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, $2); }
 	|	namespace_name ';'
 			/* PHP Modules: a claim without a visibility. ZEND_MODULE_CLAIM_IMPLICIT lets the
 			 * compiler reject `internal;` -- a visibility with no member, like `public;` --
@@ -1731,6 +1740,18 @@ module_member_inner:
 			 * also admits `semi_reserved` words. A claim like `internal public;` names a
 			 * member that could never be defined (`class public {}` is illegal), so it is
 			 * rejected here rather than accepted as a claim that can never bind. */
+;
+
+/* PHP Modules: a nested module, defined in the block or claimed (defined in its own file).
+ * Its own rule, with and without a visibility, so an omitted visibility needs no reduction
+ * before `module`: a member may also start with a `module::Name` type. */
+nested_module:
+		T_MODULE namespace_declaration_name { RESET_DOC_COMMENT(); } '{' module_member_list '}'
+			{ $$ = zend_ast_create(ZEND_AST_MODULE, $2, $5, NULL); }
+	|	T_MODULE namespace_declaration_name ';'
+			{ $$ = zend_ast_create(ZEND_AST_MODULE, $2, NULL, NULL); }
+			/* A body-less claim: the enclosing module forward-declares "Inner" (defined in
+			 * its own file). A NULL member list distinguishes it from the block form above. */
 ;
 
 /* PHP Modules: "module::Name" / "module::Sub\Name" -- a class-like member of the enclosing
@@ -1892,7 +1913,8 @@ static_member:
 			{ $$ = zend_ast_create(ZEND_AST_STATIC_PROP, $1, $3); }
 	|	module_self T_PAAMAYIM_NEKUDOTAYIM simple_variable
 			{ $$ = zend_ast_create(ZEND_AST_STATIC_PROP, $1, $3); }
-			/* PHP Modules: "module::$x" self-reference to a backing-class static property. */
+			/* PHP Modules: "Module::$x" -- a static property of a class named Module (outside
+			 * a module; a module has no properties). */
 	|	variable_class_name T_PAAMAYIM_NEKUDOTAYIM simple_variable
 			{ $$ = zend_ast_create(ZEND_AST_STATIC_PROP, $1, $3); }
 	|	module_ns_member_ref T_PAAMAYIM_NEKUDOTAYIM simple_variable

@@ -8,8 +8,8 @@ $dir = __DIR__ . '/mod113_tmp';
 file_put_contents($dir . '/manifest.php', <<<'PHP'
 <?php
 module Subby {
-    public Crypto\check as verify;   // member name Subby\verify
-    public Crypto\sign;              // member name Subby\sign
+    public function Crypto\check as verify;   // member name Subby\verify
+    public function Crypto\sign;              // member name Subby\sign
 }
 PHP);
 

@@ -8,7 +8,7 @@ $dir = __DIR__ . '/mod120_tmp';
 file_put_contents($dir . '/manifest.php', <<<'PHP'
 <?php
 module Refl {
-    public x;
+    public function x;
     public function inl(): int { return 1; }
 }
 PHP);

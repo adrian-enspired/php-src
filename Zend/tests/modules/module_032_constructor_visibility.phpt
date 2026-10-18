@@ -37,4 +37,4 @@ try {
 --EXPECT--
 60
 dev
-outside: Cannot instantiate class Billing\TaxReport via internal constructor from outside its module
+outside: Call to internal Billing\TaxReport::__construct() from global scope

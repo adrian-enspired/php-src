@@ -21,7 +21,7 @@ namespace V { module M {
     public const OPEN = 'open';
     internal const SHUT = 'shut';
     #[\Tag("t")] public const TAGGED = [1, 2];
-    public FILEC;
+    public const FILEC;
     public class Reader { static function read() { return module::SHUT . '/' . module::FILEC; } }
 } }
 PHP);

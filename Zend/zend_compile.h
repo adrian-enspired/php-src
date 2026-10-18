@@ -177,6 +177,26 @@ typedef struct _zend_php_module {
 #define ZEND_MODULE_MEMBER_INTERNAL 2
 /* ZEND_AST_MODULE_CLAIM attr: the claim was written without a visibility. */
 #define ZEND_MODULE_CLAIM_IMPLICIT  1
+/* A claim names one symbol table, like `use`: class-likes (no keyword), functions
+ * ("function f;") or constants ("const K;"). */
+#define ZEND_MODULE_CLAIM_FUNCTION  2
+#define ZEND_MODULE_CLAIM_CONST     4
+
+/* PHP Modules: the kind of a module member, which picks its registry key: a class-like
+ * (or nested module) is keyed by its lowercased name, a function by that plus "()", and a
+ * constant by its lowercased namespace and its case-sensitive name, plus "=". So a class, a
+ * function and a constant may share a name, as in any namespace. */
+#define ZEND_MODULE_KIND_CLASS     0
+#define ZEND_MODULE_KIND_FUNCTION  1
+#define ZEND_MODULE_KIND_CONST     2
+ZEND_API zend_string *zend_module_member_key(const char *name, size_t len, uint32_t kind);
+#define zend_module_member_key_str(name, kind) \
+	zend_module_member_key(ZSTR_VAL(name), ZSTR_LEN(name), (kind))
+static zend_always_inline uint32_t zend_module_claim_kind(uint32_t claim_attr) {
+	return (claim_attr & ZEND_MODULE_CLAIM_FUNCTION) ? ZEND_MODULE_KIND_FUNCTION
+		: (claim_attr & ZEND_MODULE_CLAIM_CONST) ? ZEND_MODULE_KIND_CONST : ZEND_MODULE_KIND_CLASS;
+}
+zend_ast *zend_module_function_claim(uint32_t returns_ref, zend_ast *claim);
 
 ZEND_API zend_php_module *zend_register_module(zend_string *name);
 ZEND_API zend_php_module *zend_lookup_module(zend_string *lc_name);
@@ -267,8 +287,7 @@ void zend_module_begin_eval_context(void);
 /* PHP Modules: true if the currently-executing code may NOT call module function `fn`
  * (an `internal` module function called from outside its module). One flag test for
  * non-module functions. Called at call-RESOLUTION points only (INIT_*FCALL cache-fill,
- * dynamic-call / callable checks, the backing-class static-call fallback), never on a
- * cached call path. */
+ * dynamic-call / callable checks), never on a cached call path. */
 ZEND_API bool zend_module_function_access_denied(const zend_function *fn);
 /* Inline flag test first: non-module callees never leave the call site. */
 #define ZEND_MODULE_FN_DENIED(fn) \
@@ -557,7 +576,7 @@ typedef struct _zend_oparray_context {
 /* be denied, so the gate is skipped entirely.                                            */
 #define ZEND_ACC2_MODULE_NESTED          (1 << 3) /*   X  |     |     |     */
 /* PHP Modules (experimental): the synthetic non-instantiable backing class that holds a
- * module's static members (constants, functions). Also ZEND_ACC_EXPLICIT_ABSTRACT_CLASS, so
+ * module's inline constants. Also ZEND_ACC_EXPLICIT_ABSTRACT_CLASS, so
  * the existing uninstantiable check covers it. */
 #define ZEND_ACC2_MODULE                 (1 << 4) /*   X  |     |     |     */
 /* PHP Modules (experimental): a public property's type could not be checked against the */

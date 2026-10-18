@@ -2819,7 +2819,9 @@ static void zend_check_magic_method_public(
 		const zend_class_entry *ce, const zend_function *fptr)
 {
 	// TODO: Remove this warning after adding proper visibility handling.
-	if (!(fptr->common.fn_flags & ZEND_ACC_PUBLIC)) {
+	/* PHP Modules: the engine calls these from anywhere, so `internal` is not public either. */
+	if (!(fptr->common.fn_flags & ZEND_ACC_PUBLIC)
+	 || (fptr->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)) {
 		zend_error(E_WARNING, "The magic method %pS::%pS() must have public visibility",
 			ce->name, fptr->common.function_name);
 	}
