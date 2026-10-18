@@ -151,6 +151,21 @@ typedef struct _zend_php_module {
 #define ZEND_MODULE_MEMBER_PUBLIC   1
 #define ZEND_MODULE_MEMBER_INTERNAL 2
 #define ZEND_MODULE_CLAIM_IMPLICIT  1
+#define ZEND_MODULE_CLAIM_FUNCTION  2
+#define ZEND_MODULE_CLAIM_CONST     4
+
+/* Registry keys: class-like "lc name", function "lc name()", constant "lc ns\Name=". */
+#define ZEND_MODULE_KIND_CLASS     0
+#define ZEND_MODULE_KIND_FUNCTION  1
+#define ZEND_MODULE_KIND_CONST     2
+ZEND_API zend_string *zend_module_member_key(const char *name, size_t len, uint32_t kind);
+#define zend_module_member_key_str(name, kind) \
+	zend_module_member_key(ZSTR_VAL(name), ZSTR_LEN(name), (kind))
+static zend_always_inline uint32_t zend_module_claim_kind(uint32_t claim_attr) {
+	return (claim_attr & ZEND_MODULE_CLAIM_FUNCTION) ? ZEND_MODULE_KIND_FUNCTION
+		: (claim_attr & ZEND_MODULE_CLAIM_CONST) ? ZEND_MODULE_KIND_CONST : ZEND_MODULE_KIND_CLASS;
+}
+zend_ast *zend_module_function_claim(uint32_t returns_ref, zend_ast *claim);
 
 ZEND_API zend_php_module *zend_register_module(zend_string *name);
 ZEND_API zend_php_module *zend_lookup_module(zend_string *lc_name);

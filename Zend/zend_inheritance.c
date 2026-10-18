@@ -1226,7 +1226,10 @@ static inheritance_status do_inheritance_check_on_method(
 
 	/* Prevent derived classes from restricting access that was available in parent classes (except deriving from non-abstract ctors) */
 	if ((flags & ZEND_INHERITANCE_CHECK_VISIBILITY)
-			&& (child_flags & ZEND_ACC_PPP_MASK) > (parent_flags & ZEND_ACC_PPP_MASK)) {
+			&& ((child_flags & ZEND_ACC_PPP_MASK) > (parent_flags & ZEND_ACC_PPP_MASK)
+			 || ((parent_flags & ZEND_ACC_PUBLIC)
+			  && (child->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
+			  && !(parent->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)))) {
 		if (flags & ZEND_INHERITANCE_CHECK_SILENT) {
 			return INHERITANCE_ERROR;
 		}
@@ -1907,13 +1910,6 @@ ZEND_API void zend_do_inheritance_ex(zend_class_entry *ce, zend_class_entry *par
 	if (UNEXPECTED(parent_ce->ce_flags2 & ZEND_ACC2_PROPS_UNVERIFIED)) {
 		ce->ce_flags2 |= ZEND_ACC2_PROPS_UNVERIFIED;
 		ce->ce_flags &= ~ZEND_ACC_CONSTANTS_UPDATED;
-	}
-
-	if (UNEXPECTED(parent_ce->ce_flags2 & ZEND_ACC2_MODULE_INTERNAL)
-	 && !zend_module_scope_allows(parent_ce, ce)) {
-		zend_error_noreturn(E_COMPILE_ERROR,
-			"Cannot access internal module member \"%s\" from outside its module",
-			ZSTR_VAL(parent_ce->name));
 	}
 
 	if (UNEXPECTED((ce->ce_flags & ZEND_ACC_READONLY_CLASS) != (parent_ce->ce_flags & ZEND_ACC_READONLY_CLASS))) {
@@ -3606,6 +3602,16 @@ static zend_class_entry *zend_lazy_class_load(const zend_class_entry *pce)
 		} while (0)
 #endif
 
+/* The accessor is the class being declared, not the scope its declaration runs in. */
+static bool zend_module_link_denied(const zend_class_entry *dep, const zend_class_entry *ce, bool unknown_denies)
+{
+	const char *cval = NULL;
+	size_t clen = 0;
+	bool in_module = zend_module_owner_path_of(ce, &cval, &clen);
+	return zend_module_access_denied_from(dep, in_module ? cval : NULL, clen,
+		in_module ? ce : NULL, unknown_denies, NULL);
+}
+
 ZEND_API zend_class_entry *zend_do_link_class(zend_class_entry *ce, zend_string *lc_parent_name, const zend_string *key) /* {{{ */
 {
 	/* Load parent/interface dependencies first, so we can still gracefully abort linking
@@ -3626,8 +3632,14 @@ ZEND_API zend_class_entry *zend_do_link_class(zend_class_entry *ce, zend_string 
 	if (ce->parent_name) {
 		parent = zend_fetch_class_by_name(
 			ce->parent_name, lc_parent_name,
-			ZEND_FETCH_CLASS_ALLOW_NEARLY_LINKED | ZEND_FETCH_CLASS_EXCEPTION);
+			ZEND_FETCH_CLASS_ALLOW_NEARLY_LINKED | ZEND_FETCH_CLASS_EXCEPTION
+			| ZEND_FETCH_CLASS_NO_MODULE_GATE);
 		if (!parent) {
+			check_unrecoverable_load_failure(ce);
+			return NULL;
+		}
+		if (UNEXPECTED(zend_module_link_denied(parent, ce, false))) {
+			zend_throw_module_access_error(parent);
 			check_unrecoverable_load_failure(ce);
 			return NULL;
 		}
@@ -3686,8 +3698,15 @@ ZEND_API zend_class_entry *zend_do_link_class(zend_class_entry *ce, zend_string 
 			zend_class_entry *iface = zend_fetch_class_by_name(
 				ce->interface_names[i].name, ce->interface_names[i].lc_name,
 				ZEND_FETCH_CLASS_INTERFACE |
-				ZEND_FETCH_CLASS_ALLOW_NEARLY_LINKED | ZEND_FETCH_CLASS_EXCEPTION);
+				ZEND_FETCH_CLASS_ALLOW_NEARLY_LINKED | ZEND_FETCH_CLASS_EXCEPTION
+				| ZEND_FETCH_CLASS_NO_MODULE_GATE);
 			if (!iface) {
+				check_unrecoverable_load_failure(ce);
+				free_alloca(traits_and_interfaces, use_heap);
+				return NULL;
+			}
+			if (UNEXPECTED(zend_module_link_denied(iface, ce, false))) {
+				zend_throw_module_access_error(iface);
 				check_unrecoverable_load_failure(ce);
 				free_alloca(traits_and_interfaces, use_heap);
 				return NULL;
@@ -4055,6 +4074,11 @@ ZEND_API zend_class_entry *zend_try_early_bind(zend_class_entry *ce, zend_class_
 		}
 		zend_observer_class_linked_notify(ce, lcname);
 		return ce;
+	}
+
+	/* Not bound early: runtime linking reports it as a catchable Error. */
+	if (UNEXPECTED(zend_module_link_denied(parent_ce, ce, true))) {
+		return NULL;
 	}
 
 	uint32_t is_cacheable = ce->ce_flags & ZEND_ACC_IMMUTABLE;

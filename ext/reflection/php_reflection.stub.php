@@ -460,6 +460,14 @@ class ReflectionObject extends ReflectionClass
     public function __construct(object $object) {}
 }
 
+/** PHP Modules: which symbol table a module member is in. */
+enum ModuleMemberKind
+{
+    case ClassLike;
+    case Function;
+    case Constant;
+}
+
 enum PropertyHookType: string
 {
     case Get = 'get';
@@ -1037,9 +1045,11 @@ final class ReflectionModule implements Reflector
     /** @return array<string, mixed> */
     public function getConstants(): array {}
 
-    public function hasMember(string $name): bool {}
+    public function hasMember(string $name, ?ModuleMemberKind $kind = null): bool {}
 
-    public function getSymbolVisibility(string $symbolName): string {}
+    public function getSymbolVisibility(string $symbolName, ?ModuleMemberKind $kind = null): string {}
+
+    public function isMemberLoaded(string $symbolName, ?ModuleMemberKind $kind = null): bool {}
 
     public function getAttributes(?string $name = null, int $flags = 0): array {}
 }

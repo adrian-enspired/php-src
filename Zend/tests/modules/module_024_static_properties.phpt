@@ -1,5 +1,5 @@
 --TEST--
-Modules: module-level static properties are deferred (compile error)
+Modules: a module has no static properties (syntax error)
 --FILE--
 <?php
 module Counter {
@@ -7,4 +7,4 @@ module Counter {
 }
 ?>
 --EXPECTF--
-Fatal error: Module-level static properties are not supported in %s on line %d
+Parse error: syntax error, unexpected token "static" in %s on line %d

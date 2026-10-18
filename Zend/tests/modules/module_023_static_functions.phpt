@@ -1,5 +1,5 @@
 --TEST--
-Modules: module-level static functions are deferred (compile error)
+Modules: a module has no static functions (syntax error)
 --FILE--
 <?php
 module Billing {
@@ -7,4 +7,4 @@ module Billing {
 }
 ?>
 --EXPECTF--
-Fatal error: Module-level static functions are not supported in %s on line %d
+Parse error: syntax error, unexpected token "static" in %s on line %d

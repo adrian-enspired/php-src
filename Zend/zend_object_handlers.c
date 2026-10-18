@@ -2574,9 +2574,10 @@ ZEND_API zend_function *zend_std_get_constructor(zend_object *zobj) /* {{{ */
 		} else if (UNEXPECTED(constructor->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)) {
 			const zend_class_entry *scope = get_fake_or_executed_scope();
 			if (!zend_module_scope_or_caller_allows(constructor->common.scope, scope)) {
-				zend_throw_error(NULL,
-					"Cannot instantiate class %s via internal constructor from outside its module",
-					ZSTR_VAL(zobj->ce->name));
+				zend_throw_error(NULL, "Call to internal %s::__construct() from %s%s",
+					ZSTR_VAL(constructor->common.scope->name),
+					scope ? "scope " : "global scope",
+					scope ? ZSTR_VAL(scope->name) : "");
 				zend_object_store_ctor_failed(zobj);
 				constructor = NULL;
 			}
