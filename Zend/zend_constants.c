@@ -361,7 +361,7 @@ ZEND_API zval *zend_get_class_constant_ex(zend_string *class_name, zend_string *
 		 * and constant-expression folding all reach here without that gate, which would
 		 * otherwise leak a public constant of an internal type (e.g. via
 		 * `constant("M::Secret::HIDDEN")` or a chained `A::PATH::HIDDEN`). */
-		if (UNEXPECTED(zend_module_runtime_access_denied(ce))) {
+		if (UNEXPECTED(!(flags & ZEND_FETCH_CLASS_NO_MODULE_GATE) && zend_module_runtime_access_denied(ce))) {
 			if ((flags & ZEND_FETCH_CLASS_SILENT) == 0) {
 				zend_throw_module_access_error_ex(ce, class_name);
 			}
@@ -385,6 +385,7 @@ ZEND_API zval *zend_get_class_constant_ex(zend_string *class_name, zend_string *
 			/* PHP Modules: a module-internal constant is reachable only from inside
 			 * its own module (it is public at the class level). */
 			if (UNEXPECTED(ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL_MEMBER)
+					&& !(flags & ZEND_FETCH_CLASS_NO_MODULE_GATE)
 					&& !zend_module_scope_or_caller_allows(c->ce, scope)) {
 				if ((flags & ZEND_FETCH_CLASS_SILENT) == 0) {
 					zend_throw_error(NULL, "Cannot access internal module constant %s::%s from outside its module",

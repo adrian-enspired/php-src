@@ -1,5 +1,5 @@
 /* This is a generated file, edit php_reflection.stub.php instead.
- * Stub hash: f1e6d92dc9d797519342252bb0f0571dca95736a
+ * Stub hash: 036aada98855c70f94268514ae095f7a4aea5ea4
  * Has decl header: yes */
 
 #include "zend_attributes.h"
@@ -759,6 +759,10 @@ ZEND_END_ARG_INFO()
 
 #define arginfo_class_ReflectionConstant_getAttributes arginfo_class_ReflectionFunctionAbstract_getAttributes
 
+#define arginfo_class_ReflectionConstant_isModuleInternal arginfo_class_ReflectionFunctionAbstract_hasTentativeReturnType
+
+#define arginfo_class_ReflectionConstant_getModule arginfo_class_ReflectionFunction_getModule
+
 ZEND_BEGIN_ARG_INFO_EX(arginfo_class_ReflectionModule___construct, 0, 0, 1)
 	ZEND_ARG_TYPE_INFO(0, module, IS_STRING, 0)
 ZEND_END_ARG_INFO()
@@ -1109,6 +1113,8 @@ ZEND_METHOD(ReflectionConstant, getExtension);
 ZEND_METHOD(ReflectionConstant, getExtensionName);
 ZEND_METHOD(ReflectionConstant, __toString);
 ZEND_METHOD(ReflectionConstant, getAttributes);
+ZEND_METHOD(ReflectionConstant, isModuleInternal);
+ZEND_METHOD(ReflectionConstant, getModule);
 ZEND_METHOD(ReflectionModule, __construct);
 ZEND_METHOD(ReflectionModule, __toString);
 ZEND_METHOD(ReflectionModule, getName);
@@ -1520,6 +1526,8 @@ static const zend_function_entry class_ReflectionConstant_methods[] = {
 	ZEND_ME(ReflectionConstant, getExtensionName, arginfo_class_ReflectionConstant_getExtensionName, ZEND_ACC_PUBLIC)
 	ZEND_ME(ReflectionConstant, __toString, arginfo_class_ReflectionConstant___toString, ZEND_ACC_PUBLIC)
 	ZEND_ME(ReflectionConstant, getAttributes, arginfo_class_ReflectionConstant_getAttributes, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionConstant, isModuleInternal, arginfo_class_ReflectionConstant_isModuleInternal, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionConstant, getModule, arginfo_class_ReflectionConstant_getModule, ZEND_ACC_PUBLIC)
 	ZEND_FE_END
 };
 

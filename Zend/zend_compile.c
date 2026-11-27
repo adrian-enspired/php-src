@@ -11188,8 +11188,11 @@ static void zend_compile_use(zend_ast *ast) /* {{{ */
 		 * module of this membership file). Importing is pure aliasing, never an access, so
 		 * the member need not be known yet (a member file may compile before its module's
 		 * definition): just root the name at the current module. */
-		if (old_name_ast->attr == ZEND_NAME_MODULE_SELF && zend_module_self()) {
-			/* (Outside a module, `module` is an ordinary name: "use Module::X;".) */
+		if (old_name_ast->attr == ZEND_NAME_MODULE_SELF) {
+			if (!zend_module_self()) {
+				zend_error_noreturn(E_COMPILE_ERROR,
+					"Cannot use \"%s\" outside a module", ZSTR_VAL(old_name));
+			}
 			const char *self_sep = zend_memnstr(ZSTR_VAL(old_name), "::", 2,
 				ZSTR_VAL(old_name) + ZSTR_LEN(old_name));
 			ZEND_ASSERT(self_sep);
@@ -11904,7 +11907,10 @@ ZEND_API zend_constant *zend_module_materialize_constant(const char *name, size_
 		zend_string_release(key);
 		return NULL;
 	}
-	zval *value = zend_get_class_constant_ex(ce->name, key, ce, ZEND_FETCH_CLASS_SILENT);
+	/* Not gated here: registering the constant is no access. Reading it is gated by
+	 * zend_module_constant_resolve(), from the visibility recorded below. */
+	zval *value = zend_get_class_constant_ex(ce->name, key, ce,
+		ZEND_FETCH_CLASS_SILENT | ZEND_FETCH_CLASS_NO_MODULE_GATE);
 	zend_string_release(key);
 	if (!value) {
 		return NULL;
