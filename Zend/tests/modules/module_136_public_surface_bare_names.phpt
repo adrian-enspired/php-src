@@ -1,11 +1,10 @@
 --TEST--
-Modules: the public-surface check sees bare (projection-form) type names
+Modules: the public-surface check sees bare and qualified type names alike
 --DESCRIPTION--
-A bare reference inside a membership file resolves to the member's PROJECTION name ("F\Impl"),
-not its canonical one ("F\Impl") -- that is deliberate, so a reference can fall through to an
-external symbol. But the roster is keyed by canonical name, so a check that matches only on
-"::" would silently pass on the majority of real code, which writes bare names. All three
-spellings of the same member must be treated alike.
+A bare reference inside a membership file resolves namespace-relatively ("Impl" -> "F\Impl"),
+so a reference can fall through to an external symbol. A check that matched only fully-qualified
+names would silently pass on the majority of real code, which writes bare names. Both spellings
+of the same member must be treated alike.
 --FILE--
 <?php
 $dir = __DIR__ . '/mod136_tmp';
@@ -15,8 +14,7 @@ file_put_contents($dir . '/manifest.php', "<?php\nmodule F { public Api; interna
 $php = getenv('TEST_PHP_EXECUTABLE');
 foreach ([
     'bare'       => 'Impl',
-    'canonical'  => '\F\Impl',
-    'projection' => '\F\Impl',
+    'qualified'  => '\F\Impl',
 ] as $label => $type) {
     file_put_contents($dir . '/m.php',
         "<?php\nmodule F;\nclass Impl {}\nclass Api { public function leak(): $type { return new Impl(); } }\n");
@@ -27,7 +25,7 @@ foreach ([
         str_contains($out, 'not a public member of module "F"') ? 'caught' : trim($out));
 }
 
-// a public member is fine in all three spellings
+// a public member is fine
 file_put_contents($dir . '/m.php',
     "<?php\nmodule F;\nclass Impl {}\nclass Api { public function fine(): Api { return \$this; } }\n");
 file_put_contents($dir . '/r.php',
@@ -42,6 +40,5 @@ foreach (glob($dir . '/*.php') as $f) { @unlink($f); }
 ?>
 --EXPECT--
 bare       : caught
-canonical  : caught
-projection : caught
+qualified  : caught
 public ok

@@ -30,11 +30,11 @@ sort($fns);
 print_r($fns);
 
 var_dump($r->getSymbolVisibility('Refl\x'));
-var_dump($r->getSymbolVisibility('Refl::hidden'));
-var_dump($r->getSymbolVisibility('Refl::inl'));
-var_dump($r->getSymbolVisibility('Refl::RATE'));
+var_dump($r->getSymbolVisibility('Refl\hidden'));
+var_dump($r->getSymbolVisibility('Refl\inl'));
+var_dump($r->getSymbolVisibility('Refl\RATE'));
 
-// ReflectionFunction: reachable by projection or canonical string, reports canonical
+// ReflectionFunction: reachable by its namespaced name
 $rf = new ReflectionFunction('Refl\x');
 var_dump($rf->name);
 

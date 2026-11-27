@@ -12,7 +12,7 @@ module Vendor {
     public class Derived extends module::InternalBase {}
 }
 
-// Public base/interface/trait are usable from outside (all newly parse via "::").
+// Public base/interface/trait are usable from outside.
 class Ext extends \Vendor\PublicBase {}
 echo (new Ext)->b(), "\n";
 class Impl implements \Vendor\Payable {}

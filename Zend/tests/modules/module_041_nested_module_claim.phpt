@@ -14,7 +14,7 @@ module Outer {
     internal module Priv;
 }
 PHP);
-// Each nested module is DEFINED in its own file, named by its "::" canonical boundary.
+// Each nested module is DEFINED in its own file ("module Outer;" then "module Inner { }").
 file_put_contents("$dir/pub.php", <<<'PHP'
 <?php
 module Outer;

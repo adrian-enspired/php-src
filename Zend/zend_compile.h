@@ -131,6 +131,10 @@ typedef struct _zend_file_context {
 	/* PHP Modules: names of the constants declared inline in the module block being compiled
 	 * (they become its backing class's constants only at the end of the block), or NULL. */
 	HashTable *module_block_consts;
+	/* PHP Modules: transient — the backing class zend_compile_class_decl() just created for
+	 * a module block. Not looked up by name: without execution (opcache_compile_file()) the
+	 * class is not early-bound, so it is only in the class table under its RTD key. */
+	zend_class_entry *module_backing_ce;
 	/* PHP Modules: transient — true while compiling an `internal` module member, so
 	 * zend_compile_class_decl can stamp ZEND_ACC2_MODULE_INTERNAL onto the member CE. */
 	bool current_member_internal;

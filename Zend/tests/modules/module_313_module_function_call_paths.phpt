@@ -1,9 +1,9 @@
 --TEST--
-Modules: M::f() compiles to a direct call and "M::f" strings resolve from the function table; gates still apply
+Modules: module functions are gated on direct calls and string callables alike
 --FILE--
 <?php
-// "M::f()" with M known at compile time compiles to a plain function call, and a "M::f"
-// string callable is resolved straight from the function table. Both keep the gate.
+// A module function is gated whether it is called directly (M\f(), module::f()) or through
+// a string callable ('M\f'), including in nested and internal nested modules.
 module M {
     public function pub(int $x): int { return $x + 1; }
     internal function priv(int $x): int { return $x + 2; }

@@ -1,9 +1,8 @@
 --TEST--
-Modules (C2): sub-path claims — flat handle + projection, `as` collision, internal gating
+Modules (C2): sub-path claims — flat handle, `as` collision, internal gating
 --DESCRIPTION--
-A claim names a member by its module-relative sub-path ("public N\K;"). The member is canonically
-X\Y\Z\N\K, reachable by its flat public handle X\Y\Z\K (the tail, or an `as` alias) AND by its
-projection X\Y\Z\N\K. Two same-tail members from different sub-namespaces collide on the handle and
+A claim names a member by its module-relative sub-path ("public N\K;"). The member is named
+X\Y\Z\N\K, and also reachable by its flat public handle X\Y\Z\K (the tail, or an `as` alias). Two same-tail members from different sub-namespaces collide on the handle and
 are disambiguated with `as`. Reflection reports the canonical; visibility comes from the claim.
 --FILE--
 <?php
@@ -14,7 +13,7 @@ file_put_contents("$dir/manifest.php", <<<'PHP'
 <?php
 namespace X\Y;
 module Z {
-    public N\K;          // canonical X\Y\Z\N\K, handle X\Y\Z\K, projection X\Y\Z\N\K
+    public N\K;          // canonical X\Y\Z\N\K, handle X\Y\Z\K
     public O\K as OK;    // same tail K -> aliased handle X\Y\Z\OK
     internal N\Secret;   // internal, gated from outside
 }
@@ -28,15 +27,15 @@ require "$dir/nk.php";
 require "$dir/ok.php";
 require "$dir/secret.php";
 
-echo "-- N\\K reached by handle, projection, canonical --\n";
+echo "-- N\\K reached by handle and canonical --\n";
 echo (new X\Y\Z\K)->who(), "\n";                     // via handle -> n-k
-echo (new \X\Y\Z\N\K)->who(), "\n";                    // via projection -> n-k
+echo (new \X\Y\Z\N\K)->who(), "\n";                    // via canonical -> n-k
 echo (new X\Y\Z\K)::class, "\n";                      // canonical reported: X\Y\Z\N\K
 var_dump((new X\Y\Z\K) instanceof \X\Y\Z\N\K);        // same class
 
 echo "-- O\\K aliased to handle OK (same-tail collision resolved) --\n";
 echo (new X\Y\Z\OK)->who(), "\n";                     // o-k
-echo (new \X\Y\Z\O\K)->who(), "\n";                     // o-k (projection)
+echo (new \X\Y\Z\O\K)->who(), "\n";                     // o-k (canonical)
 echo (new X\Y\Z\OK)::class, "\n";                     // X\Y\Z\O\K
 
 echo "-- internal member gated from outside --\n";
@@ -54,7 +53,7 @@ $dir = __DIR__ . '/mod098';
 @rmdir($dir);
 ?>
 --EXPECT--
--- N\K reached by handle, projection, canonical --
+-- N\K reached by handle and canonical --
 n-k
 n-k
 X\Y\Z\N\K

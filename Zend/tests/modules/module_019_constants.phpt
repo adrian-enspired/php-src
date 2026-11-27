@@ -1,5 +1,5 @@
 --TEST--
-Modules: module-level constants live on a non-instantiable backing class (M::C / module::C)
+Modules: module-level constants live on a non-instantiable backing class (M\C / module::C)
 --FILE--
 <?php
 module Billing {
@@ -18,7 +18,7 @@ module Billing {
     public class Invoice {}
 }
 
-// External access via M::C
+// External access via M\C
 echo Billing\RATE, " ", Billing\LABEL, " ", Billing\DERIVED, "\n";
 // Internal self-reference via module::C
 $c = new Billing\Calc();

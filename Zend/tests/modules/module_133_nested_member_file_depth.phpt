@@ -1,10 +1,10 @@
 --TEST--
-Modules: nested-module projection holds at depth, and across `as` aliases and sub-namespaces
+Modules: nested-module member files hold at depth, and across `as` aliases and sub-namespaces
 --DESCRIPTION--
-Companion to module_132. The projection form is derived by rewriting every "::" boundary, so
-it must hold at arbitrary nesting depth and compose with the other member-naming features:
-a sub-namespace inside a nested module, an `as` alias on a nested module's claim, and the
-ancestor rule (a nested module reaching its enclosing module's internals).
+A member file of a nested module ("module A\B\C\D;") names its members in that module's
+namespace at any depth, and composes with the other member-naming features: a sub-namespace
+inside a nested module, an `as` alias on a nested module's claim, and the ancestor rule (a
+nested module reaching its enclosing module's internals).
 --FILE--
 <?php
 $dir = __DIR__ . '/mod133_tmp';
@@ -73,15 +73,10 @@ foreach (['manifest','secret','deep3','deep3sub','ui','legacy','probe'] as $f) {
     require "$dir/$f.php";
 }
 
-echo "3 levels, canonical  : ", get_class((new A\B\C\D\Plain())->me()), "\n";
+echo "3 levels             : ", get_class((new A\B\C\D\Plain())->me()), "\n";
 echo "3 levels + sub-ns    : ", get_class((new A\B\C\D\Deep())->me()), "\n";
-echo "3 levels, namespaced : ", class_exists('A\B\C\D\Plain', false) ? 'resolves' : 'MISSING', "\n";
-echo "sub-ns,   namespaced : ", class_exists('A\B\C\D\Sub\Deep', false) ? 'resolves' : 'MISSING', "\n";
-echo "`as` alias canonical : ", get_class(new A\B\C\Old()), "\n";
+echo "`as` alias           : ", get_class(new A\B\C\Old()), "\n";
 echo "plain member         : ", get_class(new A\B\C\Button()), "\n";
-echo "both namespaced      : ",
-    (class_exists('A\B\C\Ui\Button', false) && class_exists('A\B\C\Legacy\Button', false))
-        ? 'resolve' : 'MISSING', "\n";
 echo "ancestor internal    : ", A\B\C\Probe::ancestorInternal(), "\n";
 echo "outside is denied    : ";
 try { A\B\Secret::tag(); echo "LEAKED\n"; } catch (\Error $e) { echo "denied\n"; }
@@ -93,12 +88,9 @@ foreach (glob($dir . '/*.php') as $f) { @unlink($f); }
 @rmdir($dir);
 ?>
 --EXPECT--
-3 levels, canonical  : A\B\C\D\Plain
+3 levels             : A\B\C\D\Plain
 3 levels + sub-ns    : A\B\C\D\Sub\Deep
-3 levels, namespaced : resolves
-sub-ns,   namespaced : resolves
-`as` alias canonical : A\B\C\Legacy\Button
+`as` alias           : A\B\C\Legacy\Button
 plain member         : A\B\C\Ui\Button
-both namespaced      : resolve
 ancestor internal    : b-secret
 outside is denied    : denied

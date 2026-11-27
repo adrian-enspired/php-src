@@ -1,5 +1,5 @@
 --TEST--
-Module constants: member-file constants — canonical identity, projection, claims, gating
+Module constants: member-file constants — namespaced names, claims, gating
 --FILE--
 <?php
 $dir = __DIR__ . '/mod121_tmp';
@@ -36,7 +36,6 @@ require $dir . '/consts.php';
 var_dump(Cfg\RATE);
 var_dump(\Cfg\RATE);
 var_dump(constant('Cfg\RATE'));
-var_dump(constant('Cfg\RATE'));
 var_dump(Cfg\INLINE_RATE);
 
 // in-module use
@@ -62,7 +61,6 @@ $dir = __DIR__ . '/mod121_tmp';
 @rmdir($dir);
 ?>
 --EXPECT--
-float(0.15)
 float(0.15)
 float(0.15)
 float(0.15)

@@ -16,7 +16,7 @@ module Z {
 }
 
 // The module's FQMN is X\Y\Z.
-var_dump(class_exists('X\Y\Z\C'));   // canonical "::" boundary key
+var_dump(class_exists('X\Y\Z\C'));   // member of module X\Y\Z
 var_dump(class_exists('X\Y\C'));      // NOT a plain namespace path
 var_dump(class_exists('X\Y\X\Y\Z\C')); // NOT double-prefixed by the namespace
 
