@@ -407,6 +407,7 @@ void zend_file_context_begin(zend_file_context *prev_context) /* {{{ */
 	FC(current_module_container_len) = 0;
 	FC(current_module_maybe_nested) = false;
 	FC(module_block_consts) = NULL;
+	FC(module_backing_ce) = NULL;
 	FC(in_module_block) = false;
 	FC(declarables).ticks = 0;
 	zend_hash_init(&FC(seen_symbols), 8, NULL, NULL, 0);
@@ -1424,6 +1425,17 @@ ZEND_API zend_result do_bind_function(zend_function *func, const zval *lcname) /
 }
 /* }}} */
 
+static ZEND_COLD ZEND_NORETURN void zend_module_name_clash_error(
+		const zend_string *name, const zend_class_entry *existing_ce)
+{
+	zend_error_noreturn(E_COMPILE_ERROR,
+		"Cannot declare module \"%s\": %s with that name already exists",
+		ZSTR_VAL(name),
+		(existing_ce->ce_flags & ZEND_ACC_INTERFACE) ? "an interface"
+		: (existing_ce->ce_flags & ZEND_ACC_TRAIT) ? "a trait"
+		: (existing_ce->ce_flags & ZEND_ACC_ENUM) ? "an enum" : "a class");
+}
+
 ZEND_API zend_class_entry *zend_bind_class_in_slot(
 		zval *class_table_slot, const zval *lcname, zend_string *lc_parent_name)
 {
@@ -1440,6 +1452,9 @@ ZEND_API zend_class_entry *zend_bind_class_in_slot(
 	if (UNEXPECTED(!success)) {
 		zend_class_entry *old_class = zend_hash_find_ptr(EG(class_table), Z_STR_P(lcname));
 		ZEND_ASSERT(old_class);
+		if ((ce->ce_flags2 & ZEND_ACC2_MODULE) && !(old_class->ce_flags2 & ZEND_ACC2_MODULE)) {
+			zend_module_name_clash_error(ce->name, old_class);
+		}
 		zend_class_redeclaration_error(E_COMPILE_ERROR, old_class);
 		return NULL;
 	}
@@ -10578,6 +10593,7 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 	ce->ce_flags |= decl->flags;
 	if (decl->attr & ZEND_CLASS_DECL_MODULE) {
 		ce->ce_flags2 |= ZEND_ACC2_MODULE;
+		FC(module_backing_ce) = ce;
 	}
 	if (FC(current_member_internal)) {
 		ce->ce_flags2 |= ZEND_ACC2_MODULE_INTERNAL;
@@ -11608,6 +11624,11 @@ ZEND_API zend_constant *zend_declare_module_const_runtime(zend_string *name, zva
  * lookup. */
 ZEND_API zend_constant *zend_module_materialize_constant(const char *name, size_t len, bool autoload)
 {
+	/* Not while preloading links: the preload request's constants are already destroyed. */
+	if (UNEXPECTED((CG(compiler_options) & ZEND_COMPILE_PRELOAD)
+	 && (EG(flags) & EG_FLAGS_IN_SHUTDOWN))) {
+		return NULL;
+	}
 	if (len && name[0] == '\\') {
 		name++;
 		len--;
@@ -11857,12 +11878,7 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 	zend_class_entry *existing_ce = zend_hash_find_ptr(CG(class_table), lc_name);
 	if (existing_ce && !(existing_ce->ce_flags2 & ZEND_ACC2_MODULE)) {
 		zend_string_release(lc_name);
-		zend_error_noreturn(E_COMPILE_ERROR,
-			"Cannot declare module \"%s\": %s with that name already exists",
-			ZSTR_VAL(name),
-			(existing_ce->ce_flags & ZEND_ACC_INTERFACE) ? "an interface"
-			: (existing_ce->ce_flags & ZEND_ACC_TRAIT) ? "a trait"
-			: (existing_ce->ce_flags & ZEND_ACC_ENUM) ? "an enum" : "a class");
+		zend_module_name_clash_error(name, existing_ce);
 	}
 	zend_string_release(lc_name);
 
@@ -12080,6 +12096,7 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 				ZEND_ACC_EXPLICIT_ABSTRACT_CLASS, ast->lineno, NULL,
 				backing_name, NULL, NULL, backing_stmts, NULL, NULL);
 			backing->attr = ZEND_CLASS_DECL_MODULE;
+			FC(module_backing_ce) = NULL;
 			zend_compile_top_stmt(backing);
 			zend_string_release(backing_name);
 		}
@@ -12096,9 +12113,8 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 
 		/* Module attributes resolve in the enclosing scope, not the module. */
 		if (ast->child[2]) {
-			zend_string *lc_backing = zend_string_tolower(name);
-			zend_class_entry *bce = zend_hash_find_ptr(CG(class_table), lc_backing);
-			zend_string_release(lc_backing);
+			zend_class_entry *bce = FC(module_backing_ce);
+			FC(module_backing_ce) = NULL;
 			ZEND_ASSERT(bce && (bce->ce_flags2 & ZEND_ACC2_MODULE));
 			zend_class_entry *prev_ce = CG(active_class_entry);
 			CG(active_class_entry) = bce;

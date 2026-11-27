@@ -119,6 +119,8 @@ typedef struct _zend_file_context {
 	uint32_t current_module_container_len;
 	bool current_module_maybe_nested;
 	HashTable *module_block_consts;
+	/* Not found by name without execution (opcache_compile_file()): only under its RTD key. */
+	zend_class_entry *module_backing_ce;
 	bool current_member_internal;
 	bool in_module_block;
 

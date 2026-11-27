@@ -1,5 +1,5 @@
 --TEST--
-Module functions: inline `function` in the module block — default public, module-only (no projection)
+Module functions: inline `function` in the module block — default public, named in the module's namespace
 --FILE--
 <?php
 module Billing {

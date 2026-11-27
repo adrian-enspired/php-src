@@ -1,5 +1,5 @@
 --TEST--
-Modules: module-level constants live on a non-instantiable backing class (M::C / module::C)
+Modules: module-level constants live on a non-instantiable backing class (M\C / module::C)
 --FILE--
 <?php
 module Billing {

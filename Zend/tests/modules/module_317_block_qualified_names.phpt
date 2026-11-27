@@ -19,7 +19,6 @@ module M {
                 (new Sub\X)::class,
                 (new module::Sub\X)::class,
                 (new \N\M\Sub\X)::class,
-                (new \N\M\Sub\X)::class,
                 Sub\X::class,
             ];
         }
@@ -38,7 +37,7 @@ $dir = __DIR__ . '/m317_tmp';
 @rmdir($dir);
 ?>
 --EXPECT--
-array(5) {
+array(4) {
   [0]=>
   string(9) "N\M\Sub\X"
   [1]=>
@@ -46,7 +45,5 @@ array(5) {
   [2]=>
   string(9) "N\M\Sub\X"
   [3]=>
-  string(9) "N\M\Sub\X"
-  [4]=>
   string(9) "N\M\Sub\X"
 }

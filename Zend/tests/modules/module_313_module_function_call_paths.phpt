@@ -1,5 +1,5 @@
 --TEST--
-Modules: M::f() compiles to a direct call and "M::f" strings resolve from the function table; gates still apply
+Modules: module functions are gated on direct calls and string callables alike
 --FILE--
 <?php
 module M {

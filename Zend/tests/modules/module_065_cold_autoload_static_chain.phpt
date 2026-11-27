@@ -1,5 +1,5 @@
 --TEST--
-Modules: cold-autoload static-access chains (Module::Member::CONST/method/prop/::class) resolve
+Modules: cold static access to module members (M\C::CONST / method / prop / ::class) autoloads the module
 --FILE--
 <?php
 $dir = __DIR__ . '/csc_tmp';

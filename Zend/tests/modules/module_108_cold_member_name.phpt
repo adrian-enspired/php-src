@@ -1,11 +1,11 @@
 --TEST--
-Modules (C): cold access by flat MEMBER NAME resolves via the n-tier member-name map
+Modules (C): cold access by flat MEMBER NAME resolves via the module's claims
 --DESCRIPTION--
-A sub-namespaced member's flat member name (Vendor\User\Checker) drops the sub-namespace, so the
-naive "::"->"\" transform (Vendor\User\Checker) would miss the member file (at
-Vendor\User\Auth\Checker). After tier-1 loads the module, the n-tier consults the module's
-member-name -> namespaced-name map to autoload the right file. A root member (member name ==
-canonical) needs no map (the naive transform already lands right). Internal members stay gated.
+A sub-namespaced member's flat member name (Vendor\User\Checker) drops the sub-namespace, so
+autoloading it by that name would miss the member file (at Vendor\User\Auth\Checker). On the
+miss, the module is found among the name's prefixes and loaded, and its claims map the member
+name to the class name, which autoloads the right file. A root member (member name == class
+name) is found directly. Internal members stay gated.
 --FILE--
 <?php
 $dir = __DIR__ . '/mod108';

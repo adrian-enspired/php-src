@@ -30,9 +30,9 @@ sort($fns);
 print_r($fns);
 
 var_dump($r->getSymbolVisibility('Refl\x'));
-var_dump($r->getSymbolVisibility('Refl::hidden'));
-var_dump($r->getSymbolVisibility('Refl::inl'));
-var_dump($r->getSymbolVisibility('Refl::RATE'));
+var_dump($r->getSymbolVisibility('Refl\hidden'));
+var_dump($r->getSymbolVisibility('Refl\inl'));
+var_dump($r->getSymbolVisibility('Refl\RATE'));
 
 $rf = new ReflectionFunction('Refl\x');
 var_dump($rf->name);

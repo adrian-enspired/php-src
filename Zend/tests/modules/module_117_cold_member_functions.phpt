@@ -27,7 +27,6 @@ require $dir . '/funcs.php';
 
 var_dump(ColdFn\pf());
 try { ColdFn\sf(); echo "LEAK\n"; } catch (\Error $e) { echo $e->getMessage(), "\n"; }
-var_dump(\ColdFn\pf());
 var_dump(ColdFn\KPUB);
 try { $x = \ColdFn\KSEC; echo "LEAK\n"; } catch (\Error $e) { echo $e->getMessage(), "\n"; }
 ?>
@@ -41,6 +40,5 @@ $dir = __DIR__ . '/mod117_tmp';
 --EXPECT--
 string(9) "cold:s-ks"
 Cannot call internal module function ColdFn\sf() from outside its module
-string(9) "cold:s-ks"
 string(2) "kp"
 Cannot access internal module constant ColdFn\KSEC from outside its module

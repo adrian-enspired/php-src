@@ -12,7 +12,6 @@ if (substr(PHP_OS, 0, 3) == 'WIN') die('skip not for Windows');
 --FILE--
 <?php
 var_dump(PreFn\x());
-var_dump(\PreFn\x());
 var_dump(PreFn\inl());
 var_dump(function_exists('PreFn\inl'));
 
@@ -25,7 +24,6 @@ sort($fns);
 print_r($fns);
 ?>
 --EXPECT--
-string(3) "x:s"
 string(3) "x:s"
 string(3) "inl"
 bool(true)

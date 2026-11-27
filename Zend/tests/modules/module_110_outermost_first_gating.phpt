@@ -1,8 +1,8 @@
 --TEST--
 Modules (C): access gating walks boundaries outermost-first and short-circuits
 --DESCRIPTION--
-To reach A::B::C the accessor crosses each "::" boundary in order — "does A expose B?" is asked
-BEFORE "does B expose C?", and the first denial wins (exactly like the n-tier autoload walk). So a
+To reach A\B\C the accessor crosses each module boundary in order — "does A expose B?" is asked
+BEFORE "does B expose C?", and the first denial wins. So a
 PUBLIC member of an INTERNAL nested module is unreachable from outside: it is denied at the OUTER
 boundary and the public leaf is never consulted. A member of a PUBLIC nested module is gated only
 by its own visibility. A nested module never decides its own visibility — its container does.

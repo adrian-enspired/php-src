@@ -1,5 +1,5 @@
 --TEST--
-Modules: chained "::" respects internal (member class and a member's internal method)
+Modules: static access respects internal (internal member class, and a member's internal method)
 --FILE--
 <?php
 module M {
