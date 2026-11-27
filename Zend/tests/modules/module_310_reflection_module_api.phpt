@@ -39,7 +39,8 @@ foreach (['I', 'V\M\I', 'P', 'T', 'f', 'g', 'C', 'S', 'N', 'V\M\S', 'Nope', 'N\D
 $n = $m->getModules()['V\M\N'];
 var_dump($n->getName(), $n->getShortName(), $n->getNamespaceName(), $n->getParentModule()->getName(), $n->getClassNames());
 var_dump((new \ReflectionClass('V\M\I'))->isModuleInternal(), (new \ReflectionClass('V\M\P'))->isModuleInternal(), (new \ReflectionClass('V\M\N\Deep'))->getModule()->name, (new \ReflectionClass('V\M\P'))->getModule()->name, (new \ReflectionClass('V\Tag'))->getModule());
-var_dump((new \ReflectionClass('V\M\N'))->isModuleInternal(), (new \ReflectionClass('V\M'))->isModuleInternal());
+// A module is not a class: ReflectionClass rejects it (its visibility is the parent's getSymbolVisibility()).
+foreach (['V\M\N', 'V\M'] as $n) { try { new \ReflectionClass($n); echo "LEAK\n"; } catch (\ReflectionException $e) { echo $e->getMessage(), "\n"; } }
 var_dump((new \ReflectionFunction('V\M\f'))->isModuleInternal(), (new \ReflectionFunction('V\M\g'))->isModuleInternal(), (new \ReflectionFunction('V\M\f'))->getModule()->name, (new \ReflectionFunction('strlen'))->getModule());
 var_dump(array_map(fn($a) => [$a->getName(), $a->getArguments()], $m->getAttributes()));
 var_dump($m instanceof \Reflector);
@@ -138,8 +139,8 @@ bool(false)
 string(5) "V\M\N"
 string(3) "V\M"
 NULL
-bool(true)
-bool(false)
+Class "V\M\N" does not exist
+Class "V\M" does not exist
 bool(true)
 bool(false)
 string(3) "V\M"
