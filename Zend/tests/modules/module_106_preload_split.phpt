@@ -1,5 +1,5 @@
 --TEST--
-Modules (C): preloaded SPLIT member is reachable by all three names and gated, registry-free
+Modules (C): preloaded SPLIT member is reachable by its name and member name, and gated, registry-free
 --EXTENSIONS--
 opcache
 --INI--

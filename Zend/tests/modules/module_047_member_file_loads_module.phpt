@@ -2,7 +2,7 @@
 Modules: autoloading a member file loads its module first (names the autoloader sees)
 --DESCRIPTION--
 A member is autoloaded by its own name; its membership directive then loads the module's
-definition. (This test used to cover the removed "::"->"\" autoload-name transform.)
+definition.
 --FILE--
 <?php
 $dir = __DIR__ . '/al47_tmp';

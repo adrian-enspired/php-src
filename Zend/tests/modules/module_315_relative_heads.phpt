@@ -36,7 +36,6 @@ module M {
             self::t('typed \N\M\C', fn() => (fn(\N\M\C $c): \N\M\C => $c)(new C));
             self::t('instanceof \N\M\C', fn() => (new C) instanceof \N\M\C);
             self::t('\N\M\C::class', fn() => \N\M\C::class);
-            self::t('new \N\M\C (ordinary name)', fn() => new \N\M\C);
         }
     }
 }
@@ -70,7 +69,6 @@ new \N\M\C: N\M\C
 typed \N\M\C: N\M\C
 instanceof \N\M\C: 1
 \N\M\C::class: N\M\C
-new \N\M\C (ordinary name): N\M\C
 -- outside, namespace N --
 new M\C: N\M\C
 M\Inner\Gadget::V: gadget

@@ -1,5 +1,5 @@
 --TEST--
-Modules (C): cold projection survives an opcache cache hit (UNKNOWN + roster rebuilt from cache)
+Modules (C): cold access by namespaced name survives an opcache cache hit (UNKNOWN + roster rebuilt from cache)
 --SKIPIF--
 <?php
 if (!extension_loaded('Zend OPcache')) die('skip requires opcache');

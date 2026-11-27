@@ -19,14 +19,13 @@ module Outer {
 echo Outer\OV, "\n";
 var_dump(new Outer\Widget instanceof Outer\Widget);
 
-// The nested module is canonically "Outer\Inner" (module boundary is "::").
+// The nested module is named "Outer\Inner".
 var_dump((new ReflectionModule("Outer\Inner"))->getName() === "Outer\Inner");
 
-// Nested module-level members via chained "::"
+// Nested module-level members
 echo Outer\Inner\IV, "\n";
 
-// Nested member class: static access via chain, and direct instantiation through
-// the multi-"::" class reference "new Outer\Inner\Gadget".
+// Nested member class: static access and instantiation.
 echo Outer\Inner\Gadget::tag(), "\n";
 echo (new Outer\Inner\Gadget)->who(), "\n";
 

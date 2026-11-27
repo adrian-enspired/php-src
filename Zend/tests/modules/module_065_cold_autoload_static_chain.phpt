@@ -1,11 +1,11 @@
 --TEST--
-Modules: cold-autoload static-access chains (Module::Member::CONST/method/prop/::class) resolve
+Modules: cold static access to module members (M\C::CONST / method / prop / ::class) autoloads the module
 --FILE--
 <?php
 $dir = __DIR__ . '/csc_tmp';
 @mkdir($dir);
 
-// Module definition (Tier-1 target) with inline members, a nested module, a split-file
+// Module definition with inline members, a nested module, a split-file
 // member, and an internal member. Written to disk so it is reachable ONLY via autoload.
 file_put_contents("$dir/Shop.def.php", <<<'PHP'
 <?php
@@ -41,7 +41,7 @@ echo Shop\Money::$scale, "\n";           // member static property
 echo Shop\Money::class, "\n";            // ::class on a chain
 echo Shop\Tax\Rate::STANDARD, "\n";     // depth-3 nested member constant
 echo Shop\Tax\Rate::label(), "\n";      // depth-3 nested static method
-echo Shop\Line::KIND, "\n";              // split-file member (two-tier autoload) via chain
+echo Shop\Line::KIND, "\n";              // split-file member (autoloaded by its name)
 echo Shop\Line::make(), "\n";
 echo Shop\Secret::class, "\n";           // identity of an internal member is ungated
 

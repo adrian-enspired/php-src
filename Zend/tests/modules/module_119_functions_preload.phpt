@@ -14,9 +14,8 @@ if (substr(PHP_OS, 0, 3) == 'WIN') die('skip not for Windows');
 /* PreFn was PRELOADED; this request never requires its files, so the alias-registration ops
  * never re-run. Every call resolves off the persisted function-table entries; visibility is
  * baked on fn_flags, so gating works with an EMPTY per-request module registry. */
-var_dump(PreFn\x());               // member-file fn, claimed public, via M::
-var_dump(\PreFn\x());               // projected namespaced name (persisted alias key)
-var_dump(PreFn\inl());             // inline fn (canonical key only)
+var_dump(PreFn\x());               // member-file fn, claimed public
+var_dump(PreFn\inl());             // inline fn
 var_dump(function_exists('PreFn\inl'));   // an inline module function's name is namespaced too
 
 try { PreFn\sec(); echo "LEAK\n"; } catch (\Error $e) { echo $e->getMessage(), "\n"; }
@@ -28,7 +27,6 @@ sort($fns);
 print_r($fns);
 ?>
 --EXPECT--
-string(3) "x:s"
 string(3) "x:s"
 string(3) "inl"
 bool(true)

@@ -1,12 +1,12 @@
 --TEST--
-Modules: the ancestor test respects the "::" boundary — a shared name prefix is not containment
+Modules: the ancestor test respects the "\" boundary — a shared name prefix is not containment
 --DESCRIPTION--
-The ancestor-or-self test is a prefix comparison over canonical module paths, so it must
-only match on a "::" boundary. Module "X\Foo" is NOT an ancestor of the unrelated module
+The ancestor-or-self test compares module paths by prefix, so it must only match on a "\"
+boundary. Module "X\Foo" is NOT an ancestor of the unrelated module
 "X\Foober" even though its path is a leading substring, and top-level "M" is not an
 ancestor of "MX". Without the boundary check these would silently gain access to each
 other's internals. Only one byte need be tested: a module path is identifiers joined by
-"::", and an identifier cannot contain ':'.
+"\", and an identifier cannot contain '\'.
 --FILE--
 <?php
 module X {

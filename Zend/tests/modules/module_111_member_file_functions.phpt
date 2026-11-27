@@ -1,5 +1,5 @@
 --TEST--
-Module functions: member-file functions — canonical identity, projection, claims, gating
+Module functions: member-file functions — namespaced names, claims, gating
 --FILE--
 <?php
 $dir = __DIR__ . '/mod111_tmp';
@@ -18,7 +18,7 @@ file_put_contents($dir . '/functions.php', <<<'PHP'
 <?php
 module Vendor\Package\Feature;
 
-// unclaimed -> internal; canonical Vendor\Package\Feature\f; namespaced ...\Feature\f
+// unclaimed -> internal; named Vendor\Package\Feature\f
 function f(): string { return "f:" . x(); }          // bare same-module call (ns fallback)
 // claimed public
 function x(): string { return "x"; }
@@ -38,9 +38,8 @@ require $dir . '/manifest.php';
 require $dir . '/functions.php';
 require $dir . '/widget.php';
 
-// public function, all four spellings from outside
+// public function, from outside
 var_dump(Vendor\Package\Feature\x());
-var_dump(\Vendor\Package\Feature\x());
 $w = new Vendor\Package\Feature\Widget();
 
 // internal function, reachable from inside by every route
@@ -48,10 +47,8 @@ var_dump($w->viaBare());
 var_dump($w->viaModule());
 var_dump($w->viaCanonical());
 
-// internal function, gated from outside on every route
+// internal function, gated from outside
 try { Vendor\Package\Feature\f(); echo "LEAK\n"; }
-catch (\Error $e) { echo $e->getMessage(), "\n"; }
-try { \Vendor\Package\Feature\f(); echo "LEAK\n"; }
 catch (\Error $e) { echo $e->getMessage(), "\n"; }
 
 // observable but gated
@@ -68,11 +65,9 @@ $dir = __DIR__ . '/mod111_tmp';
 ?>
 --EXPECT--
 string(1) "x"
-string(1) "x"
 string(3) "f:x"
 string(3) "f:x"
 string(3) "f:x"
-Cannot call internal module function Vendor\Package\Feature\f() from outside its module
 Cannot call internal module function Vendor\Package\Feature\f() from outside its module
 bool(true)
 bool(true)

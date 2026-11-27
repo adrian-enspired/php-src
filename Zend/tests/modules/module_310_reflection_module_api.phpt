@@ -24,9 +24,15 @@ module M {
 }
 namespace G;
 $m = new \ReflectionModule('\V\M');
-echo $m;
+// Functions are listed in function-table order, which preloading changes: sort them.
+function sorted(array $a): array { sort($a); return $a; }
+echo preg_replace_callback('/(?:^    \w+ function .*\n)+/m', function ($f) {
+    $lines = explode("\n", rtrim($f[0], "\n"));
+    usort($lines, fn($a, $b) => strcmp(strrchr($a, ' '), strrchr($b, ' ')));
+    return implode("\n", $lines) . "\n";
+}, (string) $m);
 var_dump($m->getName(), $m->getShortName(), $m->getNamespaceName(), $m->inNamespace(), $m->getParentModule(), $m->getStartLine(), $m->getEndLine());
-var_dump(array_map(fn($o) => get_class($o), $m->getClasses()), $m->getClassNames(), $m->getInterfaceNames(), $m->getTraitNames(), $m->getEnumNames(), $m->getModuleNames(), $m->getFunctionNames());
+var_dump(array_map(fn($o) => get_class($o), $m->getClasses()), $m->getClassNames(), $m->getInterfaceNames(), $m->getTraitNames(), $m->getEnumNames(), $m->getModuleNames(), sorted($m->getFunctionNames()));
 var_dump(get_class($m->getEnums()['V\M\E']), get_class($m->getModules()['V\M\N']), get_class($m->getFunctions()['V\M\f']));
 var_dump($m->getConstants());
 foreach (['I', 'V\M\I', 'P', 'T', 'f', 'g', 'C', 'S', 'N', 'V\M\S', 'Nope', 'N\Deep'] as $n) { try { echo "$n: ", $m->getSymbolVisibility($n), " ", var_export($m->hasMember($n), true), "\n"; } catch (\Throwable $e) { echo $e->getMessage(), "\n"; } }

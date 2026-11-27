@@ -1,11 +1,11 @@
 --TEST--
-Modules (C): cold access by flat MEMBER NAME resolves via the n-tier member-name map
+Modules (C): cold access by flat MEMBER NAME resolves via the module's claims
 --DESCRIPTION--
-A sub-namespaced member's flat member name (Vendor\User\Checker) drops the sub-namespace, so the
-naive "::"->"\" transform (Vendor\User\Checker) would miss the member file (at
-Vendor\User\Auth\Checker). After tier-1 loads the module, the n-tier consults the module's
-member-name -> namespaced-name map to autoload the right file. A root member (member name ==
-canonical) needs no map (the naive transform already lands right). Internal members stay gated.
+A sub-namespaced member's flat member name (Vendor\User\Checker) drops the sub-namespace, so
+autoloading it by that name would miss the member file (at Vendor\User\Auth\Checker). On the
+miss, the module is found among the name's prefixes and loaded, and its claims map the member
+name to the class name, which autoloads the right file. A root member (member name == class
+name) is found directly. Internal members stay gated.
 --FILE--
 <?php
 $dir = __DIR__ . '/mod108';
@@ -42,10 +42,10 @@ spl_autoload_register(function (string $n) use ($dir): void {
     if ($n === 'Vendor\\User\\Root')          { require "$dir/root.php";     return; }
 });
 
-// COLD by member name (sub-namespaced): resolves via the member-name -> namespaced-name map.
+// COLD by member name (sub-namespaced): resolves via the module's claims.
 echo (new Vendor\User\Checker())->tag(), "\n";   // chk
 echo (new Vendor\User\Checker())::class, "\n";    // Vendor\User\Auth\Checker (canonical identity)
-// COLD by member name (root member): the naive transform already lands right.
+// COLD by member name (root member): the member name is the class name.
 echo (new Vendor\User\Root())->tag(), "\n";       // root
 // An internal member reached by its member name is gated.
 try { new Vendor\User\Hidden(); echo "LEAK\n"; } catch (\Error $e) { echo "gated\n"; }

@@ -432,6 +432,7 @@ void zend_file_context_begin(zend_file_context *prev_context) /* {{{ */
 	FC(current_module_container_len) = 0;
 	FC(current_module_maybe_nested) = false;
 	FC(module_block_consts) = NULL;
+	FC(module_backing_ce) = NULL;
 	FC(in_module_block) = false;
 	FC(declarables).ticks = 0;
 	zend_hash_init(&FC(seen_symbols), 8, NULL, NULL, 0);
@@ -1484,6 +1485,20 @@ ZEND_API zend_result do_bind_function(zend_function *func, const zval *lcname) /
 }
 /* }}} */
 
+/* PHP Modules: modules and class-likes share one symbol space. Raised at compile time when
+ * the class is already known, else when the module's backing class is bound (the class is
+ * only declared at run time when compiled without execution, e.g. for preloading). */
+static ZEND_COLD ZEND_NORETURN void zend_module_name_clash_error(
+		const zend_string *name, const zend_class_entry *existing_ce)
+{
+	zend_error_noreturn(E_COMPILE_ERROR,
+		"Cannot declare module \"%s\": %s with that name already exists",
+		ZSTR_VAL(name),
+		(existing_ce->ce_flags & ZEND_ACC_INTERFACE) ? "an interface"
+		: (existing_ce->ce_flags & ZEND_ACC_TRAIT) ? "a trait"
+		: (existing_ce->ce_flags & ZEND_ACC_ENUM) ? "an enum" : "a class");
+}
+
 ZEND_API zend_class_entry *zend_bind_class_in_slot(
 		zval *class_table_slot, const zval *lcname, zend_string *lc_parent_name)
 {
@@ -1500,6 +1515,9 @@ ZEND_API zend_class_entry *zend_bind_class_in_slot(
 	if (UNEXPECTED(!success)) {
 		zend_class_entry *old_class = zend_hash_find_ptr(EG(class_table), Z_STR_P(lcname));
 		ZEND_ASSERT(old_class);
+		if ((ce->ce_flags2 & ZEND_ACC2_MODULE) && !(old_class->ce_flags2 & ZEND_ACC2_MODULE)) {
+			zend_module_name_clash_error(ce->name, old_class);
+		}
 		zend_class_redeclaration_error(E_COMPILE_ERROR, old_class);
 		return NULL;
 	}
@@ -10691,6 +10709,7 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 	ce->ce_flags |= decl->flags;
 	if (decl->attr & ZEND_CLASS_DECL_MODULE) {
 		ce->ce_flags2 |= ZEND_ACC2_MODULE;
+		FC(module_backing_ce) = ce;
 	}
 	/* PHP Modules: mark an internal member (CE-resident internal-ness). This covers
 	 * both an internal member class and the backing class of an internal *nested*
@@ -11852,6 +11871,13 @@ ZEND_API zend_constant *zend_declare_module_const_runtime(zend_string *name, zva
  * registered, or NULL (none; or an exception, e.g. from evaluating its value). */
 ZEND_API zend_constant *zend_module_materialize_constant(const char *name, size_t len, bool autoload)
 {
+	/* Not while preloading links its classes: that runs after the preload request's
+	 * constants were destroyed, and one registered then would outlive its memory. The
+	 * class constant referring to it stays unresolved and resolves on first use. */
+	if (UNEXPECTED((CG(compiler_options) & ZEND_COMPILE_PRELOAD)
+	 && (EG(flags) & EG_FLAGS_IN_SHUTDOWN))) {
+		return NULL;
+	}
 	if (len && name[0] == '\\') {
 		name++;
 		len--;
@@ -12170,12 +12196,7 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 	zend_class_entry *existing_ce = zend_hash_find_ptr(CG(class_table), lc_name);
 	if (existing_ce && !(existing_ce->ce_flags2 & ZEND_ACC2_MODULE)) {
 		zend_string_release(lc_name);
-		zend_error_noreturn(E_COMPILE_ERROR,
-			"Cannot declare module \"%s\": %s with that name already exists",
-			ZSTR_VAL(name),
-			(existing_ce->ce_flags & ZEND_ACC_INTERFACE) ? "an interface"
-			: (existing_ce->ce_flags & ZEND_ACC_TRAIT) ? "a trait"
-			: (existing_ce->ce_flags & ZEND_ACC_ENUM) ? "an enum" : "a class");
+		zend_module_name_clash_error(name, existing_ce);
 	}
 	zend_string_release(lc_name);
 
@@ -12485,6 +12506,7 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 			/* The backing class carries NO self-visibility: a module's external visibility is its
 			 * container's decision, recorded in the container's member table and resolved there by
 			 * the access gate. The signal is left cleared. */
+			FC(module_backing_ce) = NULL;
 			zend_compile_top_stmt(backing);
 			zend_string_release(backing_name);
 		}
@@ -12507,12 +12529,10 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 		 * scope, lexically before "module Foo { … }", so their class names must resolve
 		 * there — not module-relative. Compile them onto the backing class now that
 		 * current_module has been restored to the enclosing scope, with target
-		 * ZEND_ATTRIBUTE_TARGET_MODULE. The backing class was early-bound during the
-		 * compile above, so it is resolvable by its (plain) name. */
+		 * ZEND_ATTRIBUTE_TARGET_MODULE, onto the backing class the compile above created. */
 		if (ast->child[2]) {
-			zend_string *lc_backing = zend_string_tolower(name);
-			zend_class_entry *bce = zend_hash_find_ptr(CG(class_table), lc_backing);
-			zend_string_release(lc_backing);
+			zend_class_entry *bce = FC(module_backing_ce);
+			FC(module_backing_ce) = NULL;
 			ZEND_ASSERT(bce && (bce->ce_flags2 & ZEND_ACC2_MODULE));
 			zend_class_entry *prev_ce = CG(active_class_entry);
 			CG(active_class_entry) = bce;

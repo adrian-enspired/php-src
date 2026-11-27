@@ -1,5 +1,5 @@
 --TEST--
-Modules: manifest block declares classes under the canonical "::" boundary key
+Modules: a module block declares classes named in the module's namespace
 --FILE--
 <?php
 namespace Vendor;
@@ -11,11 +11,9 @@ module User {
     public class GuestUser {}
 }
 
-// Module-owned classes are reachable by their canonical FQN (single "::" at the
-// module boundary), and by their ordinary namespaced name.
+// Module members are named in the module's namespace.
 var_dump(class_exists('Vendor\User\Profile'));
 var_dump(class_exists('Vendor\User\GuestUser'));
-var_dump(class_exists('Vendor\User\Profile'));
 
 $c = 'Vendor\User\Profile';
 $o = new $c('adrian');
@@ -24,7 +22,6 @@ echo $o::class, "\n";
 echo get_class($o), "\n";
 ?>
 --EXPECT--
-bool(true)
 bool(true)
 bool(true)
 string(6) "adrian"

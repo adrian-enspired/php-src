@@ -1,11 +1,11 @@
 --TEST--
-Modules: the public-surface check walks the "::" chain outermost-first
+Modules: the public-surface check walks the module nesting outermost-first
 --DESCRIPTION--
 Reachability of a chained name is decided from the OUTERMOST name downward, and the first
 non-public link short-circuits: once a container is unreachable, nothing beneath it is
 reachable either, whatever the inner declarations say.
 
-Checking only the last link passes "M::N::C" when C is public in N but N is internal to M --
+Checking only the last link passes "M\N\C" when C is public in N but N is internal to M --
 publishing a type no caller can name. The diagnostic must name the link that actually failed
 (N in M), not the leaf.
 --FILE--

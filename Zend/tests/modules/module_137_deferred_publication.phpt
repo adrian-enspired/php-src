@@ -1,7 +1,7 @@
 --TEST--
 Modules: an undecidable public return type is checked at first return, on the DECLARATION
 --DESCRIPTION--
-A bare reference in a membership file resolves to the projection form, which is deliberately
+A bare reference in a membership file resolves namespace-relatively, which is deliberately
 ambiguous: it may name an unclaimed member (internal) or an ordinary class in a namespace that
 matches the module name (public). Only the resolved class entry separates them, so the
 publication check is deferred to first return.

@@ -2,8 +2,8 @@
 Modules (C1): coupled member-file naming, namespace-relative references, use-aliases, module-first
 --DESCRIPTION--
 Decision C, increment 1 (naming + ordering). `module X\Y\Z;` seeds the file's base namespace; a
-member is canonically M::<sub>\<tail> and projects M\<sub>\<tail>; references inside a member file
-resolve namespace-relatively (projection form); `use` aliases resolve to their imported FQN; a
+member is named M\<sub>\<tail>; references inside a member file
+resolve namespace-relatively; `use` aliases resolve to their imported FQN; a
 membership file must be module-first. Claims are still B-style in C1, so only ROOT members are
 exercised for visibility; the namespaced member is checked for naming/identity (it is
 internal-by-default until C2 reworks claims).
@@ -28,7 +28,7 @@ file_put_contents("$dir/C.php", <<<'PHP'
 module X\Y\Z;
 class C {
     public function tag(): string { return "C"; }
-    public function makeD(): object { return new D(); }   // bare ref -> projection X\Y\Z\D
+    public function makeD(): object { return new D(); }   // bare ref -> X\Y\Z\D
 }
 PHP);
 file_put_contents("$dir/D.php", "<?php\nmodule X\\Y\\Z;\nclass D { public function tag(): string { return 'D'; } }\n");
@@ -51,20 +51,17 @@ require "$dir/U.php";
 require "$dir/K.php";
 
 echo "-- root member naming + sibling reference --\n";
-var_dump(class_exists('X\Y\Z\C'));                 // canonical
-var_dump(class_exists('X\Y\Z\C'));                   // projection
+var_dump(class_exists('X\Y\Z\C'));
 echo (new X\Y\Z\C)->tag(), "\n";                    // C
-echo (new X\Y\Z\C)::class, "\n";                    // X\Y\Z\C  (canonical reported)
-echo (new X\Y\Z\C)->makeD()->tag(), "\n";           // D  (bare ref resolved via projection)
-echo (new \X\Y\Z\C)->tag(), "\n";                    // C  (reached via projection)
+echo (new X\Y\Z\C)::class, "\n";                    // X\Y\Z\C
+echo (new X\Y\Z\C)->makeD()->tag(), "\n";           // D  (bare ref resolved namespace-relatively)
 
 echo "-- use alias resolves to the imported FQN --\n";
 echo (new X\Y\Z\U)->make()->who(), "\n";            // ext
 echo (new X\Y\Z\U)->make()::class, "\n";            // Ext\Thing
 
-echo "-- namespaced member: canonical + projection resolve, gated internal in C1 --\n";
-var_dump(class_exists('X\Y\Z\N\K'));                 // its name (carries the sub-namespace)
-var_dump(class_exists('X\Y\Z\N\K'));                  // projection
+echo "-- namespaced member: name carries the sub-namespace, gated internal in C1 --\n";
+var_dump(class_exists('X\Y\Z\N\K'));
 try { new \X\Y\Z\N\K(); echo "NOT GATED\n"; }
 catch (\Error $e) { echo str_contains($e->getMessage(), 'internal module member') ? "gated\n" : "$e\n"; }
 
@@ -84,16 +81,13 @@ $dir = __DIR__ . '/mod097';
 --EXPECT--
 -- root member naming + sibling reference --
 bool(true)
-bool(true)
 C
 X\Y\Z\C
 D
-C
 -- use alias resolves to the imported FQN --
 ext
 Ext\Thing
--- namespaced member: canonical + projection resolve, gated internal in C1 --
-bool(true)
+-- namespaced member: name carries the sub-namespace, gated internal in C1 --
 bool(true)
 gated
 -- membership file must be module-first --

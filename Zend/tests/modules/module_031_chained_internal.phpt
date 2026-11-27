@@ -1,5 +1,5 @@
 --TEST--
-Modules: chained "::" respects internal (member class and a member's internal method)
+Modules: static access respects internal (internal member class, and a member's internal method)
 --FILE--
 <?php
 module M {
@@ -12,14 +12,14 @@ module M {
     }
 }
 
-// Public member class, public static method via chain: allowed
+// Public member class, public static method: allowed
 echo M\Pub::ok(), "\n";
 
-// Internal member class reached via a chain: denied at the class fetch
+// Internal member class: denied at the class fetch
 echo "internal class: ";
 try { M\Secret::s(); echo "LEAK\n"; } catch (\Error $e) { echo "blocked\n"; }
 
-// Internal static method of a public member class, via chain: denied at dispatch
+// Internal static method of a public member class: denied at dispatch
 echo "internal method: ";
 try { M\Pub::priv(); echo "LEAK\n"; } catch (\Error $e) { echo "blocked\n"; }
 ?>
