@@ -11012,7 +11012,11 @@ static void zend_compile_use(zend_ast *ast) /* {{{ */
 		zend_string *new_name, *lookup_name;
 		zend_string *module_self_name = NULL;
 
-		if (old_name_ast->attr == ZEND_NAME_MODULE_SELF && zend_module_self()) {
+		if (old_name_ast->attr == ZEND_NAME_MODULE_SELF) {
+			if (!zend_module_self()) {
+				zend_error_noreturn(E_COMPILE_ERROR,
+					"Cannot use \"%s\" outside a module", ZSTR_VAL(old_name));
+			}
 			const char *self_sep = zend_memnstr(ZSTR_VAL(old_name), "::", 2,
 				ZSTR_VAL(old_name) + ZSTR_LEN(old_name));
 			ZEND_ASSERT(self_sep);
@@ -11655,7 +11659,8 @@ ZEND_API zend_constant *zend_module_materialize_constant(const char *name, size_
 		zend_string_release(key);
 		return NULL;
 	}
-	zval *value = zend_get_class_constant_ex(ce->name, key, ce, ZEND_FETCH_CLASS_SILENT);
+	zval *value = zend_get_class_constant_ex(ce->name, key, ce,
+		ZEND_FETCH_CLASS_SILENT | ZEND_FETCH_CLASS_NO_MODULE_GATE);
 	zend_string_release(key);
 	if (!value) {
 		return NULL;

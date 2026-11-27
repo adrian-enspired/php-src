@@ -183,6 +183,13 @@ typedef struct {
 
 static zend_object_handlers reflection_object_handlers;
 
+/* A module's backing class is not a class. */
+static zend_class_entry *reflection_lookup_class(zend_string *name)
+{
+	zend_class_entry *ce = zend_lookup_class(name);
+	return (ce && (ce->ce_flags2 & ZEND_ACC2_MODULE)) ? NULL : ce;
+}
+
 static zend_always_inline uint32_t prop_get_flags(const property_reference *ref) {
 	return ref->prop ? ref->prop->flags : ZEND_ACC_PUBLIC;
 }
@@ -1347,7 +1354,7 @@ static void reflect_attributes(INTERNAL_FUNCTION_PARAMETERS, HashTable *attribut
 	}
 
 	if (name && (flags & REFLECTION_ATTRIBUTE_IS_INSTANCEOF)) {
-		if (NULL == (base = zend_lookup_class(name))) {
+		if (NULL == (base = reflection_lookup_class(name))) {
 			if (!EG(exception)) {
 				zend_throw_error(NULL, "Class \"%pS\" not found", name);
 			}
@@ -2452,7 +2459,7 @@ ZEND_METHOD(ReflectionParameter, __construct)
 				if (UNEXPECTED(!name)) {
 					return;
 				}
-				if ((ce = zend_lookup_class(name)) == NULL) {
+				if ((ce = reflection_lookup_class(name)) == NULL) {
 					zend_throw_exception_ex(reflection_exception_ptr, 0,
 							"Class \"%pS\" does not exist", name);
 					zend_string_release(name);
@@ -2696,7 +2703,7 @@ ZEND_METHOD(ReflectionParameter, getClass)
 			}
 			ce = ce->parent;
 		} else {
-			ce = zend_lookup_class(class_name);
+			ce = reflection_lookup_class(class_name);
 			if (!ce) {
 				zend_throw_exception_ex(reflection_exception_ptr, 0,
 					"Class \"%pS\" does not exist", class_name);
@@ -3219,7 +3226,7 @@ static void instantiate_reflection_method(INTERNAL_FUNCTION_PARAMETERS, bool is_
 	}
 
 	if (class_name) {
-		if ((ce = zend_lookup_class(class_name)) == NULL) {
+		if ((ce = reflection_lookup_class(class_name)) == NULL) {
 			if (!EG(exception)) {
 				zend_throw_exception_ex(reflection_exception_ptr, 0, "Class \"%pS\" does not exist", class_name);
 			}
@@ -3787,7 +3794,7 @@ ZEND_METHOD(ReflectionClassConstant, __construct)
 	zend_class_entry *ce;
 	if (classname_obj) {
 		ce = classname_obj->ce;
-	} else if ((ce = zend_lookup_class(classname_str)) == NULL) {
+	} else if ((ce = reflection_lookup_class(classname_str)) == NULL) {
 		zend_throw_exception_ex(reflection_exception_ptr, 0, "Class \"%pS\" does not exist", classname_str);
 		RETURN_THROWS();
 	}
@@ -4046,7 +4053,7 @@ static void reflection_class_object_ctor(INTERNAL_FUNCTION_PARAMETERS, bool is_o
 		}
 	} else {
 		zend_class_entry *ce;
-		if ((ce = zend_lookup_class(arg_class)) == NULL) {
+		if ((ce = reflection_lookup_class(arg_class)) == NULL) {
 			if (!EG(exception)) {
 				zend_throw_exception_ex(reflection_exception_ptr, -1, "Class \"%pS\" does not exist", arg_class);
 			}
@@ -4600,7 +4607,7 @@ ZEND_METHOD(ReflectionClass, getProperty)
 		str_name_len = ZSTR_LEN(name) - (classname_len + 2);
 		str_name = tmp + 2;
 
-		zend_class_entry *ce2 = zend_lookup_class(classname);
+		zend_class_entry *ce2 = reflection_lookup_class(classname);
 		if (!ce2) {
 			if (!EG(exception)) {
 				zend_throw_exception_ex(reflection_exception_ptr, -1, "Class \"%pS\" does not exist", classname);
@@ -5458,7 +5465,7 @@ ZEND_METHOD(ReflectionClass, isSubclassOf)
 
 		class_ce = argument->ptr;
 	} else {
-		if ((class_ce = zend_lookup_class(class_str)) == NULL) {
+		if ((class_ce = reflection_lookup_class(class_str)) == NULL) {
 			zend_throw_exception_ex(reflection_exception_ptr, 0, "Class \"%pS\" does not exist", class_str);
 			RETURN_THROWS();
 		}
@@ -5490,7 +5497,7 @@ ZEND_METHOD(ReflectionClass, implementsInterface)
 		}
 
 		interface_ce = argument->ptr;
-	} else if ((interface_ce = zend_lookup_class(interface_str)) == NULL) {
+	} else if ((interface_ce = reflection_lookup_class(interface_str)) == NULL) {
 		zend_throw_exception_ex(reflection_exception_ptr, 0, "Interface \"%pS\" does not exist", interface_str);
 		RETURN_THROWS();
 	}
@@ -5639,7 +5646,7 @@ ZEND_METHOD(ReflectionProperty, __construct)
 
 	if (classname_obj) {
 		ce = classname_obj->ce;
-	} else if ((ce = zend_lookup_class(classname_str)) == NULL) {
+	} else if ((ce = reflection_lookup_class(classname_str)) == NULL) {
 		zend_throw_exception_ex(reflection_exception_ptr, 0, "Class \"%pS\" does not exist", classname_str);
 		RETURN_THROWS();
 	}
@@ -6626,7 +6633,7 @@ static zend_result get_ce_from_scope_name(zend_class_entry **scope, zend_string 
 		return SUCCESS;
 	}
 
-	*scope = zend_lookup_class(scope_name);
+	*scope = reflection_lookup_class(scope_name);
 	if (!*scope) {
 		zend_throw_error(NULL, "Class \"%pS\" not found", scope_name);
 		return FAILURE;
@@ -8836,6 +8843,29 @@ ZEND_METHOD(ReflectionFunction, getModule)
 	if (fptr->type == ZEND_USER_FUNCTION && zend_module_function_owner_prefix(fptr, &pv, &pl)) {
 		owner = reflection_module_lookup(pv, pl);
 	}
+	if (!owner) {
+		RETURN_NULL();
+	}
+	reflection_module_factory(owner, return_value);
+}
+
+ZEND_METHOD(ReflectionConstant, isModuleInternal)
+{
+	reflection_object *intern;
+	zend_constant *const_;
+	ZEND_PARSE_PARAMETERS_NONE();
+	GET_REFLECTION_OBJECT_PTR(const_);
+	RETURN_BOOL(zend_module_const_owner_len(const_) && reflection_module_constant_is_internal(const_));
+}
+
+ZEND_METHOD(ReflectionConstant, getModule)
+{
+	reflection_object *intern;
+	zend_constant *const_;
+	ZEND_PARSE_PARAMETERS_NONE();
+	GET_REFLECTION_OBJECT_PTR(const_);
+	uint32_t mlen = zend_module_const_owner_len(const_);
+	zend_class_entry *owner = mlen ? reflection_module_lookup(ZSTR_VAL(const_->name), mlen) : NULL;
 	if (!owner) {
 		RETURN_NULL();
 	}
