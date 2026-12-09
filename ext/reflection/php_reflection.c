@@ -1687,6 +1687,14 @@ ZEND_METHOD(Reflection, getModifierNames)
 			break;
 	}
 
+	/* PHP Modules: a visibility, reported instead of "public" */
+	if (modifiers & ZEND_ACC_MODULE_INTERNAL_MEMBER) {
+		add_next_index_stringl(return_value, "internal", sizeof("internal")-1);
+	}
+	if (modifiers & ZEND_ACC_MODULE_INTERNAL_SET) {
+		add_next_index_stringl(return_value, "internal(set)", sizeof("internal(set)")-1);
+	}
+
 	if (modifiers & ZEND_ACC_STATIC) {
 		add_next_index_str(return_value, ZSTR_KNOWN(ZEND_STR_STATIC));
 	}
@@ -3505,7 +3513,14 @@ ZEND_METHOD(ReflectionMethod, isAbstract)
 /* {{{ Returns whether this method is public */
 ZEND_METHOD(ReflectionMethod, isPublic)
 {
-	_function_check_flag(INTERNAL_FUNCTION_PARAM_PASSTHRU, ZEND_ACC_PUBLIC);
+	const reflection_object *intern;
+	const zend_function *mptr;
+
+	ZEND_PARSE_PARAMETERS_NONE();
+	GET_REFLECTION_OBJECT_PTR(mptr);
+	/* PHP Modules: `internal` is a visibility of its own, stored as public + a marker */
+	RETURN_BOOL((mptr->common.fn_flags & ZEND_ACC_PUBLIC)
+		&& !(mptr->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL));
 }
 /* }}} */
 
@@ -3719,7 +3734,12 @@ ZEND_METHOD(ReflectionMethod, getModifiers)
 	ZEND_PARSE_PARAMETERS_NONE();
 	GET_REFLECTION_OBJECT_PTR(mptr);
 
-	RETURN_LONG((mptr->common.fn_flags & keep_flags));
+	uint32_t flags = mptr->common.fn_flags & keep_flags;
+	/* PHP Modules: `internal` is a visibility of its own, stored as public + a marker */
+	if (mptr->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL) {
+		flags = (flags & ~ZEND_ACC_PUBLIC) | ZEND_ACC_MODULE_INTERNAL_MEMBER;
+	}
+	RETURN_LONG(flags);
 }
 /* }}} */
 
@@ -3909,7 +3929,13 @@ static void _class_constant_check_flag(INTERNAL_FUNCTION_PARAMETERS, int mask) /
 /* {{{ Returns whether this constant is public */
 ZEND_METHOD(ReflectionClassConstant, isPublic)
 {
-	_class_constant_check_flag(INTERNAL_FUNCTION_PARAM_PASSTHRU, ZEND_ACC_PUBLIC);
+	const reflection_object *intern;
+	const zend_class_constant *ref;
+
+	ZEND_PARSE_PARAMETERS_NONE();
+	GET_REFLECTION_OBJECT_PTR(ref);
+	/* PHP Modules: an internal constant is not public */
+	RETURN_BOOL((ZEND_CLASS_CONST_FLAGS(ref) & (ZEND_ACC_PUBLIC | ZEND_ACC_MODULE_INTERNAL_MEMBER)) == ZEND_ACC_PUBLIC);
 }
 /* }}} */
 
@@ -3938,12 +3964,16 @@ ZEND_METHOD(ReflectionClassConstant, getModifiers)
 {
 	const reflection_object *intern;
 	const zend_class_constant *ref;
-	uint32_t keep_flags = ZEND_ACC_FINAL | ZEND_ACC_PPP_MASK;
+	uint32_t keep_flags = ZEND_ACC_FINAL | ZEND_ACC_PPP_MASK | ZEND_ACC_MODULE_INTERNAL_MEMBER;
 
 	ZEND_PARSE_PARAMETERS_NONE();
 	GET_REFLECTION_OBJECT_PTR(ref);
 
-	RETURN_LONG(ZEND_CLASS_CONST_FLAGS(ref) & keep_flags);
+	uint32_t flags = ZEND_CLASS_CONST_FLAGS(ref) & keep_flags;
+	if (flags & ZEND_ACC_MODULE_INTERNAL_MEMBER) {
+		flags &= ~ZEND_ACC_PUBLIC;   /* PHP Modules: internal, not public */
+	}
+	RETURN_LONG(flags);
 }
 /* }}} */
 
@@ -5752,7 +5782,13 @@ static void _property_check_flag(INTERNAL_FUNCTION_PARAMETERS, int mask) /* {{{ 
 /* {{{ Returns whether this property is public */
 ZEND_METHOD(ReflectionProperty, isPublic)
 {
-	_property_check_flag(INTERNAL_FUNCTION_PARAM_PASSTHRU, ZEND_ACC_PUBLIC);
+	const reflection_object *intern;
+	const property_reference *ref;
+
+	ZEND_PARSE_PARAMETERS_NONE();
+	GET_REFLECTION_OBJECT_PTR(ref);
+	/* PHP Modules: an internal property is not public (`public internal(set)` is) */
+	RETURN_BOOL((prop_get_flags(ref) & (ZEND_ACC_PUBLIC | ZEND_ACC_MODULE_INTERNAL_MEMBER)) == ZEND_ACC_PUBLIC);
 }
 /* }}} */
 
@@ -5778,6 +5814,12 @@ ZEND_METHOD(ReflectionProperty, isPrivateSet)
 ZEND_METHOD(ReflectionProperty, isProtectedSet)
 {
 	_property_check_flag(INTERNAL_FUNCTION_PARAM_PASSTHRU, ZEND_ACC_PROTECTED_SET);
+}
+
+/* PHP Modules: `internal(set)` -- writable only from its module and the modules nested in it */
+ZEND_METHOD(ReflectionProperty, isModuleInternalSet)
+{
+	_property_check_flag(INTERNAL_FUNCTION_PARAM_PASSTHRU, ZEND_ACC_MODULE_INTERNAL_SET);
 }
 
 /* {{{ Returns whether this property is static */
@@ -5839,12 +5881,17 @@ ZEND_METHOD(ReflectionProperty, getModifiers)
 {
 	const reflection_object *intern;
 	const property_reference *ref;
-	uint32_t keep_flags = ZEND_ACC_PPP_MASK | ZEND_ACC_PPP_SET_MASK | ZEND_ACC_STATIC | ZEND_ACC_READONLY | ZEND_ACC_ABSTRACT | ZEND_ACC_VIRTUAL | ZEND_ACC_FINAL;
+	uint32_t keep_flags = ZEND_ACC_PPP_MASK | ZEND_ACC_PPP_SET_MASK | ZEND_ACC_STATIC | ZEND_ACC_READONLY | ZEND_ACC_ABSTRACT | ZEND_ACC_VIRTUAL | ZEND_ACC_FINAL
+		| ZEND_ACC_MODULE_INTERNAL_MEMBER | ZEND_ACC_MODULE_INTERNAL_SET;
 
 	ZEND_PARSE_PARAMETERS_NONE();
 	GET_REFLECTION_OBJECT_PTR(ref);
 
-	RETURN_LONG(prop_get_flags(ref) & keep_flags);
+	uint32_t flags = prop_get_flags(ref) & keep_flags;
+	if (flags & ZEND_ACC_MODULE_INTERNAL_MEMBER) {
+		flags &= ~ZEND_ACC_PUBLIC;   /* PHP Modules: internal, not public */
+	}
+	RETURN_LONG(flags);
 }
 /* }}} */
 
@@ -8560,7 +8607,18 @@ ZEND_METHOD(ReflectionModule, __construct)
 	ZEND_PARSE_PARAMETERS_END();
 
 	zend_class_entry *bce = reflection_module_lookup(ZSTR_VAL(module_name), ZSTR_LEN(module_name));
+	if (!bce && !EG(exception)) {
+		/* Not loaded: autoload it, as ReflectionClass does. A module's name is in the class
+		 * symbol space, so the class autoloader is what loads its definition. */
+		zend_class_entry *ce = zend_lookup_class(module_name);
+		if (ce && (ce->ce_flags2 & ZEND_ACC2_MODULE)) {
+			bce = ce;
+		}
+	}
 	if (!bce) {
+		if (EG(exception)) {
+			RETURN_THROWS();
+		}
 		zend_throw_exception_ex(reflection_exception_ptr, 0,
 			"Module \"%s\" does not exist", ZSTR_VAL(module_name));
 		RETURN_THROWS();
@@ -8771,6 +8829,69 @@ ZEND_METHOD(ReflectionModule, getConstants)
 		zend_hash_str_update(Z_ARRVAL_P(return_value),
 			ZSTR_VAL(cname) + ml + 1, ZSTR_LEN(cname) - ml - 1, &val);
 	} REFLECTION_MODULE_FOREACH_CONSTANT_END();
+}
+
+/* getMemberClasses() / getMemberFunctions() / getMemberConstants(): the members the module's
+ * definition declares (claims and inline members), by member name, in declaration order,
+ * filtered by ReflectionModule::IS_PUBLIC / IS_MODULE_INTERNAL. Read from the claims, so a member
+ * is listed whether or not it is loaded, and an unclaimed member never is. */
+static void reflection_module_member_names(INTERNAL_FUNCTION_PARAMETERS, uint32_t kind)
+{
+	zend_class_entry *bce;
+	zend_long filter = ZEND_ACC_PUBLIC;
+	ZEND_PARSE_PARAMETERS_START(0, 1)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_LONG(filter)
+	ZEND_PARSE_PARAMETERS_END();
+	GET_REFLECTION_MODULE(bce);
+
+	array_init(return_value);
+	zend_string *lc_mod = zend_string_tolower(bce->name);
+	zend_php_module *m = zend_lookup_module(lc_mod);
+	zend_string_release(lc_mod);
+	if (!m) {
+		return;
+	}
+	size_t ml = ZSTR_LEN(bce->name);
+	zend_string *key;
+	zend_string *member_name;
+	ZEND_HASH_MAP_FOREACH_STR_KEY_PTR(&m->claim_names, key, member_name) {
+		char last = ZSTR_LEN(key) ? ZSTR_VAL(key)[ZSTR_LEN(key) - 1] : 0;
+		uint32_t k = last == '=' ? ZEND_MODULE_KIND_CONST
+			: (last == ')' ? ZEND_MODULE_KIND_FUNCTION : ZEND_MODULE_KIND_CLASS);
+		if (k != kind) {
+			continue;
+		}
+		bool internal;
+		void *vis = zend_hash_find_ptr(&m->members, key);
+		if (vis) {
+			internal = (uintptr_t) vis == ZEND_MODULE_MEMBER_INTERNAL;
+		} else {
+			/* an inline constant: its visibility is on the backing class ("\\K") */
+			zend_string *ckey = zend_string_init(ZSTR_VAL(member_name) + ml, ZSTR_LEN(member_name) - ml, 0);
+			zend_class_constant *cc = zend_hash_find_ptr(&bce->constants_table, ckey);
+			zend_string_release(ckey);
+			internal = cc && (ZEND_CLASS_CONST_FLAGS(cc) & ZEND_ACC_MODULE_INTERNAL_MEMBER);
+		}
+		if (filter & (internal ? ZEND_ACC_MODULE_INTERNAL_MEMBER : ZEND_ACC_PUBLIC)) {
+			add_next_index_str(return_value, zend_string_copy(member_name));
+		}
+	} ZEND_HASH_FOREACH_END();
+}
+
+ZEND_METHOD(ReflectionModule, getMemberClasses)
+{
+	reflection_module_member_names(INTERNAL_FUNCTION_PARAM_PASSTHRU, ZEND_MODULE_KIND_CLASS);
+}
+
+ZEND_METHOD(ReflectionModule, getMemberFunctions)
+{
+	reflection_module_member_names(INTERNAL_FUNCTION_PARAM_PASSTHRU, ZEND_MODULE_KIND_FUNCTION);
+}
+
+ZEND_METHOD(ReflectionModule, getMemberConstants)
+{
+	reflection_module_member_names(INTERNAL_FUNCTION_PARAM_PASSTHRU, ZEND_MODULE_KIND_CONST);
 }
 
 /* The optional ModuleMemberKind argument: the symbol table to look in (-1: any, a class-like

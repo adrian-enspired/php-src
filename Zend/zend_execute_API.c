@@ -2150,6 +2150,63 @@ ZEND_API ZEND_COLD void zend_throw_module_access_error(const zend_class_entry *c
  * at compile time. Resolving the name to a class entry is what settles the ambiguity the
  * compiler could not: an unclaimed member carries module membership, an ordinary class in a
  * matching namespace does not. */
+/* PHP Modules: who can reach `ce` by name. False: anyone. True: only the module named by the
+ * first *owner_len bytes of ce->name, and the modules nested in it. Walks up from the leaf, so
+ * the first internal link is the deepest -- the narrowest scope. */
+static bool zend_module_class_reach(const zend_class_entry *ce, size_t *owner_len)
+{
+	if (!(ce->ce_flags2 & (ZEND_ACC2_MODULE_MEMBER | ZEND_ACC2_MODULE_INTERNAL
+			| ZEND_ACC2_MODULE_VIS_UNKNOWN | ZEND_ACC2_MODULE)) || !ce->module_len) {
+		return false;
+	}
+	const char *val = ZSTR_VAL(ce->name);
+	const zend_class_entry *child = ce;
+	for (;;) {
+		if (zend_module_member_is_internal(child)) {
+			*owner_len = child->module_len;
+			return true;
+		}
+		size_t container_len = child->module_len;
+		if (!container_len || !(child->ce_flags2 & ZEND_ACC2_MODULE_NESTED)) {
+			return false;
+		}
+		child = zend_hash_str_find_ptr_lc(EG(class_table), val, container_len);
+		if (!child || !child->module_len) {
+			return false;
+		}
+	}
+}
+
+/* PHP Modules: the reach of a function: a method's is its class's; a module function's is
+ * its module (internal) or its module's reach (public). */
+static bool zend_module_function_reach(const zend_function *fn, const char **val, size_t *owner_len)
+{
+	if (fn->common.scope) {
+		*val = ZSTR_VAL(fn->common.scope->name);
+		return zend_module_class_reach(fn->common.scope, owner_len);
+	}
+	const char *mod;
+	size_t mlen;
+	if (!zend_module_function_owner_prefix(fn, &mod, &mlen)) {
+		return false;
+	}
+	*val = mod;
+	if (zend_module_function_is_internal(fn)) {
+		*owner_len = mlen;
+		return true;
+	}
+	const zend_class_entry *bce = zend_hash_str_find_ptr_lc(EG(class_table), mod, mlen);
+	return bce && zend_module_class_reach(bce, owner_len);
+}
+
+/* PHP Modules: may a signature whose declaration is reachable from (dval, dlen) -- (NULL, 0):
+ * from anywhere -- name `tce`? Only if everything that reaches the declaration reaches it. */
+static zend_always_inline bool zend_module_type_less_visible(
+		const zend_class_entry *tce, const char *dval, size_t dlen)
+{
+	return zend_module_access_denied_from(tce, dlen ? dval : NULL, dlen, NULL, false, NULL);
+}
+
 ZEND_API void zend_module_verify_declared_return(const zend_function *fn)
 {
 	const zend_arg_info *ret_info = fn->common.arg_info - 1;
@@ -2165,12 +2222,11 @@ ZEND_API void zend_module_verify_declared_return(const zend_function *fn)
 		return;
 	}
 
-	/* A function deferred while its own visibility was unknown (cold) may have resolved
-	 * internal: then its return type is not public surface. */
-	if (fn->common.scope
-		? zend_module_access_denied_from(fn->common.scope, NULL, 0, NULL, false, NULL)
-		: zend_module_function_is_internal(fn)) {
-		goto pass;
+	/* Judged against the declaration's own reach, now that its visibility is resolved. */
+	const char *dval = NULL;
+	size_t dlen = 0;
+	if (!zend_module_function_reach(fn, &dval, &dlen)) {
+		dlen = 0;
 	}
 
 	ZEND_TYPE_FOREACH(ret_info->type, single_type) {
@@ -2183,21 +2239,30 @@ ZEND_API void zend_module_verify_declared_return(const zend_function *fn)
 			final = false;
 			continue;                      /* unresolvable -- not ours to report */
 		}
-		/* Reachable from outside every module? Walks each boundary, so a public member of
-		 * an internal nested module is caught too. */
-		if (zend_module_access_denied_from(ce, NULL, 0, NULL, false, NULL)) {
-			zend_throw_error(NULL,
-				"the return type of %s%s%s() references \"%s\", which is not reachable from "
-				"outside the module: a module's public surface may not expose internal or "
-				"unclaimed types (declare a public supertype instead)",
-				fn->common.scope ? ZSTR_VAL(fn->common.scope->name) : "",
-				fn->common.scope ? "::" : "",
-				ZSTR_VAL(fn->common.function_name), ZSTR_VAL(ce->name));
+		/* Walks each boundary, so a public member of an internal nested module is caught too. */
+		if (zend_module_type_less_visible(ce, dval, dlen)) {
+			if (!dlen) {
+				zend_throw_error(NULL,
+					"the return type of %s%s%s() references \"%s\", which is not reachable from "
+					"outside the module: a module's public surface may not expose internal or "
+					"unclaimed types (declare a public supertype instead)",
+					fn->common.scope ? ZSTR_VAL(fn->common.scope->name) : "",
+					fn->common.scope ? "::" : "",
+					ZSTR_VAL(fn->common.function_name), ZSTR_VAL(ce->name));
+			} else {
+				zend_throw_error(NULL,
+					"the return type of %s%s%s() references \"%s\", which is less visible than %s%s "
+					"(declare a public supertype instead)",
+					fn->common.scope ? ZSTR_VAL(fn->common.scope->name) : "",
+					fn->common.scope ? "::" : "",
+					ZSTR_VAL(fn->common.function_name), ZSTR_VAL(ce->name),
+					fn->common.scope ? ZSTR_VAL(fn->common.scope->name) : ZSTR_VAL(fn->common.function_name),
+					fn->common.scope ? "" : "()");
+			}
 			return;
 		}
 	} ZEND_TYPE_FOREACH_END();
 
-pass:
 	if (final && !EG(exception)) {
 		if (!EG(module_verified_returns)) {
 			EG(module_verified_returns) = emalloc(sizeof(HashTable));
@@ -2213,8 +2278,9 @@ pass:
  * class may not name a type unreachable from outside its module. */
 ZEND_API ZEND_COLD zend_result zend_module_verify_declared_properties(zend_class_entry *ce)
 {
-	if (zend_module_access_denied_from(ce, NULL, 0, NULL, false, NULL)) {
-		return SUCCESS;                    /* the class itself is not public surface */
+	size_t dlen = 0;
+	if (!zend_module_class_reach(ce, &dlen)) {
+		dlen = 0;
 	}
 	zend_property_info *prop;
 	ZEND_HASH_MAP_FOREACH_PTR(&ce->properties_info, prop) {
@@ -2234,12 +2300,19 @@ ZEND_API ZEND_COLD zend_result zend_module_verify_declared_properties(zend_class
 				}
 				continue;                  /* unresolvable -- not ours to report */
 			}
-			if (zend_module_access_denied_from(tce, NULL, 0, NULL, false, NULL)) {
-				zend_throw_error(NULL,
-					"the type of property %s::$%s references \"%s\", which is not reachable from "
-					"outside the module: a module's public surface may not expose internal or "
-					"unclaimed types (declare a public supertype instead)",
-					ZSTR_VAL(prop->ce->name), ZSTR_VAL(prop->name), ZSTR_VAL(tce->name));
+			if (zend_module_type_less_visible(tce, ZSTR_VAL(ce->name), dlen)) {
+				if (!dlen) {
+					zend_throw_error(NULL,
+						"the type of property %s::$%s references \"%s\", which is not reachable from "
+						"outside the module: a module's public surface may not expose internal or "
+						"unclaimed types (declare a public supertype instead)",
+						ZSTR_VAL(prop->ce->name), ZSTR_VAL(prop->name), ZSTR_VAL(tce->name));
+				} else {
+					zend_throw_error(NULL,
+						"the type of property %s::$%s references \"%s\", which is less visible than %s "
+						"(declare a public supertype instead)",
+						ZSTR_VAL(prop->ce->name), ZSTR_VAL(prop->name), ZSTR_VAL(tce->name), ZSTR_VAL(ce->name));
+				}
 				return FAILURE;
 			}
 		} ZEND_TYPE_FOREACH_END();
@@ -2307,6 +2380,11 @@ static void zend_module_preload_capture_rosters(void)
 		} ZEND_HASH_FOREACH_END();
 		ZEND_HASH_MAP_FOREACH_STR_KEY_PTR(&mod->member_names, key, ptr) {
 			zend_string *k = zend_strpprintf(0, "#%s", ZSTR_VAL(key));
+			add_assoc_str_ex(&roster, ZSTR_VAL(k), ZSTR_LEN(k), zend_string_copy((zend_string *) ptr));
+			zend_string_release(k);
+		} ZEND_HASH_FOREACH_END();
+		ZEND_HASH_MAP_FOREACH_STR_KEY_PTR(&mod->claim_names, key, ptr) {
+			zend_string *k = zend_strpprintf(0, "!%s", ZSTR_VAL(key));
 			add_assoc_str_ex(&roster, ZSTR_VAL(k), ZSTR_LEN(k), zend_string_copy((zend_string *) ptr));
 			zend_string_release(k);
 		} ZEND_HASH_FOREACH_END();

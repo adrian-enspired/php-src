@@ -175,8 +175,16 @@ typedef struct _zend_php_module {
 	HashTable member_names; /* the reverse: lc member name from a claim ("m\k") -> the member's
 	                         * name ("M\N\K"), so a member name that misses autoload loads the
 	                         * member (zend_module_autoload_miss). */
+	uint32_t container_len; /* the module it is nested in: that name's length (a prefix of
+	                         * `name`), 0 if top-level, ZEND_MODULE_CONTAINER_UNKNOWN until its
+	                         * definition is compiled or declared. */
+	HashTable claim_names;  /* every member the definition declares (claimed or inline), in
+	                         * declaration order: member key ("m\\k", "m\\f()", "m\\K=") ->
+	                         * its member name as written ("M\\K", or the `as` alias). Never
+	                         * holds an unclaimed member. For ReflectionModule::getMember*(). */
 } zend_php_module;
 
+#define ZEND_MODULE_CONTAINER_UNKNOWN UINT32_MAX
 #define ZEND_MODULE_MEMBER_PUBLIC   1
 #define ZEND_MODULE_MEMBER_INTERNAL 2
 /* ZEND_AST_MODULE_CLAIM attr: the claim was written without a visibility. */

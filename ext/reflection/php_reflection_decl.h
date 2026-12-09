@@ -1,8 +1,8 @@
 /* This is a generated file, edit php_reflection.stub.php instead.
- * Stub hash: 079ebca73dd654e7773331b908f7240b3692e1fc */
+ * Stub hash: e786f0ae658d8564c77c923f7803eb6880d12ccc */
 
-#ifndef ZEND_PHP_REFLECTION_DECL_079ebca73dd654e7773331b908f7240b3692e1fc_H
-#define ZEND_PHP_REFLECTION_DECL_079ebca73dd654e7773331b908f7240b3692e1fc_H
+#ifndef ZEND_PHP_REFLECTION_DECL_e786f0ae658d8564c77c923f7803eb6880d12ccc_H
+#define ZEND_PHP_REFLECTION_DECL_e786f0ae658d8564c77c923f7803eb6880d12ccc_H
 
 typedef enum zend_enum_ModuleMemberKind {
 	ZEND_ENUM_ModuleMemberKind_ClassLike = 1,
@@ -15,4 +15,4 @@ typedef enum zend_enum_PropertyHookType {
 	ZEND_ENUM_PropertyHookType_Set = 2,
 } zend_enum_PropertyHookType;
 
-#endif /* ZEND_PHP_REFLECTION_DECL_079ebca73dd654e7773331b908f7240b3692e1fc_H */
+#endif /* ZEND_PHP_REFLECTION_DECL_e786f0ae658d8564c77c923f7803eb6880d12ccc_H */
