@@ -182,6 +182,8 @@ class ReflectionMethod extends ReflectionFunctionAbstract
     public const int IS_PROTECTED = UNKNOWN;
     /** @cvalue ZEND_ACC_PRIVATE */
     public const int IS_PRIVATE = UNKNOWN;
+    /** @cvalue ZEND_ACC_MODULE_INTERNAL_MEMBER */
+    public const int IS_MODULE_INTERNAL = UNKNOWN;
     /** @cvalue ZEND_ACC_ABSTRACT */
     public const int IS_ABSTRACT = UNKNOWN;
     /** @cvalue ZEND_ACC_FINAL */
@@ -495,6 +497,10 @@ class ReflectionProperty implements Reflector
     public const int IS_PROTECTED_SET = UNKNOWN;
     /** @cvalue ZEND_ACC_PRIVATE_SET */
     public const int IS_PRIVATE_SET = UNKNOWN;
+    /** @cvalue ZEND_ACC_MODULE_INTERNAL_MEMBER */
+    public const int IS_MODULE_INTERNAL = UNKNOWN;
+    /** @cvalue ZEND_ACC_MODULE_INTERNAL_SET */
+    public const int IS_MODULE_INTERNAL_SET = UNKNOWN;
     /** @cvalue ZEND_ACC_VIRTUAL */
     public const int IS_VIRTUAL = UNKNOWN;
     /** @cvalue ZEND_ACC_FINAL */
@@ -546,6 +552,9 @@ class ReflectionProperty implements Reflector
     public function isPrivateSet(): bool {}
 
     public function isProtectedSet(): bool {}
+
+    /** PHP Modules: `internal(set)`. */
+    public function isModuleInternalSet(): bool {}
 
     /** @tentative-return-type */
     public function isStatic(): bool {}
@@ -618,6 +627,8 @@ class ReflectionClassConstant implements Reflector
     public const int IS_PROTECTED = UNKNOWN;
     /** @cvalue ZEND_ACC_PRIVATE */
     public const int IS_PRIVATE = UNKNOWN;
+    /** @cvalue ZEND_ACC_MODULE_INTERNAL_MEMBER */
+    public const int IS_MODULE_INTERNAL = UNKNOWN;
     /** @cvalue ZEND_ACC_FINAL */
     public const int IS_FINAL = UNKNOWN;
 
@@ -988,6 +999,11 @@ class ReflectionConstant implements Reflector
  */
 final class ReflectionModule implements Reflector
 {
+    /** @cvalue ZEND_ACC_PUBLIC */
+    public const int IS_PUBLIC = UNKNOWN;
+    /** @cvalue ZEND_ACC_MODULE_INTERNAL_MEMBER */
+    public const int IS_MODULE_INTERNAL = UNKNOWN;
+
     public string $name;
 
     public function __construct(string $module) {}
@@ -1048,6 +1064,19 @@ final class ReflectionModule implements Reflector
 
     /** @return array<string, mixed> */
     public function getConstants(): array {}
+
+    /**
+     * The class-like members (classes, interfaces, traits, enums, nested modules) the module
+     * definition declares, by member name; never an unclaimed member, loaded or not.
+     * @return list<string>
+     */
+    public function getMemberClasses(int $filter = ReflectionModule::IS_PUBLIC): array {}
+
+    /** @return list<string> */
+    public function getMemberFunctions(int $filter = ReflectionModule::IS_PUBLIC): array {}
+
+    /** @return list<string> */
+    public function getMemberConstants(int $filter = ReflectionModule::IS_PUBLIC): array {}
 
     public function hasMember(string $name, ?ModuleMemberKind $kind = null): bool {}
 

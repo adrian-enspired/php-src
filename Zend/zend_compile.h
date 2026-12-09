@@ -148,8 +148,11 @@ typedef struct _zend_php_module {
 	HashTable members;
 	HashTable member_handles;
 	HashTable member_names;
+	uint32_t container_len;
+	HashTable claim_names;
 } zend_php_module;
 
+#define ZEND_MODULE_CONTAINER_UNKNOWN UINT32_MAX
 #define ZEND_MODULE_MEMBER_PUBLIC   1
 #define ZEND_MODULE_MEMBER_INTERNAL 2
 #define ZEND_MODULE_CLAIM_IMPLICIT  1
