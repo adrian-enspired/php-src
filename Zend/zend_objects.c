@@ -122,15 +122,14 @@ ZEND_API void zend_objects_destroy_object(zend_object *object)
 		zend_object *old_exception;
 		const zend_op *old_opline_before_exception = NULL;
 
-		if (destructor->common.fn_flags & (ZEND_ACC_PRIVATE|ZEND_ACC_PROTECTED)) {
+		if (!ZEND_METHOD_UNRESTRICTED(destructor)) {
 			if (EG(current_execute_data)) {
 				zend_class_entry *scope = zend_get_executed_scope();
-				/* Ensure that if we're calling a protected or private function, we're allowed to do so. */
-				ZEND_ASSERT(!(destructor->common.fn_flags & ZEND_ACC_PUBLIC));
+				/* Ensure that if we're calling a restricted function, we're allowed to do so. */
 				if (!zend_check_method_accessible(destructor, scope)) {
 					zend_throw_error(NULL,
 						"Call to %s %pS::__destruct() from %s%pS",
-						zend_visibility_string(destructor->common.fn_flags), object->ce->name,
+						zend_function_visibility_string(destructor), object->ce->name,
 						scope ? "scope " : "global scope",
 						scope ? scope->name : ZSTR_EMPTY_ALLOC()
 					);
@@ -139,27 +138,7 @@ ZEND_API void zend_objects_destroy_object(zend_object *object)
 			} else {
 				zend_error(E_WARNING,
 					"Call to %s %pS::__destruct() from global scope during shutdown ignored",
-					zend_visibility_string(destructor->common.fn_flags), object->ce->name);
-				return;
-			}
-		} else if (UNEXPECTED(destructor->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)) {
-			/* PHP Modules: an `internal` destructor, like a private one, runs only where it
-			 * may be called. */
-			if (EG(current_execute_data)) {
-				zend_class_entry *scope = zend_get_executed_scope();
-				if (!zend_module_scope_or_caller_allows(destructor->common.scope, scope)) {
-					zend_throw_error(NULL,
-						"Call to internal %s::__destruct() from %s%s",
-						ZSTR_VAL(object->ce->name),
-						scope ? "scope " : "global scope",
-						scope ? ZSTR_VAL(scope->name) : ""
-					);
-					return;
-				}
-			} else {
-				zend_error(E_WARNING,
-					"Call to internal %s::__destruct() from global scope during shutdown ignored",
-					ZSTR_VAL(object->ce->name));
+					zend_function_visibility_string(destructor), object->ce->name);
 				return;
 			}
 		}

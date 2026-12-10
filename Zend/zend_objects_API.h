@@ -156,6 +156,11 @@ static zend_always_inline bool zend_check_method_accessible(const zend_function 
 			|| UNEXPECTED(!zend_check_protected(zend_get_function_root_class(fn), scope)))) {
 		return false;
 	}
+	/* PHP Modules: an `internal` method is public to its module (see ZEND_METHOD_UNRESTRICTED). */
+	if (UNEXPECTED(fn->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
+	 && !zend_module_scope_or_caller_allows(fn->common.scope, scope)) {
+		return false;
+	}
 
 	return true;
 }

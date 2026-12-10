@@ -39,7 +39,7 @@ Warning: The magic method M\C::__serialize() must have public visibility in %s o
 get: 'get'
 invoke: 'inv'
 serialize: 'O:3:"M\\C":1:{s:1:"s";i:1;}'
-clone: Call to internal method M\C::__clone() from global scope
+clone: Cannot call internal method M\C::__clone() from outside its module
 new: Call to internal M\C::__construct() from global scope
 destruct: Call to internal M\C::__destruct() from global scope
 

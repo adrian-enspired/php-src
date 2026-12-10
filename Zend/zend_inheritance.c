@@ -199,6 +199,14 @@ static void do_inherit_parent_constructor(zend_class_entry *ce) /* {{{ */
 }
 /* }}} */
 
+const char *zend_function_visibility_string(const zend_function *fn)
+{
+	if (UNEXPECTED(fn->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)) {
+		return "internal";
+	}
+	return zend_visibility_string(fn->common.fn_flags);
+}
+
 const char *zend_visibility_string(uint32_t fn_flags) /* {{{ */
 {
 	if (fn_flags & ZEND_ACC_PUBLIC) {

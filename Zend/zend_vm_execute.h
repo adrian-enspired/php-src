@@ -5402,9 +5402,8 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_
 		HANDLE_EXCEPTION();
 	}
 
-	if (clone && !(clone->common.fn_flags & ZEND_ACC_PUBLIC)) {
+	if (clone && !ZEND_METHOD_UNRESTRICTED(clone)) {
 		scope = EX(func)->op_array.scope;
-		ZEND_ASSERT(!(clone->common.fn_flags & ZEND_ACC_PUBLIC));
 		if (!zend_check_method_accessible(clone, scope)) {
 			zend_bad_method_call(clone, clone->common.function_name, scope);
 
@@ -5412,20 +5411,6 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 			HANDLE_EXCEPTION();
 		}
-	}
-
-	/* PHP Modules: an "internal" __clone() gates cloning to same-module callers,
-	 * mirroring how a private __clone() prevents cloning from outside. */
-	if (clone && UNEXPECTED(clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
-			&& !zend_module_scope_or_caller_allows(clone->common.scope, EX(func)->op_array.scope)) {
-		zend_throw_error(NULL, "Call to internal method %s::__clone() from %s%s",
-			ZSTR_VAL(clone->common.scope->name),
-			EX(func)->op_array.scope ? "scope " : "global scope",
-			EX(func)->op_array.scope ? ZSTR_VAL(EX(func)->op_array.scope->name) : "");
-
-
-		ZVAL_UNDEF(EX_VAR(opline->result.var));
-		HANDLE_EXCEPTION();
 	}
 
 	zend_object *cloned = clone_call(zobj);
@@ -7983,18 +7968,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 			c = Z_PTR_P(zv);
 			scope = EX(func)->op_array.scope;
 			if (!zend_verify_const_access(c, scope)) {
-				zend_throw_error(NULL, "Cannot access %s constant %pS::%pS", zend_visibility_string(ZEND_CLASS_CONST_FLAGS(c)), ce->name, constant_name);
-				ZVAL_UNDEF(EX_VAR(opline->result.var));
-
-
-				HANDLE_EXCEPTION();
-			}
-
-			/* PHP Modules: a module-internal constant is reachable only from inside
-			 * its own module (it is public at the class level). */
-			if (UNEXPECTED(ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-					&& !zend_module_scope_or_caller_allows(c->ce, scope)) {
-				zend_throw_error(NULL, "Cannot access internal module constant %s::%s from outside its module", ZSTR_VAL(ce->name), ZSTR_VAL(constant_name));
+				zend_bad_class_constant_access(c, ce->name, constant_name);
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 
 
@@ -9395,17 +9369,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 			c = Z_PTR_P(zv);
 			scope = EX(func)->op_array.scope;
 			if (!zend_verify_const_access(c, scope)) {
-				zend_throw_error(NULL, "Cannot access %s constant %pS::%pS", zend_visibility_string(ZEND_CLASS_CONST_FLAGS(c)), ce->name, constant_name);
-				ZVAL_UNDEF(EX_VAR(opline->result.var));
-				FREE_OP(opline->op2_type, opline->op2.var);
-				HANDLE_EXCEPTION();
-			}
-
-			/* PHP Modules: a module-internal constant is reachable only from inside
-			 * its own module (it is public at the class level). */
-			if (UNEXPECTED(ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-					&& !zend_module_scope_or_caller_allows(c->ce, scope)) {
-				zend_throw_error(NULL, "Cannot access internal module constant %s::%s from outside its module", ZSTR_VAL(ce->name), ZSTR_VAL(constant_name));
+				zend_bad_class_constant_access(c, ce->name, constant_name);
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				FREE_OP(opline->op2_type, opline->op2.var);
 				HANDLE_EXCEPTION();
@@ -17799,28 +17763,14 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_CLONE_SPEC_TM
 		HANDLE_EXCEPTION();
 	}
 
-	if (clone && !(clone->common.fn_flags & ZEND_ACC_PUBLIC)) {
+	if (clone && !ZEND_METHOD_UNRESTRICTED(clone)) {
 		scope = EX(func)->op_array.scope;
-		ZEND_ASSERT(!(clone->common.fn_flags & ZEND_ACC_PUBLIC));
 		if (!zend_check_method_accessible(clone, scope)) {
 			zend_bad_method_call(clone, clone->common.function_name, scope);
 			zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 			HANDLE_EXCEPTION();
 		}
-	}
-
-	/* PHP Modules: an "internal" __clone() gates cloning to same-module callers,
-	 * mirroring how a private __clone() prevents cloning from outside. */
-	if (clone && UNEXPECTED(clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
-			&& !zend_module_scope_or_caller_allows(clone->common.scope, EX(func)->op_array.scope)) {
-		zend_throw_error(NULL, "Call to internal method %s::__clone() from %s%s",
-			ZSTR_VAL(clone->common.scope->name),
-			EX(func)->op_array.scope ? "scope " : "global scope",
-			EX(func)->op_array.scope ? ZSTR_VAL(EX(func)->op_array.scope->name) : "");
-		zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
-		ZVAL_UNDEF(EX_VAR(opline->result.var));
-		HANDLE_EXCEPTION();
 	}
 
 	zend_object *cloned = clone_call(zobj);
@@ -26408,18 +26358,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 			c = Z_PTR_P(zv);
 			scope = EX(func)->op_array.scope;
 			if (!zend_verify_const_access(c, scope)) {
-				zend_throw_error(NULL, "Cannot access %s constant %pS::%pS", zend_visibility_string(ZEND_CLASS_CONST_FLAGS(c)), ce->name, constant_name);
-				ZVAL_UNDEF(EX_VAR(opline->result.var));
-
-
-				HANDLE_EXCEPTION();
-			}
-
-			/* PHP Modules: a module-internal constant is reachable only from inside
-			 * its own module (it is public at the class level). */
-			if (UNEXPECTED(ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-					&& !zend_module_scope_or_caller_allows(c->ce, scope)) {
-				zend_throw_error(NULL, "Cannot access internal module constant %s::%s from outside its module", ZSTR_VAL(ce->name), ZSTR_VAL(constant_name));
+				zend_bad_class_constant_access(c, ce->name, constant_name);
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 
 
@@ -26959,17 +26898,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 			c = Z_PTR_P(zv);
 			scope = EX(func)->op_array.scope;
 			if (!zend_verify_const_access(c, scope)) {
-				zend_throw_error(NULL, "Cannot access %s constant %pS::%pS", zend_visibility_string(ZEND_CLASS_CONST_FLAGS(c)), ce->name, constant_name);
-				ZVAL_UNDEF(EX_VAR(opline->result.var));
-				FREE_OP(opline->op2_type, opline->op2.var);
-				HANDLE_EXCEPTION();
-			}
-
-			/* PHP Modules: a module-internal constant is reachable only from inside
-			 * its own module (it is public at the class level). */
-			if (UNEXPECTED(ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-					&& !zend_module_scope_or_caller_allows(c->ce, scope)) {
-				zend_throw_error(NULL, "Cannot access internal module constant %s::%s from outside its module", ZSTR_VAL(ce->name), ZSTR_VAL(constant_name));
+				zend_bad_class_constant_access(c, ce->name, constant_name);
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				FREE_OP(opline->op2_type, opline->op2.var);
 				HANDLE_EXCEPTION();
@@ -33240,9 +33169,8 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_CLONE_SPEC_UN
 		HANDLE_EXCEPTION();
 	}
 
-	if (clone && !(clone->common.fn_flags & ZEND_ACC_PUBLIC)) {
+	if (clone && !ZEND_METHOD_UNRESTRICTED(clone)) {
 		scope = EX(func)->op_array.scope;
-		ZEND_ASSERT(!(clone->common.fn_flags & ZEND_ACC_PUBLIC));
 		if (!zend_check_method_accessible(clone, scope)) {
 			zend_bad_method_call(clone, clone->common.function_name, scope);
 
@@ -33250,20 +33178,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_CLONE_SPEC_UN
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 			HANDLE_EXCEPTION();
 		}
-	}
-
-	/* PHP Modules: an "internal" __clone() gates cloning to same-module callers,
-	 * mirroring how a private __clone() prevents cloning from outside. */
-	if (clone && UNEXPECTED(clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
-			&& !zend_module_scope_or_caller_allows(clone->common.scope, EX(func)->op_array.scope)) {
-		zend_throw_error(NULL, "Call to internal method %s::__clone() from %s%s",
-			ZSTR_VAL(clone->common.scope->name),
-			EX(func)->op_array.scope ? "scope " : "global scope",
-			EX(func)->op_array.scope ? ZSTR_VAL(EX(func)->op_array.scope->name) : "");
-
-
-		ZVAL_UNDEF(EX_VAR(opline->result.var));
-		HANDLE_EXCEPTION();
 	}
 
 	zend_object *cloned = clone_call(zobj);
@@ -35080,18 +34994,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 			c = Z_PTR_P(zv);
 			scope = EX(func)->op_array.scope;
 			if (!zend_verify_const_access(c, scope)) {
-				zend_throw_error(NULL, "Cannot access %s constant %pS::%pS", zend_visibility_string(ZEND_CLASS_CONST_FLAGS(c)), ce->name, constant_name);
-				ZVAL_UNDEF(EX_VAR(opline->result.var));
-
-
-				HANDLE_EXCEPTION();
-			}
-
-			/* PHP Modules: a module-internal constant is reachable only from inside
-			 * its own module (it is public at the class level). */
-			if (UNEXPECTED(ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-					&& !zend_module_scope_or_caller_allows(c->ce, scope)) {
-				zend_throw_error(NULL, "Cannot access internal module constant %s::%s from outside its module", ZSTR_VAL(ce->name), ZSTR_VAL(constant_name));
+				zend_bad_class_constant_access(c, ce->name, constant_name);
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 
 
@@ -35472,17 +35375,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 			c = Z_PTR_P(zv);
 			scope = EX(func)->op_array.scope;
 			if (!zend_verify_const_access(c, scope)) {
-				zend_throw_error(NULL, "Cannot access %s constant %pS::%pS", zend_visibility_string(ZEND_CLASS_CONST_FLAGS(c)), ce->name, constant_name);
-				ZVAL_UNDEF(EX_VAR(opline->result.var));
-				FREE_OP(opline->op2_type, opline->op2.var);
-				HANDLE_EXCEPTION();
-			}
-
-			/* PHP Modules: a module-internal constant is reachable only from inside
-			 * its own module (it is public at the class level). */
-			if (UNEXPECTED(ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-					&& !zend_module_scope_or_caller_allows(c->ce, scope)) {
-				zend_throw_error(NULL, "Cannot access internal module constant %s::%s from outside its module", ZSTR_VAL(ce->name), ZSTR_VAL(constant_name));
+				zend_bad_class_constant_access(c, ce->name, constant_name);
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				FREE_OP(opline->op2_type, opline->op2.var);
 				HANDLE_EXCEPTION();
@@ -40707,9 +40600,8 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_CLONE_SPEC_CV
 		HANDLE_EXCEPTION();
 	}
 
-	if (clone && !(clone->common.fn_flags & ZEND_ACC_PUBLIC)) {
+	if (clone && !ZEND_METHOD_UNRESTRICTED(clone)) {
 		scope = EX(func)->op_array.scope;
-		ZEND_ASSERT(!(clone->common.fn_flags & ZEND_ACC_PUBLIC));
 		if (!zend_check_method_accessible(clone, scope)) {
 			zend_bad_method_call(clone, clone->common.function_name, scope);
 
@@ -40717,20 +40609,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_CLONE_SPEC_CV
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 			HANDLE_EXCEPTION();
 		}
-	}
-
-	/* PHP Modules: an "internal" __clone() gates cloning to same-module callers,
-	 * mirroring how a private __clone() prevents cloning from outside. */
-	if (clone && UNEXPECTED(clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
-			&& !zend_module_scope_or_caller_allows(clone->common.scope, EX(func)->op_array.scope)) {
-		zend_throw_error(NULL, "Call to internal method %s::__clone() from %s%s",
-			ZSTR_VAL(clone->common.scope->name),
-			EX(func)->op_array.scope ? "scope " : "global scope",
-			EX(func)->op_array.scope ? ZSTR_VAL(EX(func)->op_array.scope->name) : "");
-
-
-		ZVAL_UNDEF(EX_VAR(opline->result.var));
-		HANDLE_EXCEPTION();
 	}
 
 	zend_object *cloned = clone_call(zobj);
@@ -58703,9 +58581,8 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_CLONE
 		HANDLE_EXCEPTION();
 	}
 
-	if (clone && !(clone->common.fn_flags & ZEND_ACC_PUBLIC)) {
+	if (clone && !ZEND_METHOD_UNRESTRICTED(clone)) {
 		scope = EX(func)->op_array.scope;
-		ZEND_ASSERT(!(clone->common.fn_flags & ZEND_ACC_PUBLIC));
 		if (!zend_check_method_accessible(clone, scope)) {
 			zend_bad_method_call(clone, clone->common.function_name, scope);
 
@@ -58713,20 +58590,6 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_CLONE
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 			HANDLE_EXCEPTION();
 		}
-	}
-
-	/* PHP Modules: an "internal" __clone() gates cloning to same-module callers,
-	 * mirroring how a private __clone() prevents cloning from outside. */
-	if (clone && UNEXPECTED(clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
-			&& !zend_module_scope_or_caller_allows(clone->common.scope, EX(func)->op_array.scope)) {
-		zend_throw_error(NULL, "Call to internal method %s::__clone() from %s%s",
-			ZSTR_VAL(clone->common.scope->name),
-			EX(func)->op_array.scope ? "scope " : "global scope",
-			EX(func)->op_array.scope ? ZSTR_VAL(EX(func)->op_array.scope->name) : "");
-
-
-		ZVAL_UNDEF(EX_VAR(opline->result.var));
-		HANDLE_EXCEPTION();
 	}
 
 	zend_object *cloned = clone_call(zobj);
@@ -61284,18 +61147,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 			c = Z_PTR_P(zv);
 			scope = EX(func)->op_array.scope;
 			if (!zend_verify_const_access(c, scope)) {
-				zend_throw_error(NULL, "Cannot access %s constant %pS::%pS", zend_visibility_string(ZEND_CLASS_CONST_FLAGS(c)), ce->name, constant_name);
-				ZVAL_UNDEF(EX_VAR(opline->result.var));
-
-
-				HANDLE_EXCEPTION();
-			}
-
-			/* PHP Modules: a module-internal constant is reachable only from inside
-			 * its own module (it is public at the class level). */
-			if (UNEXPECTED(ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-					&& !zend_module_scope_or_caller_allows(c->ce, scope)) {
-				zend_throw_error(NULL, "Cannot access internal module constant %s::%s from outside its module", ZSTR_VAL(ce->name), ZSTR_VAL(constant_name));
+				zend_bad_class_constant_access(c, ce->name, constant_name);
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 
 
@@ -62696,17 +62548,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 			c = Z_PTR_P(zv);
 			scope = EX(func)->op_array.scope;
 			if (!zend_verify_const_access(c, scope)) {
-				zend_throw_error(NULL, "Cannot access %s constant %pS::%pS", zend_visibility_string(ZEND_CLASS_CONST_FLAGS(c)), ce->name, constant_name);
-				ZVAL_UNDEF(EX_VAR(opline->result.var));
-				FREE_OP(opline->op2_type, opline->op2.var);
-				HANDLE_EXCEPTION();
-			}
-
-			/* PHP Modules: a module-internal constant is reachable only from inside
-			 * its own module (it is public at the class level). */
-			if (UNEXPECTED(ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-					&& !zend_module_scope_or_caller_allows(c->ce, scope)) {
-				zend_throw_error(NULL, "Cannot access internal module constant %s::%s from outside its module", ZSTR_VAL(ce->name), ZSTR_VAL(constant_name));
+				zend_bad_class_constant_access(c, ce->name, constant_name);
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				FREE_OP(opline->op2_type, opline->op2.var);
 				HANDLE_EXCEPTION();
@@ -70998,28 +70840,14 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_CLONE_SPEC_TMP_TAI
 		HANDLE_EXCEPTION();
 	}
 
-	if (clone && !(clone->common.fn_flags & ZEND_ACC_PUBLIC)) {
+	if (clone && !ZEND_METHOD_UNRESTRICTED(clone)) {
 		scope = EX(func)->op_array.scope;
-		ZEND_ASSERT(!(clone->common.fn_flags & ZEND_ACC_PUBLIC));
 		if (!zend_check_method_accessible(clone, scope)) {
 			zend_bad_method_call(clone, clone->common.function_name, scope);
 			zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 			HANDLE_EXCEPTION();
 		}
-	}
-
-	/* PHP Modules: an "internal" __clone() gates cloning to same-module callers,
-	 * mirroring how a private __clone() prevents cloning from outside. */
-	if (clone && UNEXPECTED(clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
-			&& !zend_module_scope_or_caller_allows(clone->common.scope, EX(func)->op_array.scope)) {
-		zend_throw_error(NULL, "Call to internal method %s::__clone() from %s%s",
-			ZSTR_VAL(clone->common.scope->name),
-			EX(func)->op_array.scope ? "scope " : "global scope",
-			EX(func)->op_array.scope ? ZSTR_VAL(EX(func)->op_array.scope->name) : "");
-		zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
-		ZVAL_UNDEF(EX_VAR(opline->result.var));
-		HANDLE_EXCEPTION();
 	}
 
 	zend_object *cloned = clone_call(zobj);
@@ -79507,18 +79335,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 			c = Z_PTR_P(zv);
 			scope = EX(func)->op_array.scope;
 			if (!zend_verify_const_access(c, scope)) {
-				zend_throw_error(NULL, "Cannot access %s constant %pS::%pS", zend_visibility_string(ZEND_CLASS_CONST_FLAGS(c)), ce->name, constant_name);
-				ZVAL_UNDEF(EX_VAR(opline->result.var));
-
-
-				HANDLE_EXCEPTION();
-			}
-
-			/* PHP Modules: a module-internal constant is reachable only from inside
-			 * its own module (it is public at the class level). */
-			if (UNEXPECTED(ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-					&& !zend_module_scope_or_caller_allows(c->ce, scope)) {
-				zend_throw_error(NULL, "Cannot access internal module constant %s::%s from outside its module", ZSTR_VAL(ce->name), ZSTR_VAL(constant_name));
+				zend_bad_class_constant_access(c, ce->name, constant_name);
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 
 
@@ -80058,17 +79875,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 			c = Z_PTR_P(zv);
 			scope = EX(func)->op_array.scope;
 			if (!zend_verify_const_access(c, scope)) {
-				zend_throw_error(NULL, "Cannot access %s constant %pS::%pS", zend_visibility_string(ZEND_CLASS_CONST_FLAGS(c)), ce->name, constant_name);
-				ZVAL_UNDEF(EX_VAR(opline->result.var));
-				FREE_OP(opline->op2_type, opline->op2.var);
-				HANDLE_EXCEPTION();
-			}
-
-			/* PHP Modules: a module-internal constant is reachable only from inside
-			 * its own module (it is public at the class level). */
-			if (UNEXPECTED(ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-					&& !zend_module_scope_or_caller_allows(c->ce, scope)) {
-				zend_throw_error(NULL, "Cannot access internal module constant %s::%s from outside its module", ZSTR_VAL(ce->name), ZSTR_VAL(constant_name));
+				zend_bad_class_constant_access(c, ce->name, constant_name);
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				FREE_OP(opline->op2_type, opline->op2.var);
 				HANDLE_EXCEPTION();
@@ -86339,9 +86146,8 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_CLONE_SPEC_UNUSED_
 		HANDLE_EXCEPTION();
 	}
 
-	if (clone && !(clone->common.fn_flags & ZEND_ACC_PUBLIC)) {
+	if (clone && !ZEND_METHOD_UNRESTRICTED(clone)) {
 		scope = EX(func)->op_array.scope;
-		ZEND_ASSERT(!(clone->common.fn_flags & ZEND_ACC_PUBLIC));
 		if (!zend_check_method_accessible(clone, scope)) {
 			zend_bad_method_call(clone, clone->common.function_name, scope);
 
@@ -86349,20 +86155,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_CLONE_SPEC_UNUSED_
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 			HANDLE_EXCEPTION();
 		}
-	}
-
-	/* PHP Modules: an "internal" __clone() gates cloning to same-module callers,
-	 * mirroring how a private __clone() prevents cloning from outside. */
-	if (clone && UNEXPECTED(clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
-			&& !zend_module_scope_or_caller_allows(clone->common.scope, EX(func)->op_array.scope)) {
-		zend_throw_error(NULL, "Call to internal method %s::__clone() from %s%s",
-			ZSTR_VAL(clone->common.scope->name),
-			EX(func)->op_array.scope ? "scope " : "global scope",
-			EX(func)->op_array.scope ? ZSTR_VAL(EX(func)->op_array.scope->name) : "");
-
-
-		ZVAL_UNDEF(EX_VAR(opline->result.var));
-		HANDLE_EXCEPTION();
 	}
 
 	zend_object *cloned = clone_call(zobj);
@@ -88179,18 +87971,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 			c = Z_PTR_P(zv);
 			scope = EX(func)->op_array.scope;
 			if (!zend_verify_const_access(c, scope)) {
-				zend_throw_error(NULL, "Cannot access %s constant %pS::%pS", zend_visibility_string(ZEND_CLASS_CONST_FLAGS(c)), ce->name, constant_name);
-				ZVAL_UNDEF(EX_VAR(opline->result.var));
-
-
-				HANDLE_EXCEPTION();
-			}
-
-			/* PHP Modules: a module-internal constant is reachable only from inside
-			 * its own module (it is public at the class level). */
-			if (UNEXPECTED(ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-					&& !zend_module_scope_or_caller_allows(c->ce, scope)) {
-				zend_throw_error(NULL, "Cannot access internal module constant %s::%s from outside its module", ZSTR_VAL(ce->name), ZSTR_VAL(constant_name));
+				zend_bad_class_constant_access(c, ce->name, constant_name);
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 
 
@@ -88571,17 +88352,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 			c = Z_PTR_P(zv);
 			scope = EX(func)->op_array.scope;
 			if (!zend_verify_const_access(c, scope)) {
-				zend_throw_error(NULL, "Cannot access %s constant %pS::%pS", zend_visibility_string(ZEND_CLASS_CONST_FLAGS(c)), ce->name, constant_name);
-				ZVAL_UNDEF(EX_VAR(opline->result.var));
-				FREE_OP(opline->op2_type, opline->op2.var);
-				HANDLE_EXCEPTION();
-			}
-
-			/* PHP Modules: a module-internal constant is reachable only from inside
-			 * its own module (it is public at the class level). */
-			if (UNEXPECTED(ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-					&& !zend_module_scope_or_caller_allows(c->ce, scope)) {
-				zend_throw_error(NULL, "Cannot access internal module constant %s::%s from outside its module", ZSTR_VAL(ce->name), ZSTR_VAL(constant_name));
+				zend_bad_class_constant_access(c, ce->name, constant_name);
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				FREE_OP(opline->op2_type, opline->op2.var);
 				HANDLE_EXCEPTION();
@@ -93806,9 +93577,8 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_CLONE_SPEC_CV_TAIL
 		HANDLE_EXCEPTION();
 	}
 
-	if (clone && !(clone->common.fn_flags & ZEND_ACC_PUBLIC)) {
+	if (clone && !ZEND_METHOD_UNRESTRICTED(clone)) {
 		scope = EX(func)->op_array.scope;
-		ZEND_ASSERT(!(clone->common.fn_flags & ZEND_ACC_PUBLIC));
 		if (!zend_check_method_accessible(clone, scope)) {
 			zend_bad_method_call(clone, clone->common.function_name, scope);
 
@@ -93816,20 +93586,6 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_CLONE_SPEC_CV_TAIL
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 			HANDLE_EXCEPTION();
 		}
-	}
-
-	/* PHP Modules: an "internal" __clone() gates cloning to same-module callers,
-	 * mirroring how a private __clone() prevents cloning from outside. */
-	if (clone && UNEXPECTED(clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
-			&& !zend_module_scope_or_caller_allows(clone->common.scope, EX(func)->op_array.scope)) {
-		zend_throw_error(NULL, "Call to internal method %s::__clone() from %s%s",
-			ZSTR_VAL(clone->common.scope->name),
-			EX(func)->op_array.scope ? "scope " : "global scope",
-			EX(func)->op_array.scope ? ZSTR_VAL(EX(func)->op_array.scope->name) : "");
-
-
-		ZVAL_UNDEF(EX_VAR(opline->result.var));
-		HANDLE_EXCEPTION();
 	}
 
 	zend_object *cloned = clone_call(zobj);

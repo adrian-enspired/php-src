@@ -711,6 +711,16 @@ typedef struct _zend_oparray_context {
 /* definition, may be) nested, so a call must also cross the enclosing boundaries.       */
 #define ZEND_ACC2_FN_MODULE_NESTED       (1 << 5)  /*     |  X  |     |     */
 
+/* PHP Modules: an `internal` property or class constant is ZEND_ACC_PUBLIC plus
+ * ZEND_ACC_MODULE_INTERNAL_MEMBER: anyone may access it only if this holds. */
+#define ZEND_MEMBER_UNRESTRICTED(flags) \
+	(((flags) & (ZEND_ACC_PUBLIC | ZEND_ACC_MODULE_INTERNAL_MEMBER)) == ZEND_ACC_PUBLIC)
+/* PHP Modules: an `internal` method is ZEND_ACC_PUBLIC plus ZEND_ACC2_FN_MODULE_INTERNAL, so
+ * "may anyone call it?" is this, not the PUBLIC bit alone. When false, ask
+ * zend_check_method_accessible(). */
+#define ZEND_METHOD_UNRESTRICTED(fn) \
+	(((fn)->common.fn_flags & ZEND_ACC_PUBLIC) \
+	 && EXPECTED(!((fn)->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)))
 #define ZEND_ACC_PPP_MASK  (ZEND_ACC_PUBLIC | ZEND_ACC_PROTECTED | ZEND_ACC_PRIVATE)
 #define ZEND_ACC_PPP_SET_MASK  (ZEND_ACC_PUBLIC_SET | ZEND_ACC_PROTECTED_SET | ZEND_ACC_PRIVATE_SET)
 /* PHP Modules: every kind of asymmetric set-visibility, including `internal(set)`.
@@ -751,6 +761,8 @@ static zend_always_inline uint32_t zend_visibility_to_set_visibility(uint32_t vi
 #define ZEND_JMP_NULL_BP_VAR_IS 4
 
 const char *zend_visibility_string(uint32_t fn_flags);
+/* zend_visibility_string() of a function, naming `internal` methods. */
+const char *zend_function_visibility_string(const zend_function *fn);
 
 #define ZEND_PROPERTY_HOOK_COUNT 2
 #define ZEND_PROPERTY_HOOK_STRUCT_SIZE (sizeof(zend_function*) * ZEND_PROPERTY_HOOK_COUNT)
