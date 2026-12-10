@@ -3580,7 +3580,7 @@ ZEND_VM_HANDLER(109, ZEND_FETCH_CLASS, UNUSED|CLASS_FETCH, CONST|TMP|UNUSED|CV, 
 			ce = zend_fetch_class_by_name(Z_STR_P(class_name), Z_STR_P(class_name + 1), opline->op1.num);
 			CACHE_PTR(opline->extended_value, ce);
 		} else if (!(opline->op1.num & ZEND_FETCH_CLASS_SILENT)
-				&& UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+				&& ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 			HANDLE_EXCEPTION();
@@ -3789,7 +3789,7 @@ ZEND_VM_HANDLER(113, ZEND_INIT_STATIC_METHOD_CALL, UNUSED|CLASS_FETCH|CONST|VAR,
 			if (OP2_TYPE != IS_CONST) {
 				CACHE_PTR(opline->result.num, ce);
 			}
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 			FREE_OP2();
 			HANDLE_EXCEPTION();
@@ -6071,7 +6071,7 @@ ZEND_VM_HANDLER(68, ZEND_NEW, UNUSED|CLASS_FETCH|CONST|VAR, UNUSED|CACHE_SLOT, N
 				HANDLE_EXCEPTION();
 			}
 			CACHE_PTR(opline->op2.num, ce);
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 			HANDLE_EXCEPTION();
@@ -6085,7 +6085,7 @@ ZEND_VM_HANDLER(68, ZEND_NEW, UNUSED|CLASS_FETCH|CONST|VAR, UNUSED|CACHE_SLOT, N
 	} else {
 		ce = Z_CE_P(EX_VAR(opline->op1.var));
 		/* The CE comes from the object, bypassing the fetch gate. */
-		if (UNEXPECTED(zend_module_runtime_access_denied(ce))) {
+		if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_error(NULL,
 				"Cannot instantiate internal module member \"%s\" from outside its module", ZSTR_VAL(ce->name));
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
@@ -6192,7 +6192,7 @@ ZEND_VM_COLD_CONST_HANDLER(110, ZEND_CLONE, CONST|TMP|UNUSED|THIS|CV, ANY)
 		}
 	}
 
-	if (clone && (clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
+	if (clone && UNEXPECTED(clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
 			&& !zend_module_scope_or_caller_allows(clone->common.scope, EX(func)->op_array.scope)) {
 		zend_throw_error(NULL, "Call to internal method %s::__clone() from %s%s",
 			ZSTR_VAL(clone->common.scope->name),
@@ -6252,7 +6252,7 @@ ZEND_VM_HANDLER(181, ZEND_FETCH_CLASS_CONSTANT, VAR|CONST|UNUSED|CLASS_FETCH, CO
 		if (OP1_TYPE == IS_CONST) {
 			if (EXPECTED(CACHED_PTR(opline->extended_value))) {
 				ce = CACHED_PTR(opline->extended_value);
-				if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+				if (ZEND_MODULE_CE_DENIED(ce)) {
 					zend_throw_module_access_error(ce);
 					ZVAL_UNDEF(EX_VAR(opline->result.var));
 					FREE_OP2();

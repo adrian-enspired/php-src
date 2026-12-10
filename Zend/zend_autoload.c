@@ -126,7 +126,6 @@ ZEND_API bool zend_autoload_unregister_class_loader(const zend_fcall_info_cache 
 		Bucket *p = autoload_find_registered_function(zend_class_autoload_functions, fcc);
 		if (p) {
 			zend_hash_del_bucket(zend_class_autoload_functions, p);
-			zend_module_autoload_probe_reset();
 			return true;
 		}
 	}

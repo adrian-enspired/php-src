@@ -108,12 +108,6 @@ ZEND_API HashTable *rebuild_object_properties_internal(zend_object *zobj) /* {{{
 /* Implements the fast path for array cast */
 static zend_always_inline const zend_class_entry *get_fake_or_executed_scope(void);
 
-ZEND_API bool zend_module_property_hidden(const zend_property_info *prop_info, const zend_class_entry *scope)
-{
-	return (prop_info->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-		&& !zend_module_scope_or_caller_allows(prop_info->ce, scope);
-}
-
 /* Hide internal properties from json_encode/(array) outside their module. Not serialize: an
  * escaped internal object may be serialized. */
 static HashTable *zend_module_filter_internal_properties(zend_class_entry *ce, HashTable *ht)
@@ -128,7 +122,7 @@ static HashTable *zend_module_filter_internal_properties(zend_class_entry *ce, H
 	ZEND_HASH_MAP_FOREACH_STR_KEY_VAL(ht, key, val) {
 		if (key) {
 			zend_property_info *pi = zend_hash_find_ptr(&ce->properties_info, key);
-			if (pi && zend_module_property_hidden(pi, scope)) { any_hidden = true; break; }
+			if (pi && ZEND_MODULE_PROPERTY_HIDDEN(pi, scope)) { any_hidden = true; break; }
 		}
 	} ZEND_HASH_FOREACH_END();
 	if (!any_hidden) {
@@ -139,7 +133,7 @@ static HashTable *zend_module_filter_internal_properties(zend_class_entry *ce, H
 	ZEND_HASH_MAP_FOREACH_KEY_VAL(ht, idx, key, val) {
 		if (key) {
 			zend_property_info *pi = zend_hash_find_ptr(&ce->properties_info, key);
-			if (pi && zend_module_property_hidden(pi, scope)) {
+			if (pi && ZEND_MODULE_PROPERTY_HIDDEN(pi, scope)) {
 				continue;
 			}
 			zval tmp;
@@ -180,7 +174,7 @@ ZEND_API HashTable *zend_std_build_object_properties_array(zend_object *zobj) /*
 			}
 
 			if (UNEXPECTED(prop_info->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-					&& zend_module_property_hidden(prop_info, get_fake_or_executed_scope())) {
+					&& ZEND_MODULE_PROPERTY_HIDDEN(prop_info, get_fake_or_executed_scope())) {
 				continue;
 			}
 
@@ -2091,7 +2085,15 @@ static zend_always_inline bool zend_module_path_covers(
 	return dlen == alen || zend_module_is_ancestor(aval, alen, dval, dlen);
 }
 
-ZEND_API uint32_t zend_module_owner_parent_hint(const zend_class_entry *scope);
+#define ZEND_MODULE_PARENT_UNKNOWN UINT32_MAX
+static uint32_t zend_module_owner_parent_hint(const zend_class_entry *scope)
+{
+	if (!(scope->ce_flags2 & ZEND_ACC2_MODULE_NESTED)) {
+		return 0;
+	}
+	uint32_t parent = (scope->ce_flags2 & ZEND_ACC2_MODULE) ? scope->module_len : scope->module_owner_parent_len;
+	return parent ? parent : ZEND_MODULE_PARENT_UNKNOWN;
+}
 
 static zend_always_inline bool zend_module_path_covers_hint(
 		const char *aval, size_t alen, const char *dval, size_t dlen, const zend_class_entry *dscope)
@@ -2118,15 +2120,6 @@ static zend_always_inline bool zend_module_path_covers_hint(
 		}
 	}
 	return zend_module_is_ancestor(aval, alen, dval, dlen);
-}
-
-ZEND_API uint32_t zend_module_owner_parent_hint(const zend_class_entry *scope)
-{
-	if (!(scope->ce_flags2 & ZEND_ACC2_MODULE_NESTED)) {
-		return 0;
-	}
-	uint32_t parent = (scope->ce_flags2 & ZEND_ACC2_MODULE) ? scope->module_len : scope->module_owner_parent_len;
-	return parent ? parent : ZEND_MODULE_PARENT_UNKNOWN;
 }
 
 static zend_always_inline bool zend_module_owner_path(
@@ -2177,8 +2170,8 @@ ZEND_API bool zend_module_scope_or_caller_allows(
 	return zend_module_path_covers(mval, mlen, cv, clen);
 }
 
-ZEND_API bool zend_module_scope_allows(
-		const zend_class_entry *member_ce, const zend_class_entry *scope)
+static zend_always_inline bool zend_module_scope_allows_impl(
+		const zend_class_entry *member_ce, const zend_class_entry *scope, bool exact)
 {
 	if (member_ce == scope) {
 		return true;
@@ -2186,7 +2179,6 @@ ZEND_API bool zend_module_scope_allows(
 	if (!scope) {
 		return false;
 	}
-
 	const char *mval;
 	size_t mlen;
 	if (!zend_module_owner_path(member_ce, &mval, &mlen)) {
@@ -2197,48 +2189,22 @@ ZEND_API bool zend_module_scope_allows(
 	if (!zend_module_owner_path(scope, &sval, &slen)) {
 		return false;
 	}
+	if (exact) {
+		return slen == mlen && zend_binary_strncasecmp(sval, mlen, mval, mlen, mlen) == 0;
+	}
 	return zend_module_path_covers_hint(mval, mlen, sval, slen, scope);
+}
+
+ZEND_API bool zend_module_scope_allows(
+		const zend_class_entry *member_ce, const zend_class_entry *scope)
+{
+	return zend_module_scope_allows_impl(member_ce, scope, false);
 }
 
 ZEND_API bool zend_module_scope_allows_exact(
 		const zend_class_entry *member_ce, const zend_class_entry *scope)
 {
-	if (member_ce == scope) {
-		return true;
-	}
-	if (!scope) {
-		return false;
-	}
-	const char *mval;
-	size_t mlen;
-	if (!zend_module_owner_path(member_ce, &mval, &mlen)) {
-		return true;
-	}
-	const char *sval;
-	size_t slen;
-	if (!zend_module_owner_path(scope, &sval, &slen)) {
-		return false;
-	}
-	return slen == mlen && zend_binary_strncasecmp(sval, mlen, mval, mlen, mlen) == 0;
-}
-
-ZEND_API bool zend_module_container_allows(
-		const zend_class_entry *ce, const zend_class_entry *scope)
-{
-	const char *cval;
-	size_t clen;
-	if (!zend_module_container_path(ce, &cval, &clen)) {
-		return true;
-	}
-	if (!scope) {
-		return false;
-	}
-	const char *sval;
-	size_t slen;
-	if (!zend_module_owner_path(scope, &sval, &slen)) {
-		return false;
-	}
-	return zend_module_path_covers_hint(cval, clen, sval, slen, scope);
+	return zend_module_scope_allows_impl(member_ce, scope, true);
 }
 
 ZEND_API bool zend_module_owner_path_of(const zend_class_entry *ce, const char **val, size_t *len)

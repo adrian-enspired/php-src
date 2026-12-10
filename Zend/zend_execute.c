@@ -3776,7 +3776,7 @@ static zend_never_inline zval* zend_fetch_static_property_address_ex(zend_proper
 			if (UNEXPECTED(op1_type != IS_CONST)) {
 				CACHE_PTR(cache_slot, ce);
 			}
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 			FREE_OP(op1_type, opline->op1.var);
 			return NULL;

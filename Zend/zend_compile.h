@@ -172,17 +172,15 @@ static zend_always_inline uint32_t zend_module_claim_kind(uint32_t claim_attr) {
 }
 zend_ast *zend_module_function_claim(uint32_t returns_ref, zend_ast *claim);
 
-ZEND_API zend_php_module *zend_register_module(zend_string *name);
-ZEND_API zend_php_module *zend_lookup_module(zend_string *lc_name);
+ZEND_API zend_php_module *zend_lookup_module_str(const char *name, size_t len);
+ZEND_API bool zend_module_claims_internal(const zend_php_module *m, zend_string *name, uint32_t kind);
 ZEND_API void zend_declare_module_runtime(zend_string *name, HashTable *members);
-ZEND_API void zend_module_ensure_loaded(zend_string *name, zend_string *lc_name);
 ZEND_API void zend_module_autoload_probe_reset(void);
 ZEND_API void zend_declare_module_member_alias_runtime(zend_string *alias, zend_string *canonical);
 ZEND_API bool zend_module_scope_allows(const zend_class_entry *member_ce, const zend_class_entry *scope);
 /* Exact module only: trait use re-homes members into the using class. */
 ZEND_API bool zend_module_scope_allows_exact(const zend_class_entry *member_ce, const zend_class_entry *scope);
 ZEND_API bool zend_module_scope_or_caller_allows(const zend_class_entry *member_ce, const zend_class_entry *scope);
-ZEND_API bool zend_module_container_allows(const zend_class_entry *ce, const zend_class_entry *scope);
 ZEND_API ZEND_COLD void zend_throw_module_access_error(const zend_class_entry *ce);
 ZEND_API ZEND_COLD void zend_throw_module_function_access_error(const zend_function *fn);
 ZEND_API ZEND_COLD void zend_throw_module_access_error_ex(const zend_class_entry *ce, const zend_string *display);
@@ -191,8 +189,6 @@ ZEND_API bool zend_module_owner_path_of(const zend_class_entry *ce, const char *
 ZEND_API bool zend_module_access_denied_from(const zend_class_entry *ce,
 		const char *cval, size_t clen, const zend_class_entry *cscope,
 		bool unknown_denies, const HashTable *local_classes);
-#define ZEND_MODULE_PARENT_UNKNOWN UINT32_MAX
-ZEND_API uint32_t zend_module_owner_parent_hint(const zend_class_entry *scope);
 ZEND_API bool zend_module_path_covers_str(const char *aval, size_t alen, const char *dval, size_t dlen);
 ZEND_API void zend_module_verify_declared_return(const zend_function *fn);
 ZEND_API ZEND_COLD zend_result zend_module_verify_declared_properties(zend_class_entry *ce);
@@ -459,7 +455,11 @@ typedef struct _zend_oparray_context {
 #define ZEND_ACC2_MODULE_GATED \
 	(ZEND_ACC2_MODULE_INTERNAL | ZEND_ACC2_MODULE_VIS_UNKNOWN | ZEND_ACC2_MODULE_NESTED)
 
-#define ZEND_MODULE_CACHED_CE_DENIED(ce) ( \
+#define ZEND_MODULE_PROPERTY_HIDDEN(pi, scope) ( \
+	UNEXPECTED((pi)->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER) \
+	&& !zend_module_scope_or_caller_allows((pi)->ce, (scope)))
+
+#define ZEND_MODULE_CE_DENIED(ce) ( \
 	UNEXPECTED((ce)->ce_flags2 & ZEND_ACC2_MODULE_GATED) \
 	&& UNEXPECTED(zend_module_runtime_access_denied(ce)))
 

@@ -355,7 +355,7 @@ ZEND_API zval *zend_get_class_constant_ex(zend_string *class_name, zend_string *
 	}
 	if (ce) {
 		/* constant(), the CE cache and constant expressions get here without the class fetch gate. */
-		if (UNEXPECTED(!(flags & ZEND_FETCH_CLASS_NO_MODULE_GATE) && zend_module_runtime_access_denied(ce))) {
+		if (UNEXPECTED(!(flags & ZEND_FETCH_CLASS_NO_MODULE_GATE) && ZEND_MODULE_CE_DENIED(ce))) {
 			if ((flags & ZEND_FETCH_CLASS_SILENT) == 0) {
 				zend_throw_module_access_error_ex(ce, class_name);
 			}
@@ -657,17 +657,8 @@ ZEND_API zend_constant *zend_module_constant_resolve(zend_constant *c, bool sile
 
 	bool internal;
 	if (f & CONST_MODULE_VIS_UNKNOWN) {
-		internal = true;
-		zend_string *lc_mod = zend_string_alloc(mlen, 0);
-		zend_str_tolower_copy(ZSTR_VAL(lc_mod), val, mlen);
-		zend_php_module *m = zend_lookup_module(lc_mod);
-		zend_string_release(lc_mod);
-		if (m) {
-			zend_string *lc_name = zend_module_member_key_str(c->name, ZEND_MODULE_KIND_CONST);
-			void *vis = zend_hash_find_ptr(&m->members, lc_name);
-			zend_string_release(lc_name);
-			internal = (!vis || (uintptr_t) vis == ZEND_MODULE_MEMBER_INTERNAL);
-		}
+		internal = zend_module_claims_internal(
+			zend_lookup_module_str(val, mlen), c->name, ZEND_MODULE_KIND_CONST);
 	} else {
 		internal = (f & CONST_MODULE_INTERNAL) != 0;
 	}

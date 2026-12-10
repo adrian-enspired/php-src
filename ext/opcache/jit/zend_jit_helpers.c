@@ -213,7 +213,7 @@ static zend_class_entry* ZEND_FASTCALL zend_jit_find_class_helper(zend_execute_d
 		ce = CACHED_PTR(opline->result.num);
 		if (UNEXPECTED(ce == NULL)) {
 			ce = zend_fetch_class_by_name(Z_STR_P(RT_CONSTANT(opline, opline->op1)), Z_STR_P(RT_CONSTANT(opline, opline->op1) + 1), ZEND_FETCH_CLASS_DEFAULT | ZEND_FETCH_CLASS_EXCEPTION);
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 			return NULL;
 		}

@@ -5384,7 +5384,7 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_
 		}
 	}
 
-	if (clone && (clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
+	if (clone && UNEXPECTED(clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
 			&& !zend_module_scope_or_caller_allows(clone->common.scope, EX(func)->op_array.scope)) {
 		zend_throw_error(NULL, "Call to internal method %s::__clone() from %s%s",
 			ZSTR_VAL(clone->common.scope->name),
@@ -7621,7 +7621,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_INIT_STATIC_M
 			if (IS_CONST != IS_CONST) {
 				CACHE_PTR(opline->result.num, ce);
 			}
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 
 
@@ -7902,7 +7902,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 		if (IS_CONST == IS_CONST) {
 			if (EXPECTED(CACHED_PTR(opline->extended_value))) {
 				ce = CACHED_PTR(opline->extended_value);
-				if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+				if (ZEND_MODULE_CE_DENIED(ce)) {
 					zend_throw_module_access_error(ce);
 					ZVAL_UNDEF(EX_VAR(opline->result.var));
 
@@ -9303,7 +9303,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 		if (IS_CONST == IS_CONST) {
 			if (EXPECTED(CACHED_PTR(opline->extended_value))) {
 				ce = CACHED_PTR(opline->extended_value);
-				if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+				if (ZEND_MODULE_CE_DENIED(ce)) {
 					zend_throw_module_access_error(ce);
 					ZVAL_UNDEF(EX_VAR(opline->result.var));
 					FREE_OP(opline->op2_type, opline->op2.var);
@@ -10514,7 +10514,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_INIT_STATIC_M
 			if (IS_TMP_VAR != IS_CONST) {
 				CACHE_PTR(opline->result.num, ce);
 			}
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 			zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 			HANDLE_EXCEPTION();
@@ -11307,7 +11307,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_INIT_STATIC_M
 			if (IS_UNUSED != IS_CONST) {
 				CACHE_PTR(opline->result.num, ce);
 			}
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 
 
@@ -11625,7 +11625,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_NEW_SPEC_CONS
 				HANDLE_EXCEPTION();
 			}
 			CACHE_PTR(opline->op2.num, ce);
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 			HANDLE_EXCEPTION();
@@ -11639,7 +11639,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_NEW_SPEC_CONS
 	} else {
 		ce = Z_CE_P(EX_VAR(opline->op1.var));
 		/* The CE comes from the object, bypassing the fetch gate. */
-		if (UNEXPECTED(zend_module_runtime_access_denied(ce))) {
+		if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_error(NULL,
 				"Cannot instantiate internal module member \"%s\" from outside its module", ZSTR_VAL(ce->name));
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
@@ -13234,7 +13234,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_INIT_STATIC_M
 			if (IS_CV != IS_CONST) {
 				CACHE_PTR(opline->result.num, ce);
 			}
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 
 
@@ -17783,7 +17783,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_CLONE_SPEC_TM
 		}
 	}
 
-	if (clone && (clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
+	if (clone && UNEXPECTED(clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
 			&& !zend_module_scope_or_caller_allows(clone->common.scope, EX(func)->op_array.scope)) {
 		zend_throw_error(NULL, "Call to internal method %s::__clone() from %s%s",
 			ZSTR_VAL(clone->common.scope->name),
@@ -25905,7 +25905,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_INIT_STATIC_M
 			if (IS_CONST != IS_CONST) {
 				CACHE_PTR(opline->result.num, ce);
 			}
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 
 
@@ -26338,7 +26338,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 		if (IS_VAR == IS_CONST) {
 			if (EXPECTED(CACHED_PTR(opline->extended_value))) {
 				ce = CACHED_PTR(opline->extended_value);
-				if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+				if (ZEND_MODULE_CE_DENIED(ce)) {
 					zend_throw_module_access_error(ce);
 					ZVAL_UNDEF(EX_VAR(opline->result.var));
 
@@ -26898,7 +26898,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 		if (IS_VAR == IS_CONST) {
 			if (EXPECTED(CACHED_PTR(opline->extended_value))) {
 				ce = CACHED_PTR(opline->extended_value);
-				if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+				if (ZEND_MODULE_CE_DENIED(ce)) {
 					zend_throw_module_access_error(ce);
 					ZVAL_UNDEF(EX_VAR(opline->result.var));
 					FREE_OP(opline->op2_type, opline->op2.var);
@@ -28640,7 +28640,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_INIT_STATIC_M
 			if (IS_TMP_VAR != IS_CONST) {
 				CACHE_PTR(opline->result.num, ce);
 			}
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 			zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 			HANDLE_EXCEPTION();
@@ -29846,7 +29846,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_INIT_STATIC_M
 			if (IS_UNUSED != IS_CONST) {
 				CACHE_PTR(opline->result.num, ce);
 			}
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 
 
@@ -30486,7 +30486,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_NEW_SPEC_VAR_
 				HANDLE_EXCEPTION();
 			}
 			CACHE_PTR(opline->op2.num, ce);
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 			HANDLE_EXCEPTION();
@@ -30500,7 +30500,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_NEW_SPEC_VAR_
 	} else {
 		ce = Z_CE_P(EX_VAR(opline->op1.var));
 		/* The CE comes from the object, bypassing the fetch gate. */
-		if (UNEXPECTED(zend_module_runtime_access_denied(ce))) {
+		if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_error(NULL,
 				"Cannot instantiate internal module member \"%s\" from outside its module", ZSTR_VAL(ce->name));
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
@@ -32542,7 +32542,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_INIT_STATIC_M
 			if (IS_CV != IS_CONST) {
 				CACHE_PTR(opline->result.num, ce);
 			}
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 
 
@@ -33261,7 +33261,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_CLONE_SPEC_UN
 		}
 	}
 
-	if (clone && (clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
+	if (clone && UNEXPECTED(clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
 			&& !zend_module_scope_or_caller_allows(clone->common.scope, EX(func)->op_array.scope)) {
 		zend_throw_error(NULL, "Call to internal method %s::__clone() from %s%s",
 			ZSTR_VAL(clone->common.scope->name),
@@ -34611,7 +34611,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_S
 			ce = zend_fetch_class_by_name(Z_STR_P(class_name), Z_STR_P(class_name + 1), opline->op1.num);
 			CACHE_PTR(opline->extended_value, ce);
 		} else if (!(opline->op1.num & ZEND_FETCH_CLASS_SILENT)
-				&& UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+				&& ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 			HANDLE_EXCEPTION();
@@ -34829,7 +34829,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_INIT_STATIC_M
 			if (IS_CONST != IS_CONST) {
 				CACHE_PTR(opline->result.num, ce);
 			}
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 
 
@@ -35041,7 +35041,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 		if (IS_UNUSED == IS_CONST) {
 			if (EXPECTED(CACHED_PTR(opline->extended_value))) {
 				ce = CACHED_PTR(opline->extended_value);
-				if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+				if (ZEND_MODULE_CE_DENIED(ce)) {
 					zend_throw_module_access_error(ce);
 					ZVAL_UNDEF(EX_VAR(opline->result.var));
 
@@ -35442,7 +35442,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_C
 		if (IS_UNUSED == IS_CONST) {
 			if (EXPECTED(CACHED_PTR(opline->extended_value))) {
 				ce = CACHED_PTR(opline->extended_value);
-				if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+				if (ZEND_MODULE_CE_DENIED(ce)) {
 					zend_throw_module_access_error(ce);
 					ZVAL_UNDEF(EX_VAR(opline->result.var));
 					FREE_OP(opline->op2_type, opline->op2.var);
@@ -36768,7 +36768,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_S
 			ce = zend_fetch_class_by_name(Z_STR_P(class_name), Z_STR_P(class_name + 1), opline->op1.num);
 			CACHE_PTR(opline->extended_value, ce);
 		} else if (!(opline->op1.num & ZEND_FETCH_CLASS_SILENT)
-				&& UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+				&& ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 			HANDLE_EXCEPTION();
@@ -36980,7 +36980,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_INIT_STATIC_M
 			if (IS_TMP_VAR != IS_CONST) {
 				CACHE_PTR(opline->result.num, ce);
 			}
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 			zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 			HANDLE_EXCEPTION();
@@ -37353,7 +37353,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_S
 			ce = zend_fetch_class_by_name(Z_STR_P(class_name), Z_STR_P(class_name + 1), opline->op1.num);
 			CACHE_PTR(opline->extended_value, ce);
 		} else if (!(opline->op1.num & ZEND_FETCH_CLASS_SILENT)
-				&& UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+				&& ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 			HANDLE_EXCEPTION();
@@ -37408,7 +37408,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_INIT_STATIC_M
 			if (IS_UNUSED != IS_CONST) {
 				CACHE_PTR(opline->result.num, ce);
 			}
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 
 
@@ -37730,7 +37730,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_NEW_SPEC_UNUS
 				HANDLE_EXCEPTION();
 			}
 			CACHE_PTR(opline->op2.num, ce);
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 			HANDLE_EXCEPTION();
@@ -37744,7 +37744,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_NEW_SPEC_UNUS
 	} else {
 		ce = Z_CE_P(EX_VAR(opline->op1.var));
 		/* The CE comes from the object, bypassing the fetch gate. */
-		if (UNEXPECTED(zend_module_runtime_access_denied(ce))) {
+		if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_error(NULL,
 				"Cannot instantiate internal module member \"%s\" from outside its module", ZSTR_VAL(ce->name));
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
@@ -39410,7 +39410,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FETCH_CLASS_S
 			ce = zend_fetch_class_by_name(Z_STR_P(class_name), Z_STR_P(class_name + 1), opline->op1.num);
 			CACHE_PTR(opline->extended_value, ce);
 		} else if (!(opline->op1.num & ZEND_FETCH_CLASS_SILENT)
-				&& UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+				&& ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 			HANDLE_EXCEPTION();
@@ -39628,7 +39628,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_INIT_STATIC_M
 			if (IS_CV != IS_CONST) {
 				CACHE_PTR(opline->result.num, ce);
 			}
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 
 
@@ -40768,7 +40768,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_CLONE_SPEC_CV
 		}
 	}
 
-	if (clone && (clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
+	if (clone && UNEXPECTED(clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
 			&& !zend_module_scope_or_caller_allows(clone->common.scope, EX(func)->op_array.scope)) {
 		zend_throw_error(NULL, "Call to internal method %s::__clone() from %s%s",
 			ZSTR_VAL(clone->common.scope->name),
@@ -58740,7 +58740,7 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_CLONE
 		}
 	}
 
-	if (clone && (clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
+	if (clone && UNEXPECTED(clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
 			&& !zend_module_scope_or_caller_allows(clone->common.scope, EX(func)->op_array.scope)) {
 		zend_throw_error(NULL, "Call to internal method %s::__clone() from %s%s",
 			ZSTR_VAL(clone->common.scope->name),
@@ -60977,7 +60977,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_INIT_STATIC_METHOD
 			if (IS_CONST != IS_CONST) {
 				CACHE_PTR(opline->result.num, ce);
 			}
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 
 
@@ -61258,7 +61258,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 		if (IS_CONST == IS_CONST) {
 			if (EXPECTED(CACHED_PTR(opline->extended_value))) {
 				ce = CACHED_PTR(opline->extended_value);
-				if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+				if (ZEND_MODULE_CE_DENIED(ce)) {
 					zend_throw_module_access_error(ce);
 					ZVAL_UNDEF(EX_VAR(opline->result.var));
 
@@ -62659,7 +62659,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 		if (IS_CONST == IS_CONST) {
 			if (EXPECTED(CACHED_PTR(opline->extended_value))) {
 				ce = CACHED_PTR(opline->extended_value);
-				if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+				if (ZEND_MODULE_CE_DENIED(ce)) {
 					zend_throw_module_access_error(ce);
 					ZVAL_UNDEF(EX_VAR(opline->result.var));
 					FREE_OP(opline->op2_type, opline->op2.var);
@@ -63870,7 +63870,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_INIT_STATIC_METHOD
 			if (IS_TMP_VAR != IS_CONST) {
 				CACHE_PTR(opline->result.num, ce);
 			}
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 			zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 			HANDLE_EXCEPTION();
@@ -64561,7 +64561,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_INIT_STATIC_METHOD
 			if (IS_UNUSED != IS_CONST) {
 				CACHE_PTR(opline->result.num, ce);
 			}
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 
 
@@ -64879,7 +64879,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_NEW_SPEC_CONST_UNU
 				HANDLE_EXCEPTION();
 			}
 			CACHE_PTR(opline->op2.num, ce);
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 			HANDLE_EXCEPTION();
@@ -64893,7 +64893,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_NEW_SPEC_CONST_UNU
 	} else {
 		ce = Z_CE_P(EX_VAR(opline->op1.var));
 		/* The CE comes from the object, bypassing the fetch gate. */
-		if (UNEXPECTED(zend_module_runtime_access_denied(ce))) {
+		if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_error(NULL,
 				"Cannot instantiate internal module member \"%s\" from outside its module", ZSTR_VAL(ce->name));
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
@@ -66488,7 +66488,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_INIT_STATIC_METHOD
 			if (IS_CV != IS_CONST) {
 				CACHE_PTR(opline->result.num, ce);
 			}
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 
 
@@ -71037,7 +71037,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_CLONE_SPEC_TMP_TAI
 		}
 	}
 
-	if (clone && (clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
+	if (clone && UNEXPECTED(clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
 			&& !zend_module_scope_or_caller_allows(clone->common.scope, EX(func)->op_array.scope)) {
 		zend_throw_error(NULL, "Call to internal method %s::__clone() from %s%s",
 			ZSTR_VAL(clone->common.scope->name),
@@ -79059,7 +79059,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_INIT_STATIC_METHOD
 			if (IS_CONST != IS_CONST) {
 				CACHE_PTR(opline->result.num, ce);
 			}
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 
 
@@ -79492,7 +79492,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 		if (IS_VAR == IS_CONST) {
 			if (EXPECTED(CACHED_PTR(opline->extended_value))) {
 				ce = CACHED_PTR(opline->extended_value);
-				if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+				if (ZEND_MODULE_CE_DENIED(ce)) {
 					zend_throw_module_access_error(ce);
 					ZVAL_UNDEF(EX_VAR(opline->result.var));
 
@@ -80052,7 +80052,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 		if (IS_VAR == IS_CONST) {
 			if (EXPECTED(CACHED_PTR(opline->extended_value))) {
 				ce = CACHED_PTR(opline->extended_value);
-				if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+				if (ZEND_MODULE_CE_DENIED(ce)) {
 					zend_throw_module_access_error(ce);
 					ZVAL_UNDEF(EX_VAR(opline->result.var));
 					FREE_OP(opline->op2_type, opline->op2.var);
@@ -81794,7 +81794,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_INIT_STATIC_METHOD
 			if (IS_TMP_VAR != IS_CONST) {
 				CACHE_PTR(opline->result.num, ce);
 			}
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 			zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 			HANDLE_EXCEPTION();
@@ -83000,7 +83000,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_INIT_STATIC_METHOD
 			if (IS_UNUSED != IS_CONST) {
 				CACHE_PTR(opline->result.num, ce);
 			}
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 
 
@@ -83640,7 +83640,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_NEW_SPEC_VAR_UNUSE
 				HANDLE_EXCEPTION();
 			}
 			CACHE_PTR(opline->op2.num, ce);
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 			HANDLE_EXCEPTION();
@@ -83654,7 +83654,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_NEW_SPEC_VAR_UNUSE
 	} else {
 		ce = Z_CE_P(EX_VAR(opline->op1.var));
 		/* The CE comes from the object, bypassing the fetch gate. */
-		if (UNEXPECTED(zend_module_runtime_access_denied(ce))) {
+		if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_error(NULL,
 				"Cannot instantiate internal module member \"%s\" from outside its module", ZSTR_VAL(ce->name));
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
@@ -85696,7 +85696,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_INIT_STATIC_METHOD
 			if (IS_CV != IS_CONST) {
 				CACHE_PTR(opline->result.num, ce);
 			}
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 
 
@@ -86415,7 +86415,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_CLONE_SPEC_UNUSED_
 		}
 	}
 
-	if (clone && (clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
+	if (clone && UNEXPECTED(clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
 			&& !zend_module_scope_or_caller_allows(clone->common.scope, EX(func)->op_array.scope)) {
 		zend_throw_error(NULL, "Call to internal method %s::__clone() from %s%s",
 			ZSTR_VAL(clone->common.scope->name),
@@ -87765,7 +87765,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_SPEC_U
 			ce = zend_fetch_class_by_name(Z_STR_P(class_name), Z_STR_P(class_name + 1), opline->op1.num);
 			CACHE_PTR(opline->extended_value, ce);
 		} else if (!(opline->op1.num & ZEND_FETCH_CLASS_SILENT)
-				&& UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+				&& ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 			HANDLE_EXCEPTION();
@@ -87983,7 +87983,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_INIT_STATIC_METHOD
 			if (IS_CONST != IS_CONST) {
 				CACHE_PTR(opline->result.num, ce);
 			}
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 
 
@@ -88195,7 +88195,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 		if (IS_UNUSED == IS_CONST) {
 			if (EXPECTED(CACHED_PTR(opline->extended_value))) {
 				ce = CACHED_PTR(opline->extended_value);
-				if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+				if (ZEND_MODULE_CE_DENIED(ce)) {
 					zend_throw_module_access_error(ce);
 					ZVAL_UNDEF(EX_VAR(opline->result.var));
 
@@ -88596,7 +88596,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_CONSTA
 		if (IS_UNUSED == IS_CONST) {
 			if (EXPECTED(CACHED_PTR(opline->extended_value))) {
 				ce = CACHED_PTR(opline->extended_value);
-				if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+				if (ZEND_MODULE_CE_DENIED(ce)) {
 					zend_throw_module_access_error(ce);
 					ZVAL_UNDEF(EX_VAR(opline->result.var));
 					FREE_OP(opline->op2_type, opline->op2.var);
@@ -89922,7 +89922,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_SPEC_U
 			ce = zend_fetch_class_by_name(Z_STR_P(class_name), Z_STR_P(class_name + 1), opline->op1.num);
 			CACHE_PTR(opline->extended_value, ce);
 		} else if (!(opline->op1.num & ZEND_FETCH_CLASS_SILENT)
-				&& UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+				&& ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 			HANDLE_EXCEPTION();
@@ -90134,7 +90134,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_INIT_STATIC_METHOD
 			if (IS_TMP_VAR != IS_CONST) {
 				CACHE_PTR(opline->result.num, ce);
 			}
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 			zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 			HANDLE_EXCEPTION();
@@ -90507,7 +90507,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_SPEC_U
 			ce = zend_fetch_class_by_name(Z_STR_P(class_name), Z_STR_P(class_name + 1), opline->op1.num);
 			CACHE_PTR(opline->extended_value, ce);
 		} else if (!(opline->op1.num & ZEND_FETCH_CLASS_SILENT)
-				&& UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+				&& ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 			HANDLE_EXCEPTION();
@@ -90562,7 +90562,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_INIT_STATIC_METHOD
 			if (IS_UNUSED != IS_CONST) {
 				CACHE_PTR(opline->result.num, ce);
 			}
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 
 
@@ -90884,7 +90884,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_NEW_SPEC_UNUSED_UN
 				HANDLE_EXCEPTION();
 			}
 			CACHE_PTR(opline->op2.num, ce);
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 			HANDLE_EXCEPTION();
@@ -90898,7 +90898,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_NEW_SPEC_UNUSED_UN
 	} else {
 		ce = Z_CE_P(EX_VAR(opline->op1.var));
 		/* The CE comes from the object, bypassing the fetch gate. */
-		if (UNEXPECTED(zend_module_runtime_access_denied(ce))) {
+		if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_error(NULL,
 				"Cannot instantiate internal module member \"%s\" from outside its module", ZSTR_VAL(ce->name));
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
@@ -92564,7 +92564,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FETCH_CLASS_SPEC_U
 			ce = zend_fetch_class_by_name(Z_STR_P(class_name), Z_STR_P(class_name + 1), opline->op1.num);
 			CACHE_PTR(opline->extended_value, ce);
 		} else if (!(opline->op1.num & ZEND_FETCH_CLASS_SILENT)
-				&& UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+				&& ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 			HANDLE_EXCEPTION();
@@ -92782,7 +92782,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_INIT_STATIC_METHOD
 			if (IS_CV != IS_CONST) {
 				CACHE_PTR(opline->result.num, ce);
 			}
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_module_access_error(ce);
 
 
@@ -93922,7 +93922,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_CLONE_SPEC_CV_TAIL
 		}
 	}
 
-	if (clone && (clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
+	if (clone && UNEXPECTED(clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
 			&& !zend_module_scope_or_caller_allows(clone->common.scope, EX(func)->op_array.scope)) {
 		zend_throw_error(NULL, "Call to internal method %s::__clone() from %s%s",
 			ZSTR_VAL(clone->common.scope->name),
