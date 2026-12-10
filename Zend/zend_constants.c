@@ -682,10 +682,8 @@ ZEND_API zend_constant *zend_module_constant_resolve(zend_constant *c, bool sile
 	}
 
 	if (internal) {
-		const char *cval;
-		size_t clen;
-		if (!zend_module_current_caller_module(&cval, &clen)
-		 || !zend_module_path_covers_str(val, mlen, cval, clen)) {
+		zend_module_accessor acc = zend_get_executed_module();
+		if (!acc.val || !zend_module_path_covers_str(val, mlen, acc.val, acc.len)) {
 			if (!silent) {
 				zend_throw_error(NULL,
 					"Cannot access internal module constant %s from outside its module",

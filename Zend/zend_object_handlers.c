@@ -2216,26 +2216,19 @@ ZEND_API bool zend_module_scope_or_caller_allows(
 	if (EXPECTED(scope != NULL)) {
 		return zend_module_scope_allows(member_ce, scope);
 	}
-	const char *cv;
-	size_t clen;
-	if (!zend_module_current_caller_module(&cv, &clen)) {
-		return false;
-	}
 	const char *mval;
 	size_t mlen;
 	if (!zend_module_owner_path(member_ce, &mval, &mlen)) {
 		return true; /* not in a module — nothing to gate */
 	}
-	return zend_module_path_covers(mval, mlen, cv, clen);
+	zend_module_accessor acc = zend_get_executed_module();
+	return acc.val && zend_module_path_covers(mval, mlen, acc.val, acc.len);
 }
 
-/* PHP Modules: may code executing in `scope` reach an `internal` member of `member_ce`'s
- * module? Yes if the accessor's module IS that module, or is nested beneath it —
- * visibility runs DOWN the containment chain, never up or sideways. So a member of
- * "M\N" reaches M's internals; M does not reach "M\N"'s; and "M\N" does not reach
- * sibling "M\O"'s (M\O is not an ancestor of M\N). */
-/* PHP Modules: may code in `scope` use `member_ce`'s internal members? With `exact`, only
- * from the very same module; otherwise from that module or one nested in it. */
+/* PHP Modules: may code in `scope` use `member_ce`'s internal members? With `exact`, only from
+ * the very same module; otherwise from that module or one nested in it: visibility runs DOWN
+ * the containment chain, never up or sideways. So a member of "M\N" reaches M's internals;
+ * M does not reach "M\N"'s; and "M\N" does not reach sibling "M\O"'s. */
 static zend_always_inline bool zend_module_scope_allows_impl(
 		const zend_class_entry *member_ce, const zend_class_entry *scope, bool exact)
 {

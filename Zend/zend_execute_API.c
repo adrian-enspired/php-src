@@ -2019,15 +2019,6 @@ zend_class_entry *zend_fetch_class_with_scope(
  * the "<module>::" prefix of the executing function's class scope name. This
  * closes the cases the compile-time static check cannot see: members resolved
  * via autoload, and dynamic ("new $name") references. */
-static zend_class_entry *zend_module_current_user_scope(void)
-{
-	zend_execute_data *ex = EG(current_execute_data);
-	while (ex && (!ex->func || !ZEND_USER_CODE(ex->func->common.type))) {
-		ex = ex->prev_execute_data;
-	}
-	return (ex && ex->func) ? ex->func->common.scope : NULL;
-}
-
 ZEND_API bool zend_module_member_is_internal(const zend_class_entry *ce)
 {
 	uint32_t f = ce->ce_flags2;
@@ -2604,17 +2595,8 @@ ZEND_API bool zend_module_runtime_access_denied(const zend_class_entry *ce)
 		return false;
 	}
 
-	const char *cval = NULL;
-	size_t clen = 0;
-	bool have_module = false;
-
-	zend_class_entry *scope = zend_module_current_user_scope();
-	if (scope) {
-		have_module = zend_module_owner_path_of(scope, &cval, &clen);
-	} else {
-		have_module = zend_module_current_caller_module(&cval, &clen);
-	}
-	return zend_module_access_denied_from(ce, have_module ? cval : NULL, clen, scope, false, NULL);
+	zend_module_accessor acc = zend_get_executed_module();
+	return zend_module_access_denied_from(ce, acc.val, acc.len, acc.scope, false, NULL);
 }
 
 /* PHP Modules: the owning-module prefix of a module-owned function's name, recorded at
@@ -2630,30 +2612,33 @@ ZEND_API bool zend_module_function_owner_prefix(const zend_function *fn, const c
 	return true;
 }
 
-/* PHP Modules: the calling code's owning-module prefix, derived from the nearest USER
- * frame — its class scope's name when it has one (a member method; a backing class), else
- * the frame function's own module prefix when it is module-owned (a module function, or a
- * closure born inside a module). False = the caller is not module code. */
-ZEND_API bool zend_module_current_caller_module(const char **pval, size_t *plen)
+/* PHP Modules: the accessor `fn` is: its class's module (a member method; a backing class's
+ * own members), else its own module (a module function, or a closure born in a module). */
+ZEND_API zend_module_accessor zend_module_accessor_of(const zend_function *fn)
 {
-	zend_execute_data *ex = EG(current_execute_data);
-	/* Skip internal frames, and eval'd code outside a class: it runs as its caller (as it
-	 * runs in its caller's class scope when there is one). */
-	while (ex && (!ex->func || !ZEND_USER_CODE(ex->func->common.type)
-			|| (ex->func->type == ZEND_EVAL_CODE && !ex->func->common.scope))) {
-		ex = ex->prev_execute_data;
+	zend_module_accessor acc = {NULL, 0, fn ? fn->common.scope : NULL};
+	if (acc.scope) {
+		if (!zend_module_owner_path_of(acc.scope, &acc.val, &acc.len)) {
+			acc.val = NULL;
+		}
+	} else if (fn && (fn->common.fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER)) {
+		if (!zend_module_function_owner_prefix(fn, &acc.val, &acc.len)) {
+			acc.val = NULL;
+		}
 	}
-	if (!ex || !ex->func) {
-		return false;
+	return acc;
+}
+
+/* PHP Modules: the accessor running at `frame`: the nearest user frame's, skipping internal
+ * frames and eval'd code outside a class, which runs as its caller (as it runs in its
+ * caller's class when there is one). */
+ZEND_API zend_module_accessor zend_module_accessor_at(const zend_execute_data *frame)
+{
+	while (frame && (!frame->func || !ZEND_USER_CODE(frame->func->common.type)
+			|| (frame->func->type == ZEND_EVAL_CODE && !frame->func->common.scope))) {
+		frame = frame->prev_execute_data;
 	}
-	const zend_class_entry *scope = ex->func->common.scope;
-	if (scope) {
-		return zend_module_owner_path_of(scope, pval, plen);
-	}
-	if (ex->func->common.fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER) {
-		return zend_module_function_owner_prefix(ex->func, pval, plen);
-	}
-	return false;
+	return zend_module_accessor_of(frame ? frame->func : NULL);
 }
 
 /* PHP Modules: true if module function `fn` is `internal` — its claim visibility, baked
@@ -2674,15 +2659,11 @@ ZEND_API bool zend_module_function_is_internal(const zend_function *fn)
 	return (fn->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL) != 0;
 }
 
-/* PHP Modules: true if the currently-executing code may NOT call module function `fn`.
- * One predicted-not-taken flag test for every non-module function. Called only at call-
- * RESOLUTION points (INIT_*FCALL cache-fill, dynamic-call / callable resolution) — never
- * on a cached call path, so a call site that resolves once pays this once, mirroring the
- * internal-method gate's caching discipline.
+/* PHP Modules: true if the code running at `frame` may NOT call module function `fn`.
  * Applies the same outermost-first boundary walk as class access: an internal ancestor
- * module denies even a public leaf function; the leaf itself is denied unless the caller
- * is in exactly its module. */
-ZEND_API bool zend_module_function_access_denied(const zend_function *fn)
+ * module denies even a public leaf function; an internal leaf is denied unless the caller
+ * is in its module or one nested in it. */
+ZEND_API bool zend_module_function_denied_at(const zend_function *fn, const zend_execute_data *frame)
 {
 	uint32_t f2 = fn->common.fn_flags2;
 	if (EXPECTED(!(f2 & ZEND_ACC2_FN_MODULE_MEMBER))) {
@@ -2702,19 +2683,12 @@ ZEND_API bool zend_module_function_access_denied(const zend_function *fn)
 		return false;
 	}
 
-	bool internal = zend_module_function_is_internal(fn);
-
-	const char *cval = NULL;
-	size_t clen = 0;
-	bool have_caller = zend_module_current_caller_module(&cval, &clen);
-
-	if (internal) {
-		/* The leaf boundary: an internal function is callable only from EXACTLY its
-		 * module — or from a module nested beneath it (ancestor-or-self). */
-		if (!have_caller
-		 || !zend_module_path_covers_str(mod, mlen, cval, clen)) {
-			return true;
-		}
+	/* The leaf boundary: an internal function is callable only from its module, or from a
+	 * module nested beneath it (ancestor-or-self). */
+	zend_module_accessor acc = zend_module_accessor_at(frame);
+	if (zend_module_function_is_internal(fn)
+	 && (!acc.val || !zend_module_path_covers_str(mod, mlen, acc.val, acc.len))) {
+		return true;
 	}
 
 	/* Ancestor boundaries (only a nested owner has them): a public function of an internal
@@ -2725,7 +2699,7 @@ ZEND_API bool zend_module_function_access_denied(const zend_function *fn)
 		zend_class_entry *child_ce = zend_hash_str_find_ptr_lc(EG(class_table), mod, mlen);
 		while (child_ce && (child_ce->ce_flags2 & ZEND_ACC2_MODULE) && child_ce->module_len) {
 			if (UNEXPECTED(zend_module_member_is_internal(child_ce))
-			 && (!have_caller || !zend_module_container_allows_prefix(child_ce, cval, clen, NULL))) {
+			 && (!acc.val || !zend_module_container_allows_prefix(child_ce, acc.val, acc.len, acc.scope))) {
 				return true;
 			}
 			child_ce = zend_hash_str_find_ptr_lc(EG(class_table), mod, child_ce->module_len);

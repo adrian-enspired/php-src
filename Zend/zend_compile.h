@@ -275,21 +275,30 @@ ZEND_API bool zend_module_member_is_internal(const zend_class_entry *ce);
 ZEND_API bool zend_module_function_owner_prefix(const zend_function *fn, const char **prefix, size_t *prefix_len);
 
 void zend_module_begin_eval_context(void);
-/* PHP Modules: true if the currently-executing code may NOT call module function `fn`
- * (an `internal` module function called from outside its module). One flag test for
- * non-module functions. Called at call-RESOLUTION points only (INIT_*FCALL cache-fill,
- * dynamic-call / callable checks), never on a cached call path. */
-ZEND_API bool zend_module_function_access_denied(const zend_function *fn);
-/* Inline flag test first: non-module callees never leave the call site. */
-#define ZEND_MODULE_FN_DENIED(fn) \
+/* PHP Modules: true if the code running at `frame` may NOT call module function `fn` (an
+ * `internal` module function called from outside its module). Called at call-RESOLUTION
+ * points only (INIT_*FCALL cache-fill, dynamic-call / callable checks), never on a cached
+ * call path. The inline flag test keeps non-module callees at the call site. */
+ZEND_API bool zend_module_function_denied_at(const zend_function *fn, const zend_execute_data *frame);
+#define ZEND_MODULE_FN_DENIED_AT(fn, frame) \
 	(UNEXPECTED((fn)->common.fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER) \
-	 && zend_module_function_access_denied(fn))
+	 && zend_module_function_denied_at((fn), (frame)))
+#define ZEND_MODULE_FN_DENIED(fn) ZEND_MODULE_FN_DENIED_AT(fn, EG(current_execute_data))
 /* PHP Modules: a module function's `internal`-ness (claim visibility; cold resolves from
  * the registry, failing closed) — the fn-side twin of zend_module_member_is_internal. */
 ZEND_API bool zend_module_function_is_internal(const zend_function *fn);
-/* PHP Modules: the calling code's owning-module prefix (nearest user frame: class scope's
- * module, else a module-owned function's own prefix). False = caller is not module code. */
-ZEND_API bool zend_module_current_caller_module(const char **pval, size_t *plen);
+/* PHP Modules: code as an accessor of module members: the module it belongs to (`val` is
+ * NULL when it is not module code), and its class, if any, which the nesting tests read. */
+typedef struct _zend_module_accessor {
+	const char *val;
+	size_t len;
+	const zend_class_entry *scope;
+} zend_module_accessor;
+/* The accessor `fn` is (NULL: not module code). */
+ZEND_API zend_module_accessor zend_module_accessor_of(const zend_function *fn);
+/* The accessor running at `frame`: its nearest user frame's. */
+ZEND_API zend_module_accessor zend_module_accessor_at(const zend_execute_data *frame);
+#define zend_get_executed_module() zend_module_accessor_at(EG(current_execute_data))
 /* PHP Modules: runtime registrar for a member-file MODULE CONSTANT — registers the
  * canonical "M\K" entry (claim visibility; cold = VIS_UNKNOWN) and its projected
  * namespaced-name alias entry. */

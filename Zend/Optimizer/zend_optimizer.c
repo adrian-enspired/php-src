@@ -845,13 +845,10 @@ static bool zend_optimizer_accessor_module(
 	if (op_array->fn_flags & ZEND_ACC_CLOSURE) {
 		return false;
 	}
-	if (op_array->scope) {
-		return zend_module_owner_path_of(op_array->scope, cv, clen);
-	}
-	if (op_array->fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER) {
-		return zend_module_function_owner_prefix((const zend_function *) op_array, cv, clen);
-	}
-	return false;
+	zend_module_accessor acc = zend_module_accessor_of((const zend_function *) op_array);
+	*cv = acc.val;
+	*clen = acc.len;
+	return acc.val != NULL;
 }
 
 /* PHP Modules: may code in `op_array` reach an `internal` MEMBER (method, constant,

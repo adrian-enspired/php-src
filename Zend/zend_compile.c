@@ -2233,10 +2233,9 @@ int ZEND_FASTCALL zendlex(zend_parser_stack_elem *elem) /* {{{ */
 /* PHP Modules: eval'd code runs as the code that calls eval() -- see FC(eval_module). */
 void zend_module_begin_eval_context(void)
 {
-	const char *val;
-	size_t len;
-	if (EG(current_execute_data) && zend_module_current_caller_module(&val, &len)) {
-		FC(eval_module) = zend_string_init(val, len, 0);
+	zend_module_accessor acc = zend_get_executed_module();
+	if (acc.val) {
+		FC(eval_module) = zend_string_init(acc.val, acc.len, 0);
 	}
 }
 

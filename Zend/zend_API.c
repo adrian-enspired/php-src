@@ -4193,7 +4193,7 @@ again:
 				if (EXPECTED(func != NULL)) {
 					/* PHP Modules: gate an internal module function reached as a string callable
 					 * (array_map, is_callable, Closure::fromCallable). */
-					if (ZEND_MODULE_FN_DENIED(func)) {
+					if (ZEND_MODULE_FN_DENIED_AT(func, frame)) {
 						if (error) {
 							zend_spprintf(error, 0,
 								"cannot call internal module function %s() from outside its module",
