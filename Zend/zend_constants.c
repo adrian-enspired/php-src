@@ -647,8 +647,7 @@ ZEND_API zend_string *zend_module_const_key(const zend_string *name)
 }
 
 /* PHP Modules: fetch-time gate of a module constant. An `internal` one is readable from its
- * module and modules nested in it; VIS_UNKNOWN (cold) resolves the claim from the module
- * registry, failing closed; a NESTED one also needs the caller to be able to cross into its
+ * module and modules nested in it (its claim, failing closed); a NESTED one also needs the caller to be able to cross into its
  * module (a public constant of an internal nested module is hidden too). Runs at constant
  * RESOLUTION only — every fetch path caches the result per call site, so a site pays the
  * gate once. Returns `c`, or NULL when gated (an Error is thrown unless `silent`). */
@@ -674,15 +673,7 @@ ZEND_API zend_constant *zend_module_constant_resolve(zend_constant *c, bool sile
 		}
 	}
 
-	bool internal;
-	if (f & CONST_MODULE_VIS_UNKNOWN) {
-		internal = zend_module_claims_internal(
-			zend_lookup_module_str(val, mlen), c->name, ZEND_MODULE_KIND_CONST);
-	} else {
-		internal = (f & CONST_MODULE_INTERNAL) != 0;
-	}
-
-	if (internal) {
+	if (zend_module_member_claims_internal(c, c->name, val, mlen, ZEND_MODULE_KIND_CONST)) {
 		zend_module_accessor acc = zend_get_executed_module();
 		if (!acc.val || !zend_module_path_covers_str(val, mlen, acc.val, acc.len)) {
 			if (!silent) {

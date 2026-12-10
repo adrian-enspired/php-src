@@ -29,16 +29,13 @@
 #define CONST_RECURSIVE			(1<<4)				/* Recursion protection for constant evaluation */
 #define CONST_ATTRIBUTED		(1<<5)				/* Allocated as zend_attributed_constant */
 /* PHP Modules: a MODULE CONSTANT, named in its module's namespace ("M\K", "M\Sub\K"; its
- * owning module is recorded in EG(module_const_owners)). INTERNAL = its visibility (an
- * unclaimed member-file constant defaults internal); VIS_UNKNOWN = compiled COLD (definition
- * absent), resolved from the module registry at fetch, failing closed; NESTED = its module is
- * (or may be) nested, so reading it also crosses the enclosing boundaries. All three are
- * tested at constant RESOLUTION only (results are cached per call site); non-module constants
- * pay one predicted-not-taken flag test. */
-#define CONST_MODULE_INTERNAL	(1<<6)
-#define CONST_MODULE_VIS_UNKNOWN	(1<<7)
-#define CONST_MODULE_NESTED		(1<<8)
-#define CONST_MODULE_ANY		(CONST_MODULE_INTERNAL | CONST_MODULE_VIS_UNKNOWN | CONST_MODULE_NESTED)
+ * owning module is recorded in EG(module_const_owners)). Its visibility is its claim in the
+ * module's definition, looked up at fetch. NESTED = its module is (or may be) nested, so
+ * reading it also crosses the enclosing boundaries. Tested at constant RESOLUTION only
+ * (results are cached per call site); non-module constants pay one flag test. */
+#define CONST_MODULE_MEMBER		(1<<6)
+#define CONST_MODULE_NESTED		(1<<7)
+#define CONST_MODULE_ANY		(CONST_MODULE_MEMBER | CONST_MODULE_NESTED)
 
 #define CONST_IS_RECURSIVE(c) (Z_CONSTANT_FLAGS((c)->value) & CONST_RECURSIVE)
 #define CONST_PROTECT_RECURSION(c) \
@@ -131,8 +128,8 @@ ZEND_API zend_constant *zend_register_constant(zend_constant *c);
  * up to and including the LAST separator ("\" or "::") lowercased, the constant's own
  * (case-sensitive) tail preserved. */
 ZEND_API zend_string *zend_module_const_key(const zend_string *name);
-/* PHP Modules: gate a module-flagged constant at fetch time (VIS_UNKNOWN resolves from the
- * module registry, failing closed). Returns the constant, or NULL when gated (an Error is
+/* PHP Modules: gate a module-flagged constant at fetch time, by its claim (failing closed).
+ * Returns the constant, or NULL when gated (an Error is
  * thrown unless `silent`). */
 ZEND_API zend_constant *zend_module_constant_resolve(zend_constant *c, bool silent);
 void ZEND_ATTRIBUTE_NONNULL zend_constant_add_attributes(zend_constant *c, HashTable *attributes);

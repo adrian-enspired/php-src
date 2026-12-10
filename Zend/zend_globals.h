@@ -219,6 +219,7 @@ struct _zend_executor_globals {
 	/* PHP Modules: module constant name -> (uintptr_t) length of its owning module's name
 	 * (a prefix of it); lazily allocated, freed at request shutdown. */
 	HashTable *module_const_owners;
+	HashTable *module_resolved; /* PHP Modules: member -> its claim's visibility, this request */
 	/* PHP Modules: functions whose deferred return-type publication check passed this request
 	 * (keyed by their opcodes), so it runs once, not on every return; lazily allocated. */
 

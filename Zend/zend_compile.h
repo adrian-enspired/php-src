@@ -135,10 +135,7 @@ typedef struct _zend_file_context {
 	 * a module block. Not looked up by name: without execution (opcache_compile_file()) the
 	 * class is not early-bound, so it is only in the class table under its RTD key. */
 	zend_class_entry *module_backing_ce;
-	/* PHP Modules: transient — true while compiling an `internal` module member, so
-	 * zend_compile_class_decl can stamp ZEND_ACC2_MODULE_INTERNAL onto the member CE. */
-	bool current_member_internal;
-	/* PHP Modules: true while compiling the members *inside* a `module { … }` definition
+		/* PHP Modules: true while compiling the members *inside* a `module { … }` definition
 	 * block (inline members), false at file scope under a `module M;` membership directive.
 	 * Inline members take their visibility from the block and need no member-name alias;
 	 * member-file members take it from the module's claims. */
@@ -264,12 +261,13 @@ ZEND_API bool zend_module_container_allows_prefix(const zend_class_entry *ce, co
  * class, or a public member of an internal nested module). Used to gate name-based fetch
  * and object-based construction ("new $escaped") uniformly. */
 ZEND_API bool zend_module_runtime_access_denied(const zend_class_entry *ce);
-/* PHP Modules: true if member class `ce` is internal. The
- * common path is a single CE-flag test (baked at compile). If the member carries
- * ZEND_ACC2_MODULE_VIS_UNKNOWN (compiled COLD, manifest absent), its visibility is
- * resolved from the per-request module registry — populated by the directive's runtime
- * ensure-load — and it fails CLOSED (internal) if the module is still unavailable. */
+/* PHP Modules: true if member class `ce` is internal: claimed `internal` by its module's
+ * definition, or not claimed. Fails CLOSED (internal) if the module is unavailable. */
 ZEND_API bool zend_module_member_is_internal(const zend_class_entry *ce);
+/* PHP Modules: whether member `name` (a ZEND_MODULE_KIND_*) of module (mod, mlen) is internal by
+ * its claim, remembered for the request under `member` (see zend_compile.c). */
+ZEND_API bool zend_module_member_claims_internal(const void *member, zend_string *name,
+		const char *mod, size_t mlen, uint32_t kind);
 /* PHP Modules: the owning-module prefix of a module-owned function's name (see the
  * ZEND_ACC2_FN_MODULE_MEMBER flag). Writes [*prefix, *prefix_len); returns false for a
  * function that carries no module prefix (never true for a flagged function). */
@@ -285,8 +283,8 @@ ZEND_API bool zend_module_function_denied_at(const zend_function *fn, const zend
 	(UNEXPECTED((fn)->common.fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER) \
 	 && zend_module_function_denied_at((fn), (frame)))
 #define ZEND_MODULE_FN_DENIED(fn) ZEND_MODULE_FN_DENIED_AT(fn, EG(current_execute_data))
-/* PHP Modules: a module function's `internal`-ness (claim visibility; cold resolves from
- * the registry, failing closed) — the fn-side twin of zend_module_member_is_internal. */
+/* PHP Modules: a module function's `internal`-ness, by its claim (failing closed) — the
+ * fn-side twin of zend_module_member_is_internal. */
 ZEND_API bool zend_module_function_is_internal(const zend_function *fn);
 /* PHP Modules: code as an accessor of module members: the module it belongs to (`val` is
  * NULL when it is not module code), and its class, if any, which the nesting tests read. */
@@ -301,15 +299,13 @@ ZEND_API zend_module_accessor zend_module_accessor_of(const zend_function *fn);
 ZEND_API zend_module_accessor zend_module_accessor_at(const zend_execute_data *frame);
 #define zend_get_executed_module() zend_module_accessor_at(EG(current_execute_data))
 /* PHP Modules: runtime registrar for a member-file MODULE CONSTANT — registers the
- * canonical "M\K" entry (claim visibility; cold = VIS_UNKNOWN) and its projected
+ * canonical "M\K" entry and its projected
  * namespaced-name alias entry. */
-/* PHP Modules: ZEND_DECLARE_MODULE_CONST's extended_value: the owning module's name length,
- * plus the visibility of an inline (block) constant. ADOPT: the constant was just registered
+/* PHP Modules: ZEND_DECLARE_MODULE_CONST's extended_value: the owning module's name length.
+ * ADOPT: the constant was just registered
  * by the preceding ZEND_DECLARE_ATTRIBUTED_CONST (an attributed module constant); make it a
  * module constant instead of registering one (op2 unused). */
 #define ZEND_MODULE_CONST_LEN_MASK      0x00ffffff
-#define ZEND_MODULE_CONST_VIS_KNOWN     (1u << 28)
-#define ZEND_MODULE_CONST_INTERNAL      (1u << 29)
 #define ZEND_MODULE_CONST_ADOPT         (1u << 30)
 ZEND_API struct _zend_constant *zend_declare_module_const_runtime(zend_string *name, zval *value, uint32_t ext);
 ZEND_API uint32_t zend_module_const_owner_len(const struct _zend_constant *c);
@@ -543,53 +539,34 @@ typedef struct _zend_oparray_context {
 /* Class cannot be serialized or unserialized             |     |     |     */
 #define ZEND_ACC_NOT_SERIALIZABLE        (1 << 29) /*  X  |     |     |     */
 /*                                                        |     |     |     */
-/* Class Flags 2 (ce_flags2) (unused: 6-31)               |     |     |     */
+/* Class Flags 2 (ce_flags2) (unused: 4-31)               |     |     |     */
 /* =========================                              |     |     |     */
 /*                                                        |     |     |     */
-/* PHP Modules (experimental): this class is an `internal` member of its module   */
-/* (a member class keyed "Module\Name" declared internal). Lives in ce_flags2 so  */
-/* it rides the persisted/preloaded class entry — the CE-resident source of truth  */
-/* for internal-ness, replacing the per-request module registry roster at runtime. */
-#define ZEND_ACC2_MODULE_INTERNAL        (1 << 0) /*   X  |     |     |     */
+/* PHP Modules: this class is a module member or a nested module's backing class      */
+/* (ce->module_len names its module): one a gate can deny. Whether it is internal is   */
+/* not stored: the module's definition declares it, and the gate looks it up there     */
+/* (zend_module_member_is_internal()). Non-module code pays one flag test.             */
+#define ZEND_ACC2_MODULE_MEMBER          (1 << 0) /*   X  |     |     |     */
 /*                                                        |     |     |     */
-/* PHP Modules: this member's visibility is not known at compile time: it is a       */
-/* member file's class, whose claim is in the module's definition, another file.      */
-/* Resolved from the per-request module registry when used, failing closed — see      */
-/* zend_module_member_is_internal(). Inline members are baked: their claim is in the  */
-/* same file.                                                                         */
-#define ZEND_ACC2_MODULE_VIS_UNKNOWN     (1 << 1) /*   X  |     |     |     */
-/*                                                        |     |     |     */
-/* PHP Modules (perf): this class is a module member or a nested-module backing class      */
-/* (ce->module_len names its module), the only classes the runtime access gate and the     */
-/* json/(array)-cast internal-property filter can ever gate. Set once at class creation    */
-/* (baked, so it rides opcache/preload), so both hot paths early-out on a single           */
-/* predicted-not-taken flag test and non-module code pays nothing. It is a superset of     */
-/* ZEND_ACC2_MODULE_INTERNAL and ZEND_ACC2_MODULE_VIS_UNKNOWN.                             */
-#define ZEND_ACC2_MODULE_MEMBER          (1 << 2) /*   X  |     |     |     */
-/*                                                        |     |     |     */
-/* PHP Modules (perf): this member sits below a NESTED module ("A\B\C" in nested A\B; or  */
-/* may, when compiled before its definition), or is itself a nested module's backing class */
-/* ("A\B"). Its reachability then depends on a                                             */
-/* container's claim, resolved at access time. A member WITHOUT this bit, MODULE_INTERNAL */
-/* and MODULE_VIS_UNKNOWN is a baked-public member of a top-level module: no accessor can */
-/* be denied, so the gate is skipped entirely.                                            */
-#define ZEND_ACC2_MODULE_NESTED          (1 << 3) /*   X  |     |     |     */
+/* PHP Modules: this member sits below a NESTED module ("A\B\C" in nested A\B; or may,  */
+/* when compiled before its definition), or is itself a nested module's backing class  */
+/* ("A\B"), so its reachability also depends on the enclosing modules' claims.          */
+#define ZEND_ACC2_MODULE_NESTED          (1 << 1) /*   X  |     |     |     */
 /* PHP Modules (experimental): the synthetic non-instantiable backing class that holds a
  * module's inline constants. Also ZEND_ACC_EXPLICIT_ABSTRACT_CLASS, so
  * the existing uninstantiable check covers it. */
-#define ZEND_ACC2_MODULE                 (1 << 4) /*   X  |     |     |     */
+#define ZEND_ACC2_MODULE                 (1 << 2) /*   X  |     |     |     */
 /* PHP Modules (experimental): a public property's type could not be checked against the */
 /* module's public surface at compile time (cold compile, or a "\" name off the roster). */
 /* ZEND_ACC_CONSTANTS_UPDATED is left clear so zend_update_class_constants() checks the  */
 /* resolved types once per request, on the class's first use.                            */
-#define ZEND_ACC2_PROPS_UNVERIFIED       (1 << 5) /*   X  |     |     |     */
+#define ZEND_ACC2_PROPS_UNVERIFIED       (1 << 3) /*   X  |     |     |     */
 /* PHP Modules: ZEND_AST_CLASS decl->attr marker for a module's backing class (sets
  * ZEND_ACC2_MODULE on the class). */
 #define ZEND_CLASS_DECL_MODULE 1
 
-/* The flags whose presence means "this class can be denied to some accessor". */
-#define ZEND_ACC2_MODULE_GATED \
-	(ZEND_ACC2_MODULE_INTERNAL | ZEND_ACC2_MODULE_VIS_UNKNOWN | ZEND_ACC2_MODULE_NESTED)
+/* The flag whose presence means "this class can be denied to some accessor". */
+#define ZEND_ACC2_MODULE_GATED ZEND_ACC2_MODULE_MEMBER
 
 /* PHP Modules: whether the executing code may NOT use class `ce`. The entry point for every
  * runtime class gate: non-module code pays one predicted-not-taken flag test, inline. */
@@ -674,7 +651,7 @@ typedef struct _zend_oparray_context {
 /* op_array uses strict mode types                        |     |     |     */
 #define ZEND_ACC_STRICT_TYPES            (1U << 31) /*    |  X  |     |     */
 /*                                                        |     |     |     */
-/* Function Flags 2 (fn_flags2) (unused: 6-31)            |     |     |     */
+/* Function Flags 2 (fn_flags2) (unused: 5-31)            |     |     |     */
 /* ============================                           |     |     |     */
 /*                                                        |     |     |     */
 /* Function forbids dynamic calls                         |     |     |     */
@@ -687,23 +664,18 @@ typedef struct _zend_oparray_context {
 /* predicted-not-taken flag test, so non-module functions pay nothing. The owning       */
 /* module is the first op_array.module_len bytes of the name.                           */
 #define ZEND_ACC2_FN_MODULE_MEMBER       (1 << 1)  /*     |  X  |     |     */
-/*                                                        |     |     |     */
-/* PHP Modules: a member file's module function, whose claim visibility is resolved    */
-/* from the per-request module registry at gate time; fails CLOSED (internal). The      */
-/* fn-side twin of ZEND_ACC2_MODULE_VIS_UNKNOWN on classes.                             */
-#define ZEND_ACC2_FN_MODULE_VIS_UNKNOWN  (1 << 2)  /*     |  X  |     |     */
 /* PHP Modules: this function is a PUBLIC method of a PUBLIC module member (or a public module
  * function) whose declared return type names a class that could not be decided at compile
  * time -- a name under a module that no loaded roster lists, which is ambiguous between an
  * unclaimed member (internal) and an ordinary class in a matching namespace (public). Only the resolved
  * class entry can tell them apart, so the publication check is deferred to first return. */
-#define ZEND_ACC2_FN_PUBLICATION_UNVERIFIED (1 << 3)  /*     |  X  |     |     */
-/* PHP Modules (experimental): an `internal` method or module function: public to  */
-/* normal dispatch, gated to same-module code.                                      */
-#define ZEND_ACC2_FN_MODULE_INTERNAL     (1 << 4)  /*     |  X  |     |     */
+#define ZEND_ACC2_FN_PUBLICATION_UNVERIFIED (1 << 2)  /*     |  X  |     |     */
+/* PHP Modules (experimental): an `internal` method: public to normal dispatch, gated */
+/* to same-module code.                                                              */
+#define ZEND_ACC2_FN_MODULE_INTERNAL     (1 << 3)  /*     |  X  |     |     */
 /* PHP Modules: the owning module of this module function is (or, compiled before its    */
 /* definition, may be) nested, so a call must also cross the enclosing boundaries.       */
-#define ZEND_ACC2_FN_MODULE_NESTED       (1 << 5)  /*     |  X  |     |     */
+#define ZEND_ACC2_FN_MODULE_NESTED       (1 << 4)  /*     |  X  |     |     */
 
 /* PHP Modules: an `internal` property or class constant is ZEND_ACC_PUBLIC plus
  * ZEND_ACC_MODULE_INTERNAL_MEMBER: anyone may access it only if this holds. */

@@ -991,13 +991,10 @@ const zend_class_constant *zend_fetch_class_const_info(
 }
 
 /* PHP Modules: may the optimizer treat module function `func` as a known callee of code
- * in `op_array`? An `internal` module function is callable only from its own module, and
- * a member file's (VIS_UNKNOWN) one is undecided here — assuming either across the boundary would let
- * SCCP/inlining fold a call the runtime gate must reject (observed under preloading,
- * where a trivial internal function constant-folds into an outside caller). Public
- * functions of a NESTED owner are also skipped (outer boundaries may gate). A
- * conservative false merely disables optimization; the runtime call still works where
- * allowed. */
+ * in `op_array`? Its visibility is its claim in the module's definition, which may change
+ * without this code being recompiled, so only code that may call it whatever the claim says
+ * -- code in its module, or nested beneath it -- binds it. A conservative false merely
+ * disables optimization; the runtime call still works where allowed. */
 static bool zend_optimizer_module_function_usable(
 		const zend_function *func, const zend_op_array *op_array)
 {
@@ -1009,12 +1006,8 @@ static bool zend_optimizer_module_function_usable(
 	if (!zend_module_function_owner_prefix(func, &mv, &mlen)) {
 		return false;
 	}
-	if (!(func->common.fn_flags2 & (ZEND_ACC2_FN_MODULE_INTERNAL | ZEND_ACC2_FN_MODULE_NESTED
-			| ZEND_ACC2_FN_MODULE_VIS_UNKNOWN))) {
-		return true; /* public function of a top-level module: callable from anywhere */
-	}
-	/* internal, undecided or nested-owned: usable when op_array is in that module or beneath
-	 * it, which may call it whatever its visibility */
+	/* Its visibility is its claim, looked up per request: usable when op_array is in that
+	 * module or beneath it, which may call it whatever its visibility. */
 	const char *cv = NULL;
 	size_t clen = 0;
 	if (!zend_optimizer_accessor_module(op_array, &cv, &clen)) {

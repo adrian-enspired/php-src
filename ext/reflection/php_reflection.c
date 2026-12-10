@@ -8413,14 +8413,9 @@ static zend_constant *reflection_module_find_constant(const zend_class_entry *bc
 
 static bool reflection_module_constant_is_internal(const zend_constant *c)
 {
-	uint32_t cf = ZEND_CONSTANT_FLAGS(c);
-	if (!(cf & CONST_MODULE_VIS_UNKNOWN)) {
-		return (cf & CONST_MODULE_INTERNAL) != 0;
-	}
-	/* cold: resolve the claim from the registry, failing closed */
 	uint32_t mlen = zend_module_const_owner_len(c);
-	return zend_module_claims_internal(
-		zend_lookup_module_str(ZSTR_VAL(c->name), mlen), c->name, ZEND_MODULE_KIND_CONST);
+	return zend_module_member_claims_internal(c, c->name, ZSTR_VAL(c->name), mlen,
+		ZEND_MODULE_KIND_CONST);
 }
 
 /* A constant registered as another's member name ("public const Sub\\K as L;"). */

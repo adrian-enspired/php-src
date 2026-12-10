@@ -147,6 +147,7 @@ void init_executor(void) /* {{{ */
 	EG(module_registry) = NULL; /* PHP Modules (experimental): lazily allocated */
 	EG(module_probe_misses) = NULL;
 	EG(module_const_owners) = NULL;
+	EG(module_resolved) = NULL;
 
 	EG(error_handling) = EH_NORMAL;
 	EG(flags) = EG_FLAGS_INITIAL;
@@ -486,6 +487,11 @@ void shutdown_executor(void) /* {{{ */
 		EG(module_registry) = NULL;
 	}
 	zend_module_autoload_probe_reset();
+	if (EG(module_resolved)) {
+		zend_hash_destroy(EG(module_resolved));
+		efree(EG(module_resolved));
+		EG(module_resolved) = NULL;
+	}
 	if (EG(module_const_owners)) {
 		zend_hash_destroy(EG(module_const_owners));
 		efree(EG(module_const_owners));
@@ -2019,24 +2025,26 @@ zend_class_entry *zend_fetch_class_with_scope(
  * the "<module>::" prefix of the executing function's class scope name. This
  * closes the cases the compile-time static check cannot see: members resolved
  * via autoload, and dynamic ("new $name") references. */
+/* `remember`: false for a compile-time caller, whose class entries may be temporary. */
+static bool zend_module_member_is_internal_ex(const zend_class_entry *ce, bool remember)
+{
+	/* A top-level module has no container and is public. A member class -- or a nested
+	 * module's backing class, whose visibility its container decides -- is what its
+	 * container's definition claims. */
+	if (!ce->module_len) {
+		return false;
+	}
+	if (!remember) {
+		return zend_module_claims_internal(
+			zend_lookup_module_str(ZSTR_VAL(ce->name), ce->module_len), ce->name, ZEND_MODULE_KIND_CLASS);
+	}
+	return zend_module_member_claims_internal(ce, ce->name, ZSTR_VAL(ce->name), ce->module_len,
+		ZEND_MODULE_KIND_CLASS);
+}
+
 ZEND_API bool zend_module_member_is_internal(const zend_class_entry *ce)
 {
-	uint32_t f = ce->ce_flags2;
-	bool is_module = (ce->ce_flags2 & ZEND_ACC2_MODULE) != 0;
-	/* An inline member's visibility is baked onto the CE. A nested-module BACKING never caches its
-	 * own visibility: its container decides and records it. So a backing -- and a member file's
-	 * class (VIS_UNKNOWN) -- always resolves from the container's member table. */
-	if (!is_module && EXPECTED(!(f & ZEND_ACC2_MODULE_VIS_UNKNOWN))) {
-		return (f & ZEND_ACC2_MODULE_INTERNAL) != 0;
-	}
-	/* Resolve from the CONTAINER's member table. The container is the name's first module_len
-	 * bytes ("Outer\Inner" -> "Outer"; "M\N\C" -> "M"). A top-level module has no container
-	 * and is always public. Fails CLOSED (internal) if the container is not loaded. */
-	if (!ce->module_len) {
-		return !is_module;
-	}
-	return zend_module_claims_internal(
-		zend_lookup_module_str(ZSTR_VAL(ce->name), ce->module_len), ce->name, ZEND_MODULE_KIND_CLASS);
+	return zend_module_member_is_internal_ex(ce, true);
 }
 
 /* PHP Modules: report a denied runtime access. The containment walk denies at the
@@ -2123,8 +2131,7 @@ ZEND_API ZEND_COLD void zend_throw_module_access_error(const zend_class_entry *c
  * the first internal link is the deepest -- the narrowest scope. */
 static bool zend_module_class_reach(const zend_class_entry *ce, size_t *owner_len)
 {
-	if (!(ce->ce_flags2 & (ZEND_ACC2_MODULE_MEMBER | ZEND_ACC2_MODULE_INTERNAL
-			| ZEND_ACC2_MODULE_VIS_UNKNOWN | ZEND_ACC2_MODULE)) || !ce->module_len) {
+	if (!(ce->ce_flags2 & (ZEND_ACC2_MODULE_MEMBER | ZEND_ACC2_MODULE)) || !ce->module_len) {
 		return false;
 	}
 	const char *val = ZSTR_VAL(ce->name);
@@ -2379,17 +2386,10 @@ ZEND_API void zend_module_preload_capture_constants(void)
 			zend_string_release(ckey);
 			continue;
 		}
-		bool internal;
-		if (ZEND_CONSTANT_FLAGS(c) & CONST_MODULE_VIS_UNKNOWN) {
-			internal = zend_module_claims_internal(
-				zend_lookup_module_str(ZSTR_VAL(ce->name), ZSTR_LEN(ce->name)), name, ZEND_MODULE_KIND_CONST);
-		} else {
-			internal = (ZEND_CONSTANT_FLAGS(c) & CONST_MODULE_INTERNAL) != 0;
-		}
 		zval value;
 		ZVAL_COPY(&value, &c->value);
 		zend_class_constant *cc = zend_declare_class_constant_ex(ce, zend_new_interned_string(ckey),
-			&value, ZEND_ACC_PRIVATE | (internal ? ZEND_ACC_MODULE_INTERNAL_MEMBER : 0), NULL);
+			&value, ZEND_ACC_PRIVATE, NULL);
 		if (cc && c->attributes) {
 			GC_TRY_ADDREF(c->attributes);
 			cc->attributes = c->attributes;
@@ -2421,8 +2421,7 @@ ZEND_API void zend_module_preload_restore_constants(void)
 			if (ZSTR_VAL(cname)[0] == '\\' || !memchr(ZSTR_VAL(cname), '\\', ZSTR_LEN(cname))) {
 				continue;
 			}
-			uint32_t ext = (uint32_t) ZSTR_LEN(ce->name) | ZEND_MODULE_CONST_VIS_KNOWN
-				| ((ZEND_CLASS_CONST_FLAGS(cc) & ZEND_ACC_MODULE_INTERNAL_MEMBER) ? ZEND_MODULE_CONST_INTERNAL : 0);
+			uint32_t ext = (uint32_t) ZSTR_LEN(ce->name);
 			zend_constant *c = zend_declare_module_const_runtime(cname, &cc->value, ext);
 			if (c && cc->attributes) {
 				zend_constant_add_attributes(c, cc->attributes);
@@ -2447,8 +2446,7 @@ ZEND_API bool zend_module_access_denied_from(const zend_class_entry *ce,
 		const char *cval, size_t clen, const zend_class_entry *cscope,
 		bool unknown_denies, const HashTable *local_classes)
 {
-	if (EXPECTED(!(ce->ce_flags2 &
-			(ZEND_ACC2_MODULE_MEMBER | ZEND_ACC2_MODULE_INTERNAL | ZEND_ACC2_MODULE_VIS_UNKNOWN)))) {
+	if (EXPECTED(!(ce->ce_flags2 & ZEND_ACC2_MODULE_MEMBER))) {
 		return false;
 	}
 
@@ -2462,7 +2460,7 @@ ZEND_API bool zend_module_access_denied_from(const zend_class_entry *ce,
 	const zend_class_entry *child_ce = ce;
 	size_t child_len = ZSTR_LEN(ce->name);
 	for (;;) {
-		if (child_ce && UNEXPECTED(zend_module_member_is_internal(child_ce))) {
+		if (child_ce && UNEXPECTED(zend_module_member_is_internal_ex(child_ce, !unknown_denies))) {
 			if (!cval
 			 || !zend_module_container_allows_prefix(child_ce, cval, clen, cscope)) {
 				return true;
@@ -2563,22 +2561,18 @@ ZEND_API zend_module_accessor zend_module_accessor_at(const zend_execute_data *f
 	return zend_module_accessor_of(frame ? frame->func : NULL);
 }
 
-/* PHP Modules: true if module function `fn` is `internal` — its claim visibility, baked
- * onto fn_flags at compile (unclaimed defaults internal). A COLD compile (manifest absent,
- * ZEND_ACC2_FN_MODULE_VIS_UNKNOWN) resolves from the per-request registry and fails CLOSED.
- * The function-side twin of zend_module_member_is_internal(). */
+/* PHP Modules: true if module function `fn` is `internal`: claimed so by its module's
+ * definition, or not claimed (fails CLOSED). The twin of zend_module_member_is_internal(). */
 ZEND_API bool zend_module_function_is_internal(const zend_function *fn)
 {
-	if (UNEXPECTED(fn->common.fn_flags2 & ZEND_ACC2_FN_MODULE_VIS_UNKNOWN)) {
-		const char *mod;
-		size_t mlen;
-		if (!zend_module_function_owner_prefix(fn, &mod, &mlen)) {
-			return true;
-		}
-		return zend_module_claims_internal(
-			zend_lookup_module_str(mod, mlen), fn->common.function_name, ZEND_MODULE_KIND_FUNCTION);
+	const char *mod;
+	size_t mlen;
+	if (!zend_module_function_owner_prefix(fn, &mod, &mlen)) {
+		return true;
 	}
-	return (fn->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL) != 0;
+	/* (keyed by the opcodes, which a closure shares with the function it was created from) */
+	return zend_module_member_claims_internal(fn->op_array.opcodes, fn->common.function_name,
+		mod, mlen, ZEND_MODULE_KIND_FUNCTION);
 }
 
 /* PHP Modules: true if the code running at `frame` may NOT call module function `fn`.
@@ -2595,13 +2589,6 @@ ZEND_API bool zend_module_function_denied_at(const zend_function *fn, const zend
 	const char *mod;
 	size_t mlen;
 	if (!zend_module_function_owner_prefix(fn, &mod, &mlen)) {
-		return false;
-	}
-
-	/* Fast path: a baked-public function of a TOP-LEVEL module (no nested boundary above
-	 * it) is callable by everyone -- skip the caller lookup. */
-	if (EXPECTED(!(f2 & (ZEND_ACC2_FN_MODULE_VIS_UNKNOWN | ZEND_ACC2_FN_MODULE_INTERNAL
-			| ZEND_ACC2_FN_MODULE_NESTED)))) {
 		return false;
 	}
 
