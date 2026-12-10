@@ -3951,12 +3951,11 @@ static zend_always_inline bool zend_is_method_callable(zend_string *callable, co
 				}
 			}
 		}
-		if (!(fcc->function_handler->common.fn_flags & ZEND_ACC_PUBLIC) &&
+		if (!ZEND_METHOD_UNRESTRICTED(fcc->function_handler) &&
 		    (fcc->calling_scope &&
 		     ((fcc->object && fcc->calling_scope->__call) ||
 		      (!fcc->object && fcc->calling_scope->__callstatic)))) {
 			scope = get_scope(frame);
-			ZEND_ASSERT(!(fcc->function_handler->common.fn_flags & ZEND_ACC_PUBLIC));
 			if (!zend_check_method_accessible(fcc->function_handler, scope)) {
 				retval = false;
 				fcc->function_handler = NULL;
@@ -4019,33 +4018,18 @@ get_function_via_handler:
 				}
 			}
 			if (retval
-			 && !(fcc->function_handler->common.fn_flags & ZEND_ACC_PUBLIC)) {
+			 && !ZEND_METHOD_UNRESTRICTED(fcc->function_handler)) {
 				scope = get_scope(frame);
-				ZEND_ASSERT(!(fcc->function_handler->common.fn_flags & ZEND_ACC_PUBLIC));
 				if (!zend_check_method_accessible(fcc->function_handler, scope)) {
 					if (error) {
 						if (*error) {
 							efree(*error);
 						}
 						// NOT using %pS, see above
-						zend_spprintf(error, 0, "cannot access %s method %s::%s()", zend_visibility_string(fcc->function_handler->common.fn_flags), ZSTR_VAL(fcc->calling_scope->name), ZSTR_VAL(fcc->function_handler->common.function_name));
+						zend_spprintf(error, 0, "cannot access %s method %s::%s()", zend_function_visibility_string(fcc->function_handler), ZSTR_VAL(fcc->calling_scope->name), ZSTR_VAL(fcc->function_handler->common.function_name));
 					}
 					retval = false;
 				}
-			}
-			if (retval
-			 && UNEXPECTED(fcc->function_handler->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
-			 && !zend_module_scope_or_caller_allows(
-					fcc->function_handler->common.scope, get_scope(frame))) {
-				if (error) {
-					if (*error) {
-						efree(*error);
-					}
-					zend_spprintf(error, 0, "cannot call internal method %s::%s() from outside its module",
-						ZSTR_VAL(fcc->function_handler->common.scope->name),
-						ZSTR_VAL(fcc->function_handler->common.function_name));
-				}
-				retval = false;
 			}
 		}
 	} else if (error) {

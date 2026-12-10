@@ -99,15 +99,6 @@ ZEND_FUNCTION(clone)
 		RETURN_THROWS();
 	}
 
-	if (clone && UNEXPECTED(clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
-			&& !zend_module_scope_or_caller_allows(clone->common.scope, scope)) {
-		zend_throw_error(NULL, "Call to internal method %s::__clone() from %s%s",
-			ZSTR_VAL(clone->common.scope->name),
-			scope ? "scope " : "global scope",
-			scope ? ZSTR_VAL(scope->name) : "");
-		RETURN_THROWS();
-	}
-
 	zend_object *cloned;
 	if (zend_hash_num_elements(with) > 0) {
 		if (UNEXPECTED(!zobj->handlers->clone_obj_with)) {
@@ -974,9 +965,7 @@ ZEND_FUNCTION(get_class_methods)
 	const zend_class_entry *scope = zend_get_executed_scope();
 
 	ZEND_HASH_MAP_FOREACH_PTR(&ce->function_table, mptr) {
-		if (zend_check_method_accessible(mptr, scope)
-			&& (!(mptr->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
-				|| zend_module_scope_or_caller_allows(mptr->common.scope, scope))) {
+		if (zend_check_method_accessible(mptr, scope)) {
 			ZVAL_STR_COPY(&method_name, mptr->common.function_name);
 			zend_hash_next_index_insert_new(Z_ARRVAL_P(return_value), &method_name);
 		}

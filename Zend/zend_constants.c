@@ -253,8 +253,10 @@ ZEND_API zend_constant *_zend_get_special_const(const char *name, size_t len) /*
 
 ZEND_API bool zend_verify_const_access(const zend_class_constant *c, const zend_class_entry *scope) /* {{{ */
 {
-	if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_PUBLIC) {
+	if (EXPECTED(ZEND_MEMBER_UNRESTRICTED(ZEND_CLASS_CONST_FLAGS(c)))) {
 		return 1;
+	} else if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL_MEMBER) {
+		return zend_module_scope_or_caller_allows(c->ce, scope);
 	} else if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_PRIVATE) {
 		return (c->ce == scope);
 	} else {
@@ -263,6 +265,17 @@ ZEND_API bool zend_verify_const_access(const zend_class_constant *c, const zend_
 	}
 }
 /* }}} */
+
+ZEND_API ZEND_COLD void zend_bad_class_constant_access(const zend_class_constant *c, const zend_string *class_name, const zend_string *constant_name)
+{
+	if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL_MEMBER) {
+		zend_throw_error(NULL, "Cannot access internal module constant %pS::%pS from outside its module",
+			class_name, constant_name);
+	} else {
+		zend_throw_error(NULL, "Cannot access %s constant %pS::%pS",
+			zend_visibility_string(ZEND_CLASS_CONST_FLAGS(c)), class_name, constant_name);
+	}
+}
 
 static zend_constant *zend_get_constant_str_impl(const char *name, size_t name_len)
 {
@@ -371,17 +384,7 @@ ZEND_API zval *zend_get_class_constant_ex(zend_string *class_name, zend_string *
 		} else {
 			if (!zend_verify_const_access(c, scope)) {
 				if ((flags & ZEND_FETCH_CLASS_SILENT) == 0) {
-					zend_throw_error(NULL, "Cannot access %s constant %pS::%pS", zend_visibility_string(ZEND_CLASS_CONST_FLAGS(c)), class_name, constant_name);
-				}
-				goto failure;
-			}
-
-			if (UNEXPECTED(ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-					&& !(flags & ZEND_FETCH_CLASS_NO_MODULE_GATE)
-					&& !zend_module_scope_or_caller_allows(c->ce, scope)) {
-				if ((flags & ZEND_FETCH_CLASS_SILENT) == 0) {
-					zend_throw_error(NULL, "Cannot access internal module constant %s::%s from outside its module",
-						ZSTR_VAL(class_name), ZSTR_VAL(constant_name));
+					zend_bad_class_constant_access(c, class_name, constant_name);
 				}
 				goto failure;
 			}

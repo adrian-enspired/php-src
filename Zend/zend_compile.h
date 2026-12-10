@@ -556,6 +556,11 @@ typedef struct _zend_oparray_context {
 /* Module function of a nested module (or may be)         |     |     |     */
 #define ZEND_ACC2_FN_MODULE_NESTED       (1 << 5)  /*     |  X  |     |     */
 
+#define ZEND_MEMBER_UNRESTRICTED(flags) \
+	(((flags) & (ZEND_ACC_PUBLIC | ZEND_ACC_MODULE_INTERNAL_MEMBER)) == ZEND_ACC_PUBLIC)
+#define ZEND_METHOD_UNRESTRICTED(fn) \
+	(((fn)->common.fn_flags & ZEND_ACC_PUBLIC) \
+	 && EXPECTED(!((fn)->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)))
 #define ZEND_ACC_PPP_MASK  (ZEND_ACC_PUBLIC | ZEND_ACC_PROTECTED | ZEND_ACC_PRIVATE)
 #define ZEND_ACC_PPP_SET_MASK  (ZEND_ACC_PUBLIC_SET | ZEND_ACC_PROTECTED_SET | ZEND_ACC_PRIVATE_SET)
 #define ZEND_ACC_ALL_SET_MASK  (ZEND_ACC_PPP_SET_MASK | ZEND_ACC_MODULE_INTERNAL_SET)
@@ -593,6 +598,7 @@ static zend_always_inline uint32_t zend_visibility_to_set_visibility(uint32_t vi
 #define ZEND_JMP_NULL_BP_VAR_IS 4
 
 const char *zend_visibility_string(uint32_t fn_flags);
+const char *zend_function_visibility_string(const zend_function *fn);
 
 #define ZEND_PROPERTY_HOOK_COUNT 2
 #define ZEND_PROPERTY_HOOK_STRUCT_SIZE (sizeof(zend_function*) * ZEND_PROPERTY_HOOK_COUNT)

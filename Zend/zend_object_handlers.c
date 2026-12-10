@@ -370,6 +370,11 @@ static zend_never_inline zend_property_info *zend_get_parent_private_property(co
 
 static ZEND_COLD zend_never_inline void zend_bad_property_access(const zend_property_info *property_info, const zend_class_entry *ce, const zend_string *member) /* {{{ */
 {
+	if (property_info->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER) {
+		zend_throw_error(NULL, "Cannot access internal module property %pS::$%pS from outside its module",
+			ce->name, member);
+		return;
+	}
 	zend_throw_error(NULL, "Cannot access %s property %pS::$%pS", zend_visibility_string(property_info->flags), ce->name, member);
 }
 /* }}} */
@@ -448,18 +453,12 @@ dynamic:
 
 	flags = property_info->flags;
 
-	if (UNEXPECTED(flags & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-			&& !zend_module_scope_or_caller_allows(property_info->ce, get_fake_or_executed_scope())) {
-		if (!silent) {
-			zend_throw_error(NULL, "Cannot access internal module property %s::$%s from outside its module",
-				ZSTR_VAL(ce->name), ZSTR_VAL(member));
-		}
-		return ZEND_WRONG_PROPERTY_OFFSET;
-	}
-
-	if (flags & (ZEND_ACC_CHANGED|ZEND_ACC_PRIVATE|ZEND_ACC_PROTECTED)) {
+	if (flags & (ZEND_ACC_CHANGED|ZEND_ACC_PRIVATE|ZEND_ACC_PROTECTED|ZEND_ACC_MODULE_INTERNAL_MEMBER)) {
 		const zend_class_entry *scope = get_fake_or_executed_scope();
 
+		if (UNEXPECTED(ZEND_MODULE_PROPERTY_HIDDEN(property_info, scope))) {
+			goto wrong;
+		}
 		if (property_info->ce != scope) {
 			if (flags & ZEND_ACC_CHANGED) {
 				zend_property_info *p = zend_get_parent_private_property(scope, ce, member);
@@ -487,8 +486,7 @@ wrong:
 					}
 					return ZEND_WRONG_PROPERTY_OFFSET;
 				}
-			} else {
-				ZEND_ASSERT(flags & ZEND_ACC_PROTECTED);
+			} else if (flags & ZEND_ACC_PROTECTED) {
 				if (UNEXPECTED(!is_protected_compatible_scope(property_info->prototype->ce, scope))) {
 					goto wrong;
 				}
@@ -555,17 +553,11 @@ dynamic:
 
 	flags = property_info->flags;
 
-	if (UNEXPECTED(flags & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-			&& !zend_module_scope_or_caller_allows(property_info->ce, get_fake_or_executed_scope())) {
-		if (!silent) {
-			zend_throw_error(NULL, "Cannot access internal module property %s::$%s from outside its module",
-				ZSTR_VAL(ce->name), ZSTR_VAL(member));
-		}
-		return ZEND_WRONG_PROPERTY_INFO;
-	}
-
-	if (flags & (ZEND_ACC_CHANGED|ZEND_ACC_PRIVATE|ZEND_ACC_PROTECTED)) {
+	if (flags & (ZEND_ACC_CHANGED|ZEND_ACC_PRIVATE|ZEND_ACC_PROTECTED|ZEND_ACC_MODULE_INTERNAL_MEMBER)) {
 		const zend_class_entry *scope = get_fake_or_executed_scope();
+		if (UNEXPECTED(ZEND_MODULE_PROPERTY_HIDDEN(property_info, scope))) {
+			goto wrong;
+		}
 		if (property_info->ce != scope) {
 			if (flags & ZEND_ACC_CHANGED) {
 				zend_property_info *p = zend_get_parent_private_property(scope, ce, member);
@@ -589,8 +581,7 @@ wrong:
 					}
 					return ZEND_WRONG_PROPERTY_INFO;
 				}
-			} else {
-				ZEND_ASSERT(flags & ZEND_ACC_PROTECTED);
+			} else if (flags & ZEND_ACC_PROTECTED) {
 				if (UNEXPECTED(!is_protected_compatible_scope(property_info->prototype->ce, scope))) {
 					goto wrong;
 				}
@@ -2041,6 +2032,11 @@ ZEND_API zend_function *zend_get_property_hook_trampoline(
 
 ZEND_API ZEND_COLD zend_never_inline void zend_bad_method_call(const zend_function *fbc, const zend_string *method_name, const zend_class_entry *scope) /* {{{ */
 {
+	if (fbc->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL) {
+		zend_throw_error(NULL, "Cannot call internal method %pS::%pS() from outside its module",
+			fbc->common.scope->name, fbc->common.function_name);
+		return;
+	}
 	zend_throw_error(NULL, "Call to %s method %pS::%pS() from %s%pS",
 		zend_visibility_string(fbc->common.fn_flags), fbc->common.scope->name, method_name,
 		scope ? "scope " : "global scope",
@@ -2227,13 +2223,6 @@ ZEND_API bool zend_module_container_allows_prefix(
 	return zend_module_path_covers_hint(conv, conlen, cval, clen, cscope);
 }
 
-static ZEND_COLD void zend_bad_module_method_call(const zend_function *fbc)
-{
-	zend_throw_error(NULL,
-		"Cannot call internal method %s::%s() from outside its module",
-		ZSTR_VAL(fbc->common.scope->name), ZSTR_VAL(fbc->common.function_name));
-}
-
 ZEND_API zend_function *zend_std_get_method(zend_object **obj_ptr, zend_string *method_name, const zval *key) /* {{{ */
 {
 	zend_object *zobj = *obj_ptr;
@@ -2269,7 +2258,7 @@ ZEND_API zend_function *zend_std_get_method(zend_object **obj_ptr, zend_string *
 			if (zobj->ce->__call) {
 				fbc = zend_get_call_trampoline_func(zobj->ce->__call, method_name);
 			} else {
-				zend_bad_module_method_call(fbc);
+				zend_bad_method_call(fbc, method_name, scope);
 				fbc = NULL;
 			}
 			goto exit;
@@ -2344,20 +2333,8 @@ ZEND_API zend_function *zend_std_get_static_method(const zend_class_entry *ce, z
 	}
 
 	if (EXPECTED(fbc)) {
-		if (UNEXPECTED(fbc->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)) {
+		if (!ZEND_METHOD_UNRESTRICTED(fbc)) {
 			const zend_class_entry *scope = zend_get_executed_scope();
-			if (!zend_module_scope_or_caller_allows(fbc->common.scope, scope)) {
-				zend_function *fallback_fbc = get_static_method_fallback(ce, function_name);
-				if (!fallback_fbc) {
-					zend_bad_module_method_call(fbc);
-				}
-				fbc = fallback_fbc;
-				goto module_checked;
-			}
-		}
-		if (!(fbc->common.fn_flags & ZEND_ACC_PUBLIC)) {
-			const zend_class_entry *scope = zend_get_executed_scope();
-			ZEND_ASSERT(!(fbc->common.fn_flags & ZEND_ACC_PUBLIC));
 			if (!zend_check_method_accessible(fbc, scope)) {
 				zend_function *fallback_fbc = get_static_method_fallback(ce, function_name);
 				if (!fallback_fbc) {
@@ -2366,7 +2343,6 @@ ZEND_API zend_function *zend_std_get_static_method(const zend_class_entry *ce, z
 				fbc = fallback_fbc;
 			}
 		}
-module_checked: ;
 	} else {
 		fbc = get_static_method_fallback(ce, function_name);
 	}
@@ -2431,26 +2407,17 @@ ZEND_API zval *zend_std_get_static_property_with_info(zend_class_entry *ce, zend
 		goto undeclared_property;
 	}
 
-	if (!(property_info->flags & ZEND_ACC_PUBLIC)) {
+	if (!ZEND_MEMBER_UNRESTRICTED(property_info->flags)) {
 		const zend_class_entry *scope = get_fake_or_executed_scope();
-		if (property_info->ce != scope) {
-			if (UNEXPECTED(property_info->flags & ZEND_ACC_PRIVATE)
-			 || UNEXPECTED(!is_protected_compatible_scope(property_info->prototype->ce, scope))) {
-				if (type != BP_VAR_IS) {
-					zend_bad_property_access(property_info, ce, property_name);
-				}
-				return NULL;
+		if (UNEXPECTED(ZEND_MODULE_PROPERTY_HIDDEN(property_info, scope))
+		 || (property_info->ce != scope && !(property_info->flags & ZEND_ACC_PUBLIC)
+		  && (UNEXPECTED(property_info->flags & ZEND_ACC_PRIVATE)
+		   || UNEXPECTED(!is_protected_compatible_scope(property_info->prototype->ce, scope))))) {
+			if (type != BP_VAR_IS) {
+				zend_bad_property_access(property_info, ce, property_name);
 			}
+			return NULL;
 		}
-	}
-
-	if (UNEXPECTED(property_info->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-			&& !zend_module_scope_or_caller_allows(property_info->ce, get_fake_or_executed_scope())) {
-		if (type != BP_VAR_IS) {
-			zend_throw_error(NULL, "Cannot access internal module property %s::$%s from outside its module",
-				ZSTR_VAL(ce->name), ZSTR_VAL(property_name));
-		}
-		return NULL;
 	}
 
 	if (UNEXPECTED((property_info->flags & ZEND_ACC_STATIC) == 0)) {
@@ -2509,13 +2476,13 @@ static ZEND_COLD zend_never_inline void zend_bad_constructor_call(const zend_fun
 {
 	if (scope) {
 		zend_throw_error(NULL, "Call to %s %pS::__construct() from scope %pS",
-			zend_visibility_string(constructor->common.fn_flags),
+			zend_function_visibility_string(constructor),
 			constructor->common.scope->name,
 			scope->name
 		);
 	} else {
 		zend_throw_error(NULL, "Call to %s %pS::__construct() from global scope",
-			zend_visibility_string(constructor->common.fn_flags),
+			zend_function_visibility_string(constructor),
 			constructor->common.scope->name
 		);
 	}
@@ -2527,21 +2494,10 @@ ZEND_API zend_function *zend_std_get_constructor(zend_object *zobj) /* {{{ */
 	zend_function *constructor = zobj->ce->constructor;
 
 	if (constructor) {
-		if (UNEXPECTED(!(constructor->common.fn_flags & ZEND_ACC_PUBLIC))) {
+		if (UNEXPECTED(!ZEND_METHOD_UNRESTRICTED(constructor))) {
 			const zend_class_entry *scope = get_fake_or_executed_scope();
-			ZEND_ASSERT(!(constructor->common.fn_flags & ZEND_ACC_PUBLIC));
 			if (!zend_check_method_accessible(constructor, scope)) {
 				zend_bad_constructor_call(constructor, scope);
-				zend_object_store_ctor_failed(zobj);
-				constructor = NULL;
-			}
-		} else if (UNEXPECTED(constructor->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)) {
-			const zend_class_entry *scope = get_fake_or_executed_scope();
-			if (!zend_module_scope_or_caller_allows(constructor->common.scope, scope)) {
-				zend_throw_error(NULL, "Call to internal %s::__construct() from %s%s",
-					ZSTR_VAL(constructor->common.scope->name),
-					scope ? "scope " : "global scope",
-					scope ? ZSTR_VAL(scope->name) : "");
 				zend_object_store_ctor_failed(zobj);
 				constructor = NULL;
 			}
