@@ -249,7 +249,7 @@ ZEND_API bool zend_module_path_covers_str(const char *aval, size_t alen, const c
 /* PHP Modules: verify the DECLARED return type of a deferred function names only publicly
  * reachable types. Concerns the declaration only -- never the returned value, whose own type
  * is checked separately and which may legitimately be an escaped internal instance. */
-ZEND_API void zend_module_verify_declared_return(const zend_function *fn);
+ZEND_API bool zend_module_verify_declared_return(const zend_function *fn);
 ZEND_API ZEND_COLD zend_result zend_module_verify_declared_properties(zend_class_entry *ce);
 ZEND_API void zend_module_bake_preloaded_visibility(void);
 ZEND_API struct _zend_constant *zend_module_materialize_constant(const char *name, size_t len, bool autoload);

@@ -147,7 +147,6 @@ void init_executor(void) /* {{{ */
 	EG(module_registry) = NULL; /* PHP Modules (experimental): lazily allocated */
 	EG(module_probe_misses) = NULL;
 	EG(module_const_owners) = NULL;
-	EG(module_verified_returns) = NULL;
 
 	EG(error_handling) = EH_NORMAL;
 	EG(flags) = EG_FLAGS_INITIAL;
@@ -491,11 +490,6 @@ void shutdown_executor(void) /* {{{ */
 		zend_hash_destroy(EG(module_const_owners));
 		efree(EG(module_const_owners));
 		EG(module_const_owners) = NULL;
-	}
-	if (EG(module_verified_returns)) {
-		zend_hash_destroy(EG(module_verified_returns));
-		efree(EG(module_verified_returns));
-		EG(module_verified_returns) = NULL;
 	}
 
 	zend_shutdown_executor_values(fast_shutdown);
@@ -2133,9 +2127,9 @@ ZEND_API ZEND_COLD void zend_throw_module_access_error(const zend_class_entry *c
  * value being returned: escaping an internal instance is legal, and the value's own type is
  * verified separately. The two must not be conflated.
  *
- * Reached only for functions carrying ZEND_ACC2_FN_PUBLICATION_UNVERIFIED, i.e. a public
- * method of a public module member whose return type was a bare name that missed the roster
- * at compile time. Resolving the name to a class entry is what settles the ambiguity the
+ * Reached only for functions carrying ZEND_ACC2_FN_PUBLICATION_UNVERIFIED (from
+ * ZEND_MODULE_VERIFY_DECL), i.e. a public method of a public module member whose return type
+ * was a bare name that missed the roster at compile time. Resolving the name to a class entry is what settles the ambiguity the
  * compiler could not: an unclaimed member carries module membership, an ordinary class in a
  * matching namespace does not. */
 /* PHP Modules: who can reach `ce` by name. False: anyone. True: only the module named by the
@@ -2195,20 +2189,13 @@ static zend_always_inline bool zend_module_type_less_visible(
 	return zend_module_access_denied_from(tce, dlen ? dval : NULL, dlen, NULL, false, NULL);
 }
 
-ZEND_API void zend_module_verify_declared_return(const zend_function *fn)
+/* Returns true when the pass is final: every named type resolved (classes are never
+ * undeclared), so the caller need not check again. */
+ZEND_API bool zend_module_verify_declared_return(const zend_function *fn)
 {
 	const zend_arg_info *ret_info = fn->common.arg_info - 1;
 	const zend_type *single_type;
-	/* A pass is final for the request once every named type has resolved (classes are never
-	 * undeclared): remember it, keyed by the opcodes, which closures share with their
-	 * declaration. */
-	zend_ulong key = (zend_ulong) (uintptr_t) fn->op_array.opcodes;
 	bool final = true;
-
-	if (EXPECTED(EG(module_verified_returns) != NULL)
-	 && zend_hash_index_exists(EG(module_verified_returns), key)) {
-		return;
-	}
 
 	/* Judged against the declaration's own reach, now that its visibility is resolved. */
 	const char *dval = NULL;
@@ -2247,17 +2234,11 @@ ZEND_API void zend_module_verify_declared_return(const zend_function *fn)
 					fn->common.scope ? ZSTR_VAL(fn->common.scope->name) : ZSTR_VAL(fn->common.function_name),
 					fn->common.scope ? "" : "()");
 			}
-			return;
+			return false;
 		}
 	} ZEND_TYPE_FOREACH_END();
 
-	if (final && !EG(exception)) {
-		if (!EG(module_verified_returns)) {
-			EG(module_verified_returns) = emalloc(sizeof(HashTable));
-			zend_hash_init(EG(module_verified_returns), 8, NULL, NULL, 0);
-		}
-		zend_hash_index_add_empty_element(EG(module_verified_returns), key);
-	}
+	return final && !EG(exception);
 }
 
 /* PHP Modules: verify the public property types of `ce` that the compiler could not decide

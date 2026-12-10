@@ -21,7 +21,7 @@
 #include <zend.h>
 #include <zend_vm_opcodes.h>
 
-static const char *zend_vm_opcodes_names[218] = {
+static const char *zend_vm_opcodes_names[219] = {
 	"ZEND_NOP",
 	"ZEND_ADD",
 	"ZEND_SUB",
@@ -240,9 +240,10 @@ static const char *zend_vm_opcodes_names[218] = {
 	"ZEND_DECLARE_MODULE_MEMBER_ALIAS",
 	"ZEND_DECLARE_MODULE_FUNCTION",
 	"ZEND_DECLARE_MODULE_CONST",
+	"ZEND_MODULE_VERIFY_DECL",
 };
 
-static uint32_t zend_vm_opcodes_flags[218] = {
+static uint32_t zend_vm_opcodes_flags[219] = {
 	0x00000000,
 	0x00000b0b,
 	0x00000b0b,
@@ -461,6 +462,7 @@ static uint32_t zend_vm_opcodes_flags[218] = {
 	0x00000303,
 	0x00000303,
 	0x01000303,
+	0x00040000,
 };
 
 ZEND_API const char* ZEND_FASTCALL zend_get_opcode_name(uint8_t opcode) {

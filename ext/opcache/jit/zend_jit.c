@@ -2633,10 +2633,6 @@ static int zend_jit(const zend_op_array *op_array, zend_ssa *ssa, const zend_op 
 							/* Not worth bothering with */
 							break;
 						}
-						if (op_array->fn_flags2 & ZEND_ACC2_FN_PUBLICATION_UNVERIFIED) {
-							/* PHP Modules: the VM handler runs the deferred public-surface check */
-							break;
-						}
 						if (OP1_INFO() & MAY_BE_REF) {
 							/* TODO May need reference unwrapping. */
 							break;

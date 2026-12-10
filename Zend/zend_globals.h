@@ -221,7 +221,6 @@ struct _zend_executor_globals {
 	HashTable *module_const_owners;
 	/* PHP Modules: functions whose deferred return-type publication check passed this request
 	 * (keyed by their opcodes), so it runs once, not on every return; lazily allocated. */
-	HashTable *module_verified_returns;
 
 	zval          *vm_stack_top;
 	zval          *vm_stack_end;

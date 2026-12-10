@@ -6591,6 +6591,19 @@ static bool zend_module_check_public_surface_type(const zend_type type, const ch
 	return any_deferred;
 }
 
+/* PHP Modules: a method whose return type turned out decidable at compile time does not need
+ * its entry check; it was emitted right after the RECVs. */
+static void zend_module_drop_verify_decl(zend_op_array *op_array)
+{
+	for (zend_op *op = op_array->opcodes, *end = op + op_array->last; op < end; op++) {
+		if (op->opcode == ZEND_MODULE_VERIFY_DECL) {
+			MAKE_NOP(op);
+			ZEND_VM_SET_OPCODE_HANDLER(op);
+			return;
+		}
+	}
+}
+
 static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool toplevel);
 
 static void zend_compile_new(znode *result, zend_ast *ast) /* {{{ */
@@ -10046,6 +10059,17 @@ static zend_op_array *zend_compile_func_decl_ex(
 		zend_mark_function_as_generator();
 		zend_emit_op(NULL, ZEND_GENERATOR_CREATE, NULL, NULL);
 	}
+	/* PHP Modules: the deferred public-surface check of the return type runs on entry, in
+	 * module code only (ZEND_MODULE_VERIFY_DECL). A module function needs it when flagged
+	 * above. A method's need is settled at the end of its class, which NOPs it when unneeded. */
+	if (FC(current_module) && (op_array->fn_flags & ZEND_ACC_HAS_RETURN_TYPE)
+	 && (decl->kind == ZEND_AST_FUNC_DECL
+		? (op_array->fn_flags2 & ZEND_ACC2_FN_PUBLICATION_UNVERIFIED) != 0
+		: (decl->kind == ZEND_AST_METHOD && !is_hook
+			&& !(CG(active_class_entry)->ce_flags2 & ZEND_ACC2_MODULE)))) {
+		zend_op *verify = zend_emit_op(NULL, ZEND_MODULE_VERIFY_DECL, NULL, NULL);
+		verify->extended_value = zend_alloc_cache_slot();
+	}
 	if (decl->kind == ZEND_AST_ARROW_FUNC) {
 		zend_compile_implicit_closure_uses(&info);
 		zend_hash_destroy(&info.uses);
@@ -11083,10 +11107,16 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 						(_sfn->common.arg_info - 1)->type, ZSTR_VAL(w), &cr, ZSTR_VAL(ce->name))) {
 					/* Undecidable here -- only the resolved CE can distinguish an
 					 * unclaimed member from an ordinary class in a matching
-					 * namespace. Defer to first return. */
+					 * namespace. Defer to the method's entry (ZEND_MODULE_VERIFY_DECL). */
 					_sfn->common.fn_flags2 |= ZEND_ACC2_FN_PUBLICATION_UNVERIFIED;
 				}
 				zend_string_release(w);
+			}
+		} ZEND_HASH_FOREACH_END();
+		ZEND_HASH_FOREACH_PTR(&ce->function_table, _sfn) {
+			if (_sfn->type == ZEND_USER_FUNCTION
+			 && !(_sfn->common.fn_flags2 & ZEND_ACC2_FN_PUBLICATION_UNVERIFIED)) {
+				zend_module_drop_verify_decl(&_sfn->op_array);
 			}
 		} ZEND_HASH_FOREACH_END();
 		zend_property_info *_sprop;
