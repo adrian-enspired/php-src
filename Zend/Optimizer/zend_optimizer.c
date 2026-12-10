@@ -969,6 +969,8 @@ const zend_class_constant *zend_fetch_class_const_info(
 	return const_info;
 }
 
+/* Its claim can change without recompiling this code: bind it only where any claim allows the
+ * call. */
 static bool zend_optimizer_module_function_usable(
 		const zend_function *func, const zend_op_array *op_array)
 {
@@ -979,10 +981,6 @@ static bool zend_optimizer_module_function_usable(
 	size_t mlen;
 	if (!zend_module_function_owner_prefix(func, &mv, &mlen)) {
 		return false;
-	}
-	if (!(func->common.fn_flags2 & (ZEND_ACC2_FN_MODULE_INTERNAL | ZEND_ACC2_FN_MODULE_NESTED
-			| ZEND_ACC2_FN_MODULE_VIS_UNKNOWN))) {
-		return true;
 	}
 	const char *cv = NULL;
 	size_t clen = 0;

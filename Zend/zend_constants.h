@@ -28,10 +28,9 @@
 #define CONST_OWNED				(1<<3)				/* constant should be destroyed together with class */
 #define CONST_RECURSIVE			(1<<4)				/* Recursion protection for constant evaluation */
 #define CONST_ATTRIBUTED		(1<<5)				/* Allocated as zend_attributed_constant */
-#define CONST_MODULE_INTERNAL	(1<<6)
-#define CONST_MODULE_VIS_UNKNOWN	(1<<7)
-#define CONST_MODULE_NESTED		(1<<8)
-#define CONST_MODULE_ANY		(CONST_MODULE_INTERNAL | CONST_MODULE_VIS_UNKNOWN | CONST_MODULE_NESTED)
+#define CONST_MODULE_MEMBER		(1<<6)
+#define CONST_MODULE_NESTED		(1<<7)
+#define CONST_MODULE_ANY		(CONST_MODULE_MEMBER | CONST_MODULE_NESTED)
 
 #define CONST_IS_RECURSIVE(c) (Z_CONSTANT_FLAGS((c)->value) & CONST_RECURSIVE)
 #define CONST_PROTECT_RECURSION(c) \

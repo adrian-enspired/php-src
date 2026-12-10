@@ -658,15 +658,7 @@ ZEND_API zend_constant *zend_module_constant_resolve(zend_constant *c, bool sile
 		}
 	}
 
-	bool internal;
-	if (f & CONST_MODULE_VIS_UNKNOWN) {
-		internal = zend_module_claims_internal(
-			zend_lookup_module_str(val, mlen), c->name, ZEND_MODULE_KIND_CONST);
-	} else {
-		internal = (f & CONST_MODULE_INTERNAL) != 0;
-	}
-
-	if (internal) {
+	if (zend_module_member_claims_internal(c, c->name, val, mlen, ZEND_MODULE_KIND_CONST)) {
 		zend_module_accessor acc = zend_get_executed_module();
 		if (!acc.val || !zend_module_path_covers_str(val, mlen, acc.val, acc.len)) {
 			if (!silent) {

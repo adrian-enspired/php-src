@@ -121,7 +121,6 @@ typedef struct _zend_file_context {
 	HashTable *module_block_consts;
 	/* Not found by name without execution (opcache_compile_file()): only under its RTD key. */
 	zend_class_entry *module_backing_ce;
-	bool current_member_internal;
 	bool in_module_block;
 
 	HashTable *imports;
@@ -201,7 +200,10 @@ ZEND_API void zend_module_preload_capture_constants(void);
 ZEND_API void zend_module_preload_restore_constants(void);
 ZEND_API bool zend_module_container_allows_prefix(const zend_class_entry *ce, const char *cval, size_t clen, const zend_class_entry *cscope);
 ZEND_API bool zend_module_runtime_access_denied(const zend_class_entry *ce);
+/* Fails closed: internal when the module isn't available. */
 ZEND_API bool zend_module_member_is_internal(const zend_class_entry *ce);
+ZEND_API bool zend_module_member_claims_internal(const void *member, zend_string *name,
+		const char *mod, size_t mlen, uint32_t kind);
 ZEND_API bool zend_module_function_owner_prefix(const zend_function *fn, const char **prefix, size_t *prefix_len);
 
 void zend_module_begin_eval_context(void);
@@ -221,8 +223,6 @@ ZEND_API zend_module_accessor zend_module_accessor_at(const zend_execute_data *f
 #define zend_get_executed_module() zend_module_accessor_at(EG(current_execute_data))
 /* ADOPT: op2 unused; the preceding ZEND_DECLARE_ATTRIBUTED_CONST registered the constant. */
 #define ZEND_MODULE_CONST_LEN_MASK      0x00ffffff
-#define ZEND_MODULE_CONST_VIS_KNOWN     (1u << 28)
-#define ZEND_MODULE_CONST_INTERNAL      (1u << 29)
 #define ZEND_MODULE_CONST_ADOPT         (1u << 30)
 ZEND_API struct _zend_constant *zend_declare_module_const_runtime(zend_string *name, zval *value, uint32_t ext);
 ZEND_API uint32_t zend_module_const_owner_len(const struct _zend_constant *c);
@@ -444,24 +444,21 @@ typedef struct _zend_oparray_context {
 /* Class cannot be serialized or unserialized             |     |     |     */
 #define ZEND_ACC_NOT_SERIALIZABLE        (1 << 29) /*  X  |     |     |     */
 /*                                                        |     |     |     */
-/* Class Flags 2 (ce_flags2) (unused: 6-31)               |     |     |     */
+/* Class Flags 2 (ce_flags2) (unused: 4-31)               |     |     |     */
 /* =========================                              |     |     |     */
 /*                                                        |     |     |     */
-#define ZEND_ACC2_MODULE_INTERNAL        (1 << 0) /*   X  |     |     |     */
+/* Class is a module member or nested module              |     |     |     */
+#define ZEND_ACC2_MODULE_MEMBER          (1 << 0) /*   X  |     |     |     */
 /*                                                        |     |     |     */
-#define ZEND_ACC2_MODULE_VIS_UNKNOWN     (1 << 1) /*   X  |     |     |     */
-/*                                                        |     |     |     */
-#define ZEND_ACC2_MODULE_MEMBER          (1 << 2) /*   X  |     |     |     */
-/*                                                        |     |     |     */
-#define ZEND_ACC2_MODULE_NESTED          (1 << 3) /*   X  |     |     |     */
+/* Class is in a nested module (or may be)                |     |     |     */
+#define ZEND_ACC2_MODULE_NESTED          (1 << 1) /*   X  |     |     |     */
 /* Module backing class (also explicit abstract)          |     |     |     */
-#define ZEND_ACC2_MODULE                 (1 << 4) /*   X  |     |     |     */
+#define ZEND_ACC2_MODULE                 (1 << 2) /*   X  |     |     |     */
 /* Public property types checked on first use             |     |     |     */
-#define ZEND_ACC2_PROPS_UNVERIFIED       (1 << 5) /*   X  |     |     |     */
+#define ZEND_ACC2_PROPS_UNVERIFIED       (1 << 3) /*   X  |     |     |     */
 #define ZEND_CLASS_DECL_MODULE 1
 
-#define ZEND_ACC2_MODULE_GATED \
-	(ZEND_ACC2_MODULE_INTERNAL | ZEND_ACC2_MODULE_VIS_UNKNOWN | ZEND_ACC2_MODULE_NESTED)
+#define ZEND_ACC2_MODULE_GATED ZEND_ACC2_MODULE_MEMBER
 
 #define ZEND_MODULE_PROPERTY_HIDDEN(pi, scope) ( \
 	UNEXPECTED((pi)->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER) \
@@ -539,7 +536,7 @@ typedef struct _zend_oparray_context {
 /* op_array uses strict mode types                        |     |     |     */
 #define ZEND_ACC_STRICT_TYPES            (1U << 31) /*    |  X  |     |     */
 /*                                                        |     |     |     */
-/* Function Flags 2 (fn_flags2) (unused: 6-31)            |     |     |     */
+/* Function Flags 2 (fn_flags2) (unused: 5-31)            |     |     |     */
 /* ============================                           |     |     |     */
 /*                                                        |     |     |     */
 /* Function forbids dynamic calls                         |     |     |     */
@@ -547,14 +544,12 @@ typedef struct _zend_oparray_context {
 /*                                                        |     |     |     */
 /* Function or closure belongs to a module                |     |     |     */
 #define ZEND_ACC2_FN_MODULE_MEMBER       (1 << 1)  /*     |  X  |     |     */
-/*                                                        |     |     |     */
-#define ZEND_ACC2_FN_MODULE_VIS_UNKNOWN  (1 << 2)  /*     |  X  |     |     */
 /* Return type visibility checked on entry                |     |     |     */
-#define ZEND_ACC2_FN_PUBLICATION_UNVERIFIED (1 << 3)  /*     |  X  |     |     */
+#define ZEND_ACC2_FN_PUBLICATION_UNVERIFIED (1 << 2)  /*     |  X  |     |     */
 /* Internal method                                        |     |     |     */
-#define ZEND_ACC2_FN_MODULE_INTERNAL     (1 << 4)  /*     |  X  |     |     */
+#define ZEND_ACC2_FN_MODULE_INTERNAL     (1 << 3)  /*     |  X  |     |     */
 /* Module function of a nested module (or may be)         |     |     |     */
-#define ZEND_ACC2_FN_MODULE_NESTED       (1 << 5)  /*     |  X  |     |     */
+#define ZEND_ACC2_FN_MODULE_NESTED       (1 << 4)  /*     |  X  |     |     */
 
 #define ZEND_MEMBER_UNRESTRICTED(flags) \
 	(((flags) & (ZEND_ACC_PUBLIC | ZEND_ACC_MODULE_INTERNAL_MEMBER)) == ZEND_ACC_PUBLIC)

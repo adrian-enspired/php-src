@@ -3725,7 +3725,7 @@ ZEND_API zend_class_entry *zend_do_link_class(zend_class_entry *ce, zend_string 
 					free_alloca(traits_and_interfaces, use_heap);
 					return NULL;
 				}
-				if (!internal && (trait->ce_flags2 & ZEND_ACC2_MODULE_VIS_UNKNOWN)) {
+				if (!internal) {
 					zend_string *msg = zend_module_public_trait_error(trait);
 					if (msg) {
 						zend_throw_error(NULL, "%s", ZSTR_VAL(msg));
