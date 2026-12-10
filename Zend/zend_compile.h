@@ -459,6 +459,11 @@ typedef struct _zend_oparray_context {
 	UNEXPECTED((pi)->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER) \
 	&& !zend_module_scope_or_caller_allows((pi)->ce, (scope)))
 
+/* Class slots are shared per op_array and trusted without re-gating: an ungated fill must not
+ * cache a deniable class. */
+#define ZEND_MODULE_UNGATED_CACHEABLE(ce) \
+	(!(ce) || EXPECTED(!((ce)->ce_flags2 & ZEND_ACC2_MODULE_GATED)))
+
 #define ZEND_MODULE_CE_DENIED(ce) ( \
 	UNEXPECTED((ce)->ce_flags2 & ZEND_ACC2_MODULE_GATED) \
 	&& UNEXPECTED(zend_module_runtime_access_denied(ce)))

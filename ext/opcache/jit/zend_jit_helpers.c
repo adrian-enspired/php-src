@@ -213,9 +213,6 @@ static zend_class_entry* ZEND_FASTCALL zend_jit_find_class_helper(zend_execute_d
 		ce = CACHED_PTR(opline->result.num);
 		if (UNEXPECTED(ce == NULL)) {
 			ce = zend_fetch_class_by_name(Z_STR_P(RT_CONSTANT(opline, opline->op1)), Z_STR_P(RT_CONSTANT(opline, opline->op1) + 1), ZEND_FETCH_CLASS_DEFAULT | ZEND_FETCH_CLASS_EXCEPTION);
-		} else if (ZEND_MODULE_CE_DENIED(ce)) {
-			zend_throw_module_access_error(ce);
-			return NULL;
 		}
 	} else if (opline->op1_type == IS_UNUSED) {
 		ce = zend_fetch_class(NULL, opline->op1.num);
@@ -223,15 +220,6 @@ static zend_class_entry* ZEND_FASTCALL zend_jit_find_class_helper(zend_execute_d
 		ce = Z_CE_P(EX_VAR(opline->op1.var));
 	}
 	return ce;
-}
-
-static bool ZEND_FASTCALL zend_jit_module_cached_ce_denied(zend_class_entry *ce)
-{
-	if (zend_module_runtime_access_denied(ce)) {
-		zend_throw_module_access_error(ce);
-		return true;
-	}
-	return false;
 }
 
 static zend_function* ZEND_FASTCALL zend_jit_find_static_method_helper(zend_execute_data *execute_data, zend_class_entry *ce)
