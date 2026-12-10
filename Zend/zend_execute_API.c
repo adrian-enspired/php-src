@@ -2023,16 +2023,11 @@ ZEND_API bool zend_module_member_is_internal(const zend_class_entry *ce)
 {
 	uint32_t f = ce->ce_flags2;
 	bool is_module = (ce->ce_flags2 & ZEND_ACC2_MODULE) != 0;
-	/* A leaf member class's visibility is its container's decision, cached (baked) onto the CE —
-	 * the common, fast path. A nested-module BACKING never caches its own visibility: a module has
-	 * no concept of its external visibility; its container decides and records it. So a backing —
-	 * and a COLD leaf whose manifest was absent at compile (VIS_UNKNOWN) — always resolves from the
-	 * container's member table. */
+	/* An inline member's visibility is baked onto the CE. A nested-module BACKING never caches its
+	 * own visibility: its container decides and records it. So a backing -- and a member file's
+	 * class (VIS_UNKNOWN) -- always resolves from the container's member table. */
 	if (!is_module && EXPECTED(!(f & ZEND_ACC2_MODULE_VIS_UNKNOWN))) {
 		return (f & ZEND_ACC2_MODULE_INTERNAL) != 0;
-	}
-	if (is_module && (f & ZEND_ACC2_MODULE_VIS_BAKED)) {
-		return (f & ZEND_ACC2_MODULE_INTERNAL) != 0;   /* resolved at the end of preloading */
 	}
 	/* Resolve from the CONTAINER's member table. The container is the name's first module_len
 	 * bytes ("Outer\Inner" -> "Outer"; "M\N\C" -> "M"). A top-level module has no container
@@ -2280,20 +2275,6 @@ ZEND_API ZEND_COLD zend_result zend_module_verify_declared_properties(zend_class
 	return SUCCESS;
 }
 
-/* PHP Modules: the visibility of `ce` as decided by its container's member table, or -1 if
- * that can't be told here (top-level, or the container module isn't registered). */
-static int zend_module_container_decision(const zend_class_entry *ce)
-{
-	if (!ce->module_len) {
-		return -1;
-	}
-	zend_php_module *mod = zend_lookup_module_str(ZSTR_VAL(ce->name), ce->module_len);
-	if (!mod) {
-		return -1;
-	}
-	return zend_module_claims_internal(mod, ce->name, ZEND_MODULE_KIND_CLASS);
-}
-
 static bool zend_module_preloaded_rosters;
 
 /* PHP Modules: the module registry (claims, member names) is per request, and a preloaded
@@ -2302,7 +2283,7 @@ static bool zend_module_preloaded_rosters;
  * request -- so a member loaded at runtime, and reflection, still see the claims. */
 #define ZEND_MODULE_PRELOAD_ROSTER "\0roster"
 
-static void zend_module_preload_capture_rosters(void)
+ZEND_API void zend_module_preload_capture_rosters(void)
 {
 	if (!EG(module_registry)) {
 		return;
@@ -2344,65 +2325,6 @@ static void zend_module_preload_capture_rosters(void)
 		} ZEND_HASH_FOREACH_END();
 		zend_declare_class_constant_ex(ce, zend_new_interned_string(rkey), &roster, ZEND_ACC_PRIVATE, NULL);
 		zend_module_preloaded_rosters = true;
-	} ZEND_HASH_FOREACH_END();
-}
-
-/* PHP Modules: preloaded classes and functions keep their flags in shared memory, but the
- * module registry is not rebuilt per request for preloaded modules (their definitions never
- * run again). Visibility that is normally resolved from the registry at runtime -- a member
- * compiled before its module's definition (VIS_UNKNOWN), and every nested module's backing
- * class -- is therefore resolved now, at the end of preloading, while the registry built by
- * the preload script still exists. Anything whose module was not preloaded is left as is. */
-ZEND_API void zend_module_bake_preloaded_visibility(void)
-{
-	zend_module_preload_capture_rosters();
-
-	zend_class_entry *ce;
-	ZEND_HASH_MAP_FOREACH_PTR(EG(class_table), ce) {
-		if (ce->type != ZEND_USER_CLASS) {
-			continue;
-		}
-		bool cold = (ce->ce_flags2 & ZEND_ACC2_MODULE_VIS_UNKNOWN) != 0;
-		bool nested_backing = (ce->ce_flags2 & ZEND_ACC2_MODULE) && ce->module_len;
-		if (!cold && !nested_backing) {
-			continue;
-		}
-		int internal = zend_module_container_decision(ce);
-		if (internal < 0) {
-			continue;
-		}
-		if (internal) {
-			ce->ce_flags2 |= ZEND_ACC2_MODULE_INTERNAL;
-		} else {
-			ce->ce_flags2 &= ~ZEND_ACC2_MODULE_INTERNAL;
-		}
-		ce->ce_flags2 &= ~ZEND_ACC2_MODULE_VIS_UNKNOWN;
-		if (nested_backing) {
-			ce->ce_flags2 |= ZEND_ACC2_MODULE_VIS_BAKED;
-		}
-	} ZEND_HASH_FOREACH_END();
-
-	zend_function *fn;
-	ZEND_HASH_MAP_FOREACH_PTR(EG(function_table), fn) {
-		if (fn->type != ZEND_USER_FUNCTION
-		 || !(fn->common.fn_flags2 & ZEND_ACC2_FN_MODULE_VIS_UNKNOWN)) {
-			continue;
-		}
-		const char *mod;
-		size_t mlen;
-		if (!zend_module_function_owner_prefix(fn, &mod, &mlen)) {
-			continue;
-		}
-		if (!zend_lookup_module_str(mod, mlen)) {
-			continue;
-		}
-		bool internal = zend_module_function_is_internal(fn);   /* resolves from the registry */
-		fn->common.fn_flags2 &= ~ZEND_ACC2_FN_MODULE_VIS_UNKNOWN;
-		if (internal) {
-			fn->common.fn_flags2 |= ZEND_ACC2_FN_MODULE_INTERNAL;
-		} else {
-			fn->common.fn_flags2 &= ~ZEND_ACC2_FN_MODULE_INTERNAL;
-		}
 	} ZEND_HASH_FOREACH_END();
 }
 

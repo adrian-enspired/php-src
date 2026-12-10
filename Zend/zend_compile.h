@@ -251,7 +251,8 @@ ZEND_API bool zend_module_path_covers_str(const char *aval, size_t alen, const c
  * is checked separately and which may legitimately be an escaped internal instance. */
 ZEND_API bool zend_module_verify_declared_return(const zend_function *fn);
 ZEND_API ZEND_COLD zend_result zend_module_verify_declared_properties(zend_class_entry *ce);
-ZEND_API void zend_module_bake_preloaded_visibility(void);
+ZEND_API void zend_module_preload_capture_rosters(void);
+ZEND_API zend_string *zend_module_public_trait_error(const zend_class_entry *ce);
 ZEND_API struct _zend_constant *zend_module_materialize_constant(const char *name, size_t len, bool autoload);
 ZEND_API union _zend_function *zend_module_function_autoload(zend_string *name);
 ZEND_API void zend_module_materialize_constants_of(zend_class_entry *ce);
@@ -542,7 +543,7 @@ typedef struct _zend_oparray_context {
 /* Class cannot be serialized or unserialized             |     |     |     */
 #define ZEND_ACC_NOT_SERIALIZABLE        (1 << 29) /*  X  |     |     |     */
 /*                                                        |     |     |     */
-/* Class Flags 2 (ce_flags2) (unused: 7-31)               |     |     |     */
+/* Class Flags 2 (ce_flags2) (unused: 6-31)               |     |     |     */
 /* =========================                              |     |     |     */
 /*                                                        |     |     |     */
 /* PHP Modules (experimental): this class is an `internal` member of its module   */
@@ -551,13 +552,11 @@ typedef struct _zend_oparray_context {
 /* for internal-ness, replacing the per-request module registry roster at runtime. */
 #define ZEND_ACC2_MODULE_INTERNAL        (1 << 0) /*   X  |     |     |     */
 /*                                                        |     |     |     */
-/* PHP Modules (experimental, cold compile): this member's visibility              */
-/* could not be baked at compile time because its module's manifest was not loaded  */
-/* when the member compiled COLD (accessed via its namespaced name before the       */
-/* module). Its real public/internal status is resolved at runtime from the module  */
-/* registry (populated by the directive's ensure-load) — see                        */
-/* zend_module_member_is_internal(). Warm/preloaded members never carry this: their */
-/* visibility is baked, and the bake IS their cache.                                */
+/* PHP Modules: this member's visibility is not known at compile time: it is a       */
+/* member file's class, whose claim is in the module's definition, another file.      */
+/* Resolved from the per-request module registry when used, failing closed — see      */
+/* zend_module_member_is_internal(). Inline members are baked: their claim is in the  */
+/* same file.                                                                         */
 #define ZEND_ACC2_MODULE_VIS_UNKNOWN     (1 << 1) /*   X  |     |     |     */
 /*                                                        |     |     |     */
 /* PHP Modules (perf): this class is a module member or a nested-module backing class      */
@@ -584,10 +583,6 @@ typedef struct _zend_oparray_context {
 /* ZEND_ACC_CONSTANTS_UPDATED is left clear so zend_update_class_constants() checks the  */
 /* resolved types once per request, on the class's first use.                            */
 #define ZEND_ACC2_PROPS_UNVERIFIED       (1 << 5) /*   X  |     |     |     */
-/* PHP Modules (experimental): a nested module's backing class whose visibility (decided by its */
-/* container) was resolved and stored in ZEND_ACC2_MODULE_INTERNAL at the end of preloading,   */
-/* when the per-request module registry is not rebuilt for preloaded modules.               */
-#define ZEND_ACC2_MODULE_VIS_BAKED       (1 << 6) /*   X  |     |     |     */
 /* PHP Modules: ZEND_AST_CLASS decl->attr marker for a module's backing class (sets
  * ZEND_ACC2_MODULE on the class). */
 #define ZEND_CLASS_DECL_MODULE 1
@@ -693,9 +688,8 @@ typedef struct _zend_oparray_context {
 /* module is the first op_array.module_len bytes of the name.                           */
 #define ZEND_ACC2_FN_MODULE_MEMBER       (1 << 1)  /*     |  X  |     |     */
 /*                                                        |     |     |     */
-/* PHP Modules (cold compile): this module function compiled while its module's       */
-/* manifest was not loaded, so its claim visibility could not be baked. Resolved from   */
-/* the per-request module registry at gate time; fails CLOSED (internal). The exact     */
+/* PHP Modules: a member file's module function, whose claim visibility is resolved    */
+/* from the per-request module registry at gate time; fails CLOSED (internal). The      */
 /* fn-side twin of ZEND_ACC2_MODULE_VIS_UNKNOWN on classes.                             */
 #define ZEND_ACC2_FN_MODULE_VIS_UNKNOWN  (1 << 2)  /*     |  X  |     |     */
 /* PHP Modules: this function is a PUBLIC method of a PUBLIC module member (or a public module

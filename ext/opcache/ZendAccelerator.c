@@ -5238,8 +5238,8 @@ static zend_result accel_preload(const char *config, bool in_child)
 			goto finish;
 		} zend_end_try();
 
-		/* PHP Modules: resolve registry-dependent visibility while the registry exists. */
-		zend_module_bake_preloaded_visibility();
+		/* PHP Modules: keep the module registry, which each request rebuilds from it. */
+		zend_module_preload_capture_rosters();
 
 		preload_remove_empty_includes();
 

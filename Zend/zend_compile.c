@@ -3128,13 +3128,14 @@ static bool zend_module_type_name_is_own_nonpublic(zend_string *tname); /* defin
  * there (the using class's scope is not the module). Require every module-member class
  * reference in a public trait's body to be *provably public*; an internal member is a
  * compile error. Public module members are fine (reachable anywhere). An internal trait
- * is exempt -- it is only usable within its own module. (Internal module *constants*
- * accessed via "module::CONST" are enforced at runtime, not here.) */
+ * is exempt -- it is only usable within its own module, and so is a member file's trait,
+ * whose visibility is not known here (the runtime gate still applies). (Internal module
+ * *constants* accessed via "module::CONST" are enforced at runtime, not here.) */
 static void zend_module_guard_public_trait_ref(zend_string *resolved)
 {
 	zend_class_entry *cur = CG(active_class_entry);
 	if (cur && (cur->ce_flags & ZEND_ACC_TRAIT)
-	 && !(cur->ce_flags2 & ZEND_ACC2_MODULE_INTERNAL)
+	 && !(cur->ce_flags2 & (ZEND_ACC2_MODULE_INTERNAL | ZEND_ACC2_MODULE_VIS_UNKNOWN))
 	 && zend_module_type_name_is_own_nonpublic(resolved)) {
 		zend_error_noreturn(E_COMPILE_ERROR,
 			"A public trait's body may reference only public members of its module: \"%s\" "
@@ -9723,24 +9724,13 @@ static void zend_emit_module_function_alias(zend_string *canonical, zend_string 
 /* PHP Modules: bake a module function's visibility onto its op_array, mirroring the
  * member-class stamping in zend_compile_class_decl. An INLINE block function takes the
  * member loop's transient FC(current_member_internal) signal (inline default: public). A
- * MEMBER-FILE function resolves its claim when the manifest is seen — absent or
- * `internal` claim means internal (unclaimed defaults closed) — and compiles COLD
- * otherwise, deferring to the registry at gate time via ZEND_ACC2_FN_MODULE_VIS_UNKNOWN,
- * failing closed. */
-static void zend_module_stamp_function_visibility(zend_op_array *op_array, zend_string *canonical)
+ * MEMBER-FILE function's claim is in another file, so it is resolved from the per-request
+ * registry at gate time (ZEND_ACC2_FN_MODULE_VIS_UNKNOWN), failing closed. */
+static void zend_module_stamp_function_visibility(zend_op_array *op_array)
 {
-	if (FC(in_module_block)) {
-		if (FC(current_member_internal)) {
-			op_array->fn_flags2 |= ZEND_ACC2_FN_MODULE_INTERNAL;
-		}
-		return;
-	}
-	const zend_string *mod = FC(current_module);
-	const zend_class_entry *mce = zend_hash_str_find_ptr_lc(CG(class_table), ZSTR_VAL(mod), ZSTR_LEN(mod));
-	if (!mce || !(mce->ce_flags2 & ZEND_ACC2_MODULE)) {
+	if (!FC(in_module_block)) {
 		op_array->fn_flags2 |= ZEND_ACC2_FN_MODULE_VIS_UNKNOWN;
-	} else if (zend_module_claims_internal(
-			zend_lookup_module_str(ZSTR_VAL(mod), ZSTR_LEN(mod)), canonical, ZEND_MODULE_KIND_FUNCTION)) {
+	} else if (FC(current_member_internal)) {
 		op_array->fn_flags2 |= ZEND_ACC2_FN_MODULE_INTERNAL;
 	}
 }
@@ -9832,7 +9822,7 @@ static zend_string *zend_begin_func_decl(znode *result, zend_op_array *op_array,
 			if (FC(current_module_maybe_nested)) {
 				op_array->fn_flags2 |= ZEND_ACC2_FN_MODULE_NESTED;
 			}
-			zend_module_stamp_function_visibility(op_array, name);
+			zend_module_stamp_function_visibility(op_array);
 		} else {
 			name = zend_prefix_with_ns(unqualified_name);
 		}
@@ -10930,36 +10920,16 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 	if (FC(current_member_internal)) {
 		ce->ce_flags2 |= ZEND_ACC2_MODULE_INTERNAL;
 	} else if (FC(current_module) && !(decl->attr & ZEND_CLASS_DECL_MODULE)) {
-		/* Split-file membership body: a class declared under "module M;" takes its
-		 * visibility from the module's claim table (keyed by canonical name), the only
-		 * place a split-file member's visibility can be written (a plain `class` has no
-		 * visibility keyword). Visibility is internal *by default*: an unclaimed symbol
-		 * (no entry) is module-internal, so exposing a split-file member publicly
-		 * requires an explicit `public` claim. Only a `public` claim keeps it public;
-		 * `internal` and "no claim" both mark it internal. Unclaimed symbols are also
-		 * never registered as members, so `module::Name` cannot resolve them. */
-		const zend_string *mod = FC(current_module);
-		const zend_class_entry *mce = zend_hash_str_find_ptr_lc(CG(class_table), ZSTR_VAL(mod), ZSTR_LEN(mod));
-		/* "Manifest seen?" An INLINE member (in_module_block) is compiling inside the manifest
-		 * right now, so m->members is authoritative for it. A MEMBER-FILE member's manifest is
-		 * seen iff the module's backing class (ZEND_ACC2_MODULE) already exists. The membership
-		 * directive pre-registers an EMPTY registry entry at compile time, so the registry entry
-		 * alone cannot distinguish "manifest not yet loaded" (COLD) from "loaded, member
-		 * unclaimed". When the manifest is seen, m->members is authoritative (absent = unclaimed
-		 * = internal); when it is not, the member is COLD and its visibility is stamped UNKNOWN. */
-		if (FC(in_module_block) || (mce && (mce->ce_flags2 & ZEND_ACC2_MODULE))) {
-			/* (A claim names the member by its name in the module, "Sub\Tail" for "M\Sub\Tail",
-			 * so a member file whose sub-namespace doesn't match its claim stays unclaimed.) */
-			if (zend_module_claims_internal(
-					zend_lookup_module_str(ZSTR_VAL(mod), ZSTR_LEN(mod)), ce->name, ZEND_MODULE_KIND_CLASS)) {
+		/* Its visibility is its claim in the module's definition. Inside the definition, that
+		 * is in this file. A member file's claim is in another file, which may change without
+		 * this one being recompiled, so it is not baked: it is resolved from the per-request
+		 * registry when the class is used (unclaimed is internal). */
+		if (FC(in_module_block)) {
+			if (zend_module_claims_internal(zend_lookup_module_str(ZSTR_VAL(FC(current_module)),
+					ZSTR_LEN(FC(current_module))), ce->name, ZEND_MODULE_KIND_CLASS)) {
 				ce->ce_flags2 |= ZEND_ACC2_MODULE_INTERNAL;
 			}
 		} else {
-			/* COLD member-file compile: the module's definition is not loaded, so this member's public/internal status is unknowable here.
-			 * Stamp it UNKNOWN — leaving it unmarked would default it to PUBLIC and leak an
-			 * internal member. The membership directive's runtime ensure-load loads the
-			 * manifest before the member is accessed, and zend_module_member_is_internal()
-			 * resolves the real visibility from the registry at the access site. */
 			ce->ce_flags2 |= ZEND_ACC2_MODULE_VIS_UNKNOWN;
 		}
 	}
@@ -11038,49 +11008,15 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 	 * into; a *public* trait can be used by classes outside its module, where those members
 	 * would leak (used by a non-module class) or be transplanted into another module.
 	 * Requiring the trait to be internal confines it to its own module, where internal
-	 * members are coherent. The trait and its members are all inline here, so this is fully
-	 * known at compile time. (Runs before early binding, which returns early below.) */
-	if ((ce->ce_flags & ZEND_ACC_TRAIT) && !(ce->ce_flags2 & ZEND_ACC2_MODULE_INTERNAL)) {
-		zend_function *_mfn;
-		ZEND_HASH_FOREACH_PTR(&ce->function_table, _mfn) {
-			if (_mfn->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL) {
-				zend_error_noreturn(E_COMPILE_ERROR,
-					"Trait %s declares an internal method %s::%s() but is not itself internal; "
-					"a trait with internal members must be declared `internal` so it can only be "
-					"used within its own module",
-					ZSTR_VAL(ce->name), ZSTR_VAL(ce->name), ZSTR_VAL(_mfn->common.function_name));
-			}
-		} ZEND_HASH_FOREACH_END();
-		zend_property_info *_mprop;
-		ZEND_HASH_FOREACH_PTR(&ce->properties_info, _mprop) {
-			if (_mprop->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER) {
-				zend_error_noreturn(E_COMPILE_ERROR,
-					"Trait %s declares an internal property %s::$%s but is not itself internal; "
-					"a trait with internal members must be declared `internal` so it can only be "
-					"used within its own module",
-					ZSTR_VAL(ce->name), ZSTR_VAL(ce->name), ZSTR_VAL(_mprop->name));
-			}
-			/* PHP Modules: `internal(set)` is a module-scoped (internal) write capability,
-			 * so it counts as an internal member for the trait rule -- a public trait must
-			 * not carry one, or it would re-home when flattened outside the module. */
-			if (_mprop->flags & ZEND_ACC_MODULE_INTERNAL_SET) {
-				zend_error_noreturn(E_COMPILE_ERROR,
-					"Trait %s declares an internal(set) property %s::$%s but is not itself internal; "
-					"a trait with internal members must be declared `internal` so it can only be "
-					"used within its own module",
-					ZSTR_VAL(ce->name), ZSTR_VAL(ce->name), ZSTR_VAL(_mprop->name));
-			}
-		} ZEND_HASH_FOREACH_END();
-		zend_string *_mck; zend_class_constant *_mcc;
-		ZEND_HASH_FOREACH_STR_KEY_PTR(&ce->constants_table, _mck, _mcc) {
-			if (ZEND_CLASS_CONST_FLAGS(_mcc) & ZEND_ACC_MODULE_INTERNAL_MEMBER) {
-				zend_error_noreturn(E_COMPILE_ERROR,
-					"Trait %s declares an internal constant %s::%s but is not itself internal; "
-					"a trait with internal members must be declared `internal` so it can only be "
-					"used within its own module",
-					ZSTR_VAL(ce->name), ZSTR_VAL(ce->name), ZSTR_VAL(_mck));
-			}
-		} ZEND_HASH_FOREACH_END();
+	 * members are coherent. A member file's trait is checked when it is used, once its
+	 * visibility is known (zend_do_link_class). (Runs before early binding, which returns
+	 * early below.) */
+	if ((ce->ce_flags & ZEND_ACC_TRAIT)
+	 && !(ce->ce_flags2 & (ZEND_ACC2_MODULE_INTERNAL | ZEND_ACC2_MODULE_VIS_UNKNOWN))) {
+		zend_string *msg = zend_module_public_trait_error(ce);
+		if (msg) {
+			zend_error_noreturn(E_COMPILE_ERROR, "%s", ZSTR_VAL(msg));
+		}
 	}
 
 	/* PHP Modules: the public surface of a module class-like (its public methods' return
