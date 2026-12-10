@@ -204,12 +204,20 @@ ZEND_API bool zend_module_member_is_internal(const zend_class_entry *ce);
 ZEND_API bool zend_module_function_owner_prefix(const zend_function *fn, const char **prefix, size_t *prefix_len);
 
 void zend_module_begin_eval_context(void);
-ZEND_API bool zend_module_function_access_denied(const zend_function *fn);
-#define ZEND_MODULE_FN_DENIED(fn) \
+ZEND_API bool zend_module_function_denied_at(const zend_function *fn, const zend_execute_data *frame);
+#define ZEND_MODULE_FN_DENIED_AT(fn, frame) \
 	(UNEXPECTED((fn)->common.fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER) \
-	 && zend_module_function_access_denied(fn))
+	 && zend_module_function_denied_at((fn), (frame)))
+#define ZEND_MODULE_FN_DENIED(fn) ZEND_MODULE_FN_DENIED_AT(fn, EG(current_execute_data))
 ZEND_API bool zend_module_function_is_internal(const zend_function *fn);
-ZEND_API bool zend_module_current_caller_module(const char **pval, size_t *plen);
+typedef struct _zend_module_accessor {
+	const char *val;
+	size_t len;
+	const zend_class_entry *scope;
+} zend_module_accessor;
+ZEND_API zend_module_accessor zend_module_accessor_of(const zend_function *fn);
+ZEND_API zend_module_accessor zend_module_accessor_at(const zend_execute_data *frame);
+#define zend_get_executed_module() zend_module_accessor_at(EG(current_execute_data))
 /* ADOPT: op2 unused; the preceding ZEND_DECLARE_ATTRIBUTED_CONST registered the constant. */
 #define ZEND_MODULE_CONST_LEN_MASK      0x00ffffff
 #define ZEND_MODULE_CONST_VIS_KNOWN     (1u << 28)

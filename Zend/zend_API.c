@@ -4177,7 +4177,7 @@ again:
 					}
 				}
 				if (EXPECTED(func != NULL)) {
-					if (ZEND_MODULE_FN_DENIED(func)) {
+					if (ZEND_MODULE_FN_DENIED_AT(func, frame)) {
 						if (error) {
 							zend_spprintf(error, 0,
 								"cannot call internal module function %s() from outside its module",

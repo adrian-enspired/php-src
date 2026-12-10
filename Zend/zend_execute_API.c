@@ -1993,15 +1993,6 @@ zend_class_entry *zend_fetch_class_with_scope(
 	return ce;
 }
 
-static zend_class_entry *zend_module_current_user_scope(void)
-{
-	zend_execute_data *ex = EG(current_execute_data);
-	while (ex && (!ex->func || !ZEND_USER_CODE(ex->func->common.type))) {
-		ex = ex->prev_execute_data;
-	}
-	return (ex && ex->func) ? ex->func->common.scope : NULL;
-}
-
 ZEND_API bool zend_module_member_is_internal(const zend_class_entry *ce)
 {
 	uint32_t f = ce->ce_flags2;
@@ -2482,17 +2473,8 @@ ZEND_API bool zend_module_runtime_access_denied(const zend_class_entry *ce)
 		return false;
 	}
 
-	const char *cval = NULL;
-	size_t clen = 0;
-	bool have_module = false;
-
-	zend_class_entry *scope = zend_module_current_user_scope();
-	if (scope) {
-		have_module = zend_module_owner_path_of(scope, &cval, &clen);
-	} else {
-		have_module = zend_module_current_caller_module(&cval, &clen);
-	}
-	return zend_module_access_denied_from(ce, have_module ? cval : NULL, clen, scope, false, NULL);
+	zend_module_accessor acc = zend_get_executed_module();
+	return zend_module_access_denied_from(ce, acc.val, acc.len, acc.scope, false, NULL);
 }
 
 ZEND_API bool zend_module_function_owner_prefix(const zend_function *fn, const char **prefix, size_t *prefix_len)
@@ -2505,24 +2487,28 @@ ZEND_API bool zend_module_function_owner_prefix(const zend_function *fn, const c
 	return true;
 }
 
-ZEND_API bool zend_module_current_caller_module(const char **pval, size_t *plen)
+ZEND_API zend_module_accessor zend_module_accessor_of(const zend_function *fn)
 {
-	zend_execute_data *ex = EG(current_execute_data);
-	while (ex && (!ex->func || !ZEND_USER_CODE(ex->func->common.type)
-			|| (ex->func->type == ZEND_EVAL_CODE && !ex->func->common.scope))) {
-		ex = ex->prev_execute_data;
+	zend_module_accessor acc = {NULL, 0, fn ? fn->common.scope : NULL};
+	if (acc.scope) {
+		if (!zend_module_owner_path_of(acc.scope, &acc.val, &acc.len)) {
+			acc.val = NULL;
+		}
+	} else if (fn && (fn->common.fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER)) {
+		if (!zend_module_function_owner_prefix(fn, &acc.val, &acc.len)) {
+			acc.val = NULL;
+		}
 	}
-	if (!ex || !ex->func) {
-		return false;
+	return acc;
+}
+
+ZEND_API zend_module_accessor zend_module_accessor_at(const zend_execute_data *frame)
+{
+	while (frame && (!frame->func || !ZEND_USER_CODE(frame->func->common.type)
+			|| (frame->func->type == ZEND_EVAL_CODE && !frame->func->common.scope))) {
+		frame = frame->prev_execute_data;
 	}
-	const zend_class_entry *scope = ex->func->common.scope;
-	if (scope) {
-		return zend_module_owner_path_of(scope, pval, plen);
-	}
-	if (ex->func->common.fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER) {
-		return zend_module_function_owner_prefix(ex->func, pval, plen);
-	}
-	return false;
+	return zend_module_accessor_of(frame ? frame->func : NULL);
 }
 
 ZEND_API bool zend_module_function_is_internal(const zend_function *fn)
@@ -2539,7 +2525,7 @@ ZEND_API bool zend_module_function_is_internal(const zend_function *fn)
 	return (fn->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL) != 0;
 }
 
-ZEND_API bool zend_module_function_access_denied(const zend_function *fn)
+ZEND_API bool zend_module_function_denied_at(const zend_function *fn, const zend_execute_data *frame)
 {
 	uint32_t f2 = fn->common.fn_flags2;
 	if (EXPECTED(!(f2 & ZEND_ACC2_FN_MODULE_MEMBER))) {
@@ -2557,24 +2543,17 @@ ZEND_API bool zend_module_function_access_denied(const zend_function *fn)
 		return false;
 	}
 
-	bool internal = zend_module_function_is_internal(fn);
-
-	const char *cval = NULL;
-	size_t clen = 0;
-	bool have_caller = zend_module_current_caller_module(&cval, &clen);
-
-	if (internal) {
-		if (!have_caller
-		 || !zend_module_path_covers_str(mod, mlen, cval, clen)) {
-			return true;
-		}
+	zend_module_accessor acc = zend_module_accessor_at(frame);
+	if (zend_module_function_is_internal(fn)
+	 && (!acc.val || !zend_module_path_covers_str(mod, mlen, acc.val, acc.len))) {
+		return true;
 	}
 
 	if (UNEXPECTED(f2 & ZEND_ACC2_FN_MODULE_NESTED)) {
 		zend_class_entry *child_ce = zend_hash_str_find_ptr_lc(EG(class_table), mod, mlen);
 		while (child_ce && (child_ce->ce_flags2 & ZEND_ACC2_MODULE) && child_ce->module_len) {
 			if (UNEXPECTED(zend_module_member_is_internal(child_ce))
-			 && (!have_caller || !zend_module_container_allows_prefix(child_ce, cval, clen, NULL))) {
+			 && (!acc.val || !zend_module_container_allows_prefix(child_ce, acc.val, acc.len, acc.scope))) {
 				return true;
 			}
 			child_ce = zend_hash_str_find_ptr_lc(EG(class_table), mod, child_ce->module_len);

@@ -2157,19 +2157,17 @@ ZEND_API bool zend_module_scope_or_caller_allows(
 	if (EXPECTED(scope != NULL)) {
 		return zend_module_scope_allows(member_ce, scope);
 	}
-	const char *cv;
-	size_t clen;
-	if (!zend_module_current_caller_module(&cv, &clen)) {
-		return false;
-	}
 	const char *mval;
 	size_t mlen;
 	if (!zend_module_owner_path(member_ce, &mval, &mlen)) {
 		return true;
 	}
-	return zend_module_path_covers(mval, mlen, cv, clen);
+	zend_module_accessor acc = zend_get_executed_module();
+	return acc.val && zend_module_path_covers(mval, mlen, acc.val, acc.len);
 }
 
+/* Visibility runs down the containment chain: "M\N" reaches M's internals; M doesn't reach
+ * "M\N"'s, nor "M\N" sibling "M\O"'s. */
 static zend_always_inline bool zend_module_scope_allows_impl(
 		const zend_class_entry *member_ce, const zend_class_entry *scope, bool exact)
 {
