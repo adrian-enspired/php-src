@@ -4513,14 +4513,6 @@ ZEND_VM_COLD_CONST_HANDLER(124, ZEND_VERIFY_RETURN_TYPE, CONST|TMP|VAR|UNUSED|CV
 		zend_arg_info *ret_info = EX(func)->common.arg_info - 1;
 		retval_ref = retval_ptr = GET_OP1_ZVAL_PTR_UNDEF(BP_VAR_R);
 
-		if (UNEXPECTED(EX(func)->common.fn_flags2 & ZEND_ACC2_FN_PUBLICATION_UNVERIFIED)) {
-			SAVE_OPLINE();
-			zend_module_verify_declared_return(EX(func));
-			if (UNEXPECTED(EG(exception))) {
-				HANDLE_EXCEPTION();
-			}
-		}
-
 		if (OP1_TYPE == IS_CONST) {
 			ZVAL_COPY(EX_VAR(opline->result.var), retval_ptr);
 			retval_ref = retval_ptr = EX_VAR(opline->result.var);
@@ -8529,6 +8521,21 @@ ZEND_VM_HANDLER(216, ZEND_DECLARE_MODULE_FUNCTION, CONST, CONST)
 	FREE_OP1();
 	FREE_OP2();
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
+}
+
+ZEND_VM_HANDLER(218, ZEND_MODULE_VERIFY_DECL, ANY, ANY, CACHE_SLOT)
+{
+	USE_OPLINE
+
+	if (UNEXPECTED(EX(func)->common.fn_flags2 & ZEND_ACC2_FN_PUBLICATION_UNVERIFIED)
+	 && !CACHED_PTR(opline->extended_value)) {
+		SAVE_OPLINE();
+		if (zend_module_verify_declared_return(EX(func))) {
+			CACHE_PTR(opline->extended_value, (void *) 1);
+		}
+		ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
+	}
+	ZEND_VM_NEXT_OPCODE();
 }
 
 ZEND_VM_HANDLER(210, ZEND_DECLARE_ATTRIBUTED_CONST, CONST, CONST, NUM)

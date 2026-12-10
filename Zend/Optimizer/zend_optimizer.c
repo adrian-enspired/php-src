@@ -658,8 +658,7 @@ bool zend_optimizer_replace_by_const(zend_op_array *op_array,
 				case ZEND_VERIFY_RETURN_TYPE: {
 					const zend_arg_info *ret_info = op_array->arg_info - 1;
 					if (!ZEND_TYPE_CONTAINS_CODE(ret_info->type, Z_TYPE_P(val))
-						|| (op_array->fn_flags & ZEND_ACC_RETURN_REFERENCE)
-						|| (op_array->fn_flags2 & ZEND_ACC2_FN_PUBLICATION_UNVERIFIED)) {
+						|| (op_array->fn_flags & ZEND_ACC_RETURN_REFERENCE)) {
 						return false;
 					}
 					MAKE_NOP(opline);

@@ -147,7 +147,6 @@ void init_executor(void) /* {{{ */
 	EG(module_registry) = NULL;
 	EG(module_probe_misses) = NULL;
 	EG(module_const_owners) = NULL;
-	EG(module_verified_returns) = NULL;
 
 	EG(error_handling) = EH_NORMAL;
 	EG(flags) = EG_FLAGS_INITIAL;
@@ -490,11 +489,6 @@ void shutdown_executor(void) /* {{{ */
 		zend_hash_destroy(EG(module_const_owners));
 		efree(EG(module_const_owners));
 		EG(module_const_owners) = NULL;
-	}
-	if (EG(module_verified_returns)) {
-		zend_hash_destroy(EG(module_verified_returns));
-		efree(EG(module_verified_returns));
-		EG(module_verified_returns) = NULL;
 	}
 
 	zend_shutdown_executor_values(fast_shutdown);
@@ -2131,17 +2125,11 @@ static zend_always_inline bool zend_module_type_less_visible(
 	return zend_module_access_denied_from(tce, dlen ? dval : NULL, dlen, NULL, false, NULL);
 }
 
-ZEND_API void zend_module_verify_declared_return(const zend_function *fn)
+ZEND_API bool zend_module_verify_declared_return(const zend_function *fn)
 {
 	const zend_arg_info *ret_info = fn->common.arg_info - 1;
 	const zend_type *single_type;
-	zend_ulong key = (zend_ulong) (uintptr_t) fn->op_array.opcodes;
 	bool final = true;
-
-	if (EXPECTED(EG(module_verified_returns) != NULL)
-	 && zend_hash_index_exists(EG(module_verified_returns), key)) {
-		return;
-	}
 
 	const char *dval = NULL;
 	size_t dlen = 0;
@@ -2178,17 +2166,11 @@ ZEND_API void zend_module_verify_declared_return(const zend_function *fn)
 					fn->common.scope ? ZSTR_VAL(fn->common.scope->name) : ZSTR_VAL(fn->common.function_name),
 					fn->common.scope ? "" : "()");
 			}
-			return;
+			return false;
 		}
 	} ZEND_TYPE_FOREACH_END();
 
-	if (final && !EG(exception)) {
-		if (!EG(module_verified_returns)) {
-			EG(module_verified_returns) = emalloc(sizeof(HashTable));
-			zend_hash_init(EG(module_verified_returns), 8, NULL, NULL, 0);
-		}
-		zend_hash_index_add_empty_element(EG(module_verified_returns), key);
-	}
+	return final && !EG(exception);
 }
 
 ZEND_API ZEND_COLD zend_result zend_module_verify_declared_properties(zend_class_entry *ce)
