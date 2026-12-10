@@ -111,12 +111,6 @@ static zend_always_inline const zend_class_entry *get_fake_or_executed_scope(voi
 /* PHP Modules: is `prop_info` an internal property that must be hidden from `scope`,
  * i.e. from enumeration/serialization outside the owning module? The flag test is a
  * single AND; the module-scope check runs only for an actual internal property. */
-ZEND_API bool zend_module_property_hidden(const zend_property_info *prop_info, const zend_class_entry *scope)
-{
-	return (prop_info->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-		&& !zend_module_scope_or_caller_allows(prop_info->ce, scope);
-}
-
 /* PHP Modules: for enumeration/serialization purposes that expose properties by (public)
  * visibility outside a class — json_encode and (array) cast — an object's `internal`
  * properties must be hidden from outside the module, the way `private`/`protected` are
@@ -144,7 +138,7 @@ static HashTable *zend_module_filter_internal_properties(zend_class_entry *ce, H
 	ZEND_HASH_MAP_FOREACH_STR_KEY_VAL(ht, key, val) {
 		if (key) {
 			zend_property_info *pi = zend_hash_find_ptr(&ce->properties_info, key);
-			if (pi && zend_module_property_hidden(pi, scope)) { any_hidden = true; break; }
+			if (pi && ZEND_MODULE_PROPERTY_HIDDEN(pi, scope)) { any_hidden = true; break; }
 		}
 	} ZEND_HASH_FOREACH_END();
 	if (!any_hidden) {
@@ -155,7 +149,7 @@ static HashTable *zend_module_filter_internal_properties(zend_class_entry *ce, H
 	ZEND_HASH_MAP_FOREACH_KEY_VAL(ht, idx, key, val) {
 		if (key) {
 			zend_property_info *pi = zend_hash_find_ptr(&ce->properties_info, key);
-			if (pi && zend_module_property_hidden(pi, scope)) {
+			if (pi && ZEND_MODULE_PROPERTY_HIDDEN(pi, scope)) {
 				continue;
 			}
 			zval tmp;
@@ -198,7 +192,7 @@ ZEND_API HashTable *zend_std_build_object_properties_array(zend_object *zobj) /*
 			/* PHP Modules: hide an internal property from an (array) cast performed
 			 * outside its module (scope resolved lazily, only if an internal prop exists). */
 			if (UNEXPECTED(prop_info->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-					&& zend_module_property_hidden(prop_info, get_fake_or_executed_scope())) {
+					&& ZEND_MODULE_PROPERTY_HIDDEN(prop_info, get_fake_or_executed_scope())) {
 				continue;
 			}
 
@@ -2090,7 +2084,7 @@ ZEND_API ZEND_COLD zend_never_inline void zend_abstract_method_call(const zend_f
 /* Is `scope` (the caller's class scope) inside the same module as `member_ce`
  * (the declaring class of an internal member)? A class belongs to a module either
  * because it is the module's own backing class (ZEND_ACC2_MODULE — its name IS the
- * module name) or because it is a member class keyed "Module::Name" (module = the
+ * module name) or because it is a member class keyed "Module\Name" (module = the
  * first ce->module_len bytes of its name: up to the LAST "::", so a member of a nested
  * module gates against its immediate module). Both member classes and backing-class
  * members route here. */
@@ -2130,10 +2124,21 @@ static zend_always_inline bool zend_module_path_covers(
 	return dlen == alen || zend_module_is_ancestor(aval, alen, dval, dlen);
 }
 
+/* The nesting of the module owning `scope`'s internals: its parent module's name length, 0 if
+ * it is top-level, or ZEND_MODULE_PARENT_UNKNOWN (then the backing classes are consulted). */
+#define ZEND_MODULE_PARENT_UNKNOWN UINT32_MAX
+static uint32_t zend_module_owner_parent_hint(const zend_class_entry *scope)
+{
+	if (!(scope->ce_flags2 & ZEND_ACC2_MODULE_NESTED)) {
+		return 0;
+	}
+	uint32_t parent = (scope->ce_flags2 & ZEND_ACC2_MODULE) ? scope->module_len : scope->module_owner_parent_len;
+	return parent ? parent : ZEND_MODULE_PARENT_UNKNOWN;
+}
+
 /* PHP Modules: zend_module_path_covers() where D is the module owning `dscope`'s internals
  * (dscope may be NULL: not known). The nesting recorded on dscope answers the common cases
  * (D top-level; A is D's parent) without a lookup. */
-ZEND_API uint32_t zend_module_owner_parent_hint(const zend_class_entry *scope);
 
 static zend_always_inline bool zend_module_path_covers_hint(
 		const char *aval, size_t alen, const char *dval, size_t dlen, const zend_class_entry *dscope)
@@ -2160,17 +2165,6 @@ static zend_always_inline bool zend_module_path_covers_hint(
 		}
 	}
 	return zend_module_is_ancestor(aval, alen, dval, dlen);
-}
-
-/* PHP Modules: the nesting of the module owning `scope`'s internals, for
- * zend_module_path_covers_hint(): its parent's length, 0 if top-level, or unknown. */
-ZEND_API uint32_t zend_module_owner_parent_hint(const zend_class_entry *scope)
-{
-	if (!(scope->ce_flags2 & ZEND_ACC2_MODULE_NESTED)) {
-		return 0;
-	}
-	uint32_t parent = (scope->ce_flags2 & ZEND_ACC2_MODULE) ? scope->module_len : scope->module_owner_parent_len;
-	return parent ? parent : ZEND_MODULE_PARENT_UNKNOWN;
 }
 
 /* The module that OWNS `ce`'s own internal members (methods, properties, constants).
@@ -2238,22 +2232,21 @@ ZEND_API bool zend_module_scope_or_caller_allows(
 /* PHP Modules: may code executing in `scope` reach an `internal` member of `member_ce`'s
  * module? Yes if the accessor's module IS that module, or is nested beneath it —
  * visibility runs DOWN the containment chain, never up or sideways. So a member of
- * "M::N" reaches M's internals; M does not reach "M::N"'s; and "M::N" does not reach
- * sibling "M::O"'s (M::O is not an ancestor of M::N). */
-ZEND_API bool zend_module_scope_allows(
-		const zend_class_entry *member_ce, const zend_class_entry *scope)
+ * "M\N" reaches M's internals; M does not reach "M\N"'s; and "M\N" does not reach
+ * sibling "M\O"'s (M\O is not an ancestor of M\N). */
+/* PHP Modules: may code in `scope` use `member_ce`'s internal members? With `exact`, only
+ * from the very same module; otherwise from that module or one nested in it. */
+static zend_always_inline bool zend_module_scope_allows_impl(
+		const zend_class_entry *member_ce, const zend_class_entry *scope, bool exact)
 {
-	/* PHP Modules (perf): a class always sees its own internal members — the dominant
-	 * intra-class internal access (a member's own method touching its own internal method /
-	 * property / constant). Resolve it with a pointer compare, before any name derivation.
-	 * Global / non-class scope (scope == NULL) is never inside a module, so it is denied. */
+	/* A class always sees its own internal members: the common case, a pointer compare.
+	 * Global / non-class scope (scope == NULL) is never inside a module. */
 	if (member_ce == scope) {
 		return true;
 	}
 	if (!scope) {
 		return false;
 	}
-
 	const char *mval;
 	size_t mlen;
 	if (!zend_module_owner_path(member_ce, &mval, &mlen)) {
@@ -2264,59 +2257,26 @@ ZEND_API bool zend_module_scope_allows(
 	if (!zend_module_owner_path(scope, &sval, &slen)) {
 		return false; /* accessor is not module code */
 	}
+	if (exact) {
+		return slen == mlen && zend_binary_strncasecmp(sval, mlen, mval, mlen, mlen) == 0;
+	}
 	return zend_module_path_covers_hint(mval, mlen, sval, slen, scope);
 }
 
-/* PHP Modules: the STRICT (exact same module) form. Retained for the one gate that must
- * not follow the ancestor rule: a class `use` of an `internal` trait. A trait is
- * FLATTENED into the using class, so its members are re-homed to the using class's
- * module — an internal member copied into a descendant module would leave its defining
- * module rather than stay contained by it. Descendants may still name and observe an
- * internal ancestor trait; they may not `use` it. */
+ZEND_API bool zend_module_scope_allows(
+		const zend_class_entry *member_ce, const zend_class_entry *scope)
+{
+	return zend_module_scope_allows_impl(member_ce, scope, false);
+}
+
+/* PHP Modules: the exact-module form, for a class `use` of an `internal` trait. A trait is
+ * flattened into the using class, so its members are re-homed to the using class's module;
+ * an internal member copied into a descendant module would leave its defining module.
+ * Descendants may still name and observe an internal ancestor trait; they may not `use` it. */
 ZEND_API bool zend_module_scope_allows_exact(
 		const zend_class_entry *member_ce, const zend_class_entry *scope)
 {
-	if (member_ce == scope) {
-		return true;
-	}
-	if (!scope) {
-		return false;
-	}
-	const char *mval;
-	size_t mlen;
-	if (!zend_module_owner_path(member_ce, &mval, &mlen)) {
-		return true;
-	}
-	const char *sval;
-	size_t slen;
-	if (!zend_module_owner_path(scope, &sval, &slen)) {
-		return false;
-	}
-	return slen == mlen && zend_binary_strncasecmp(sval, mlen, mval, mlen, mlen) == 0;
-}
-
-/* PHP Modules: may code in `scope` cross INTO `ce` as a member of its container? Used by
- * the runtime gate's containment walk for every child alike — a leaf member class and a
- * nested module's backing class are the same question, answered against the same
- * container. (This is what zend_module_scope_can_see_module used to answer for modules
- * only, with a separate hand-rolled rule.) */
-ZEND_API bool zend_module_container_allows(
-		const zend_class_entry *ce, const zend_class_entry *scope)
-{
-	const char *cval;
-	size_t clen;
-	if (!zend_module_container_path(ce, &cval, &clen)) {
-		return true; /* top-level, no container */
-	}
-	if (!scope) {
-		return false;
-	}
-	const char *sval;
-	size_t slen;
-	if (!zend_module_owner_path(scope, &sval, &slen)) {
-		return false;
-	}
-	return zend_module_path_covers_hint(cval, clen, sval, slen, scope);
+	return zend_module_scope_allows_impl(member_ce, scope, true);
 }
 
 /* PHP Modules: exported form of zend_module_owner_path — the module owning `ce`'s own
@@ -2334,8 +2294,8 @@ ZEND_API bool zend_module_path_covers_str(
 	return zend_module_path_covers(aval, alen, dval, dlen);
 }
 
-/* PHP Modules: string form of zend_module_container_allows, for a scope-less caller
- * (module function / module-born closure) whose module path is already in hand. */
+/* PHP Modules: may an accessor in module (cval, clen) cross INTO `ce` as a member of its
+ * container? `cscope` is the accessor class, or NULL (module function or module-born closure). */
 ZEND_API bool zend_module_container_allows_prefix(
 		const zend_class_entry *ce, const char *cval, size_t clen, const zend_class_entry *cscope)
 {

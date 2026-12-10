@@ -168,7 +168,7 @@ typedef struct _zend_php_module {
 	zend_string *lc_name;   /* lowercased key */
 	HashTable members;      /* lc member name ("m\n\c"; also member names from claims) ->
 	                         * (void*)(uintptr_t) visibility. Claims are kind-less: classes,
-	                         * functions, nested modules, constants ("m\k" for "M::K"). */
+	                         * functions, nested modules, constants (lowercased; "m\f()" for function "M\f", "m\K=" for constant "M\K"). */
 	HashTable member_handles; /* lc member name ("m\n\k") -> the member name its claim gives it
 	                           * (zend_string: "K", or the `as` alias), registered at runtime as
 	                           * an alias "M\K". Absent when it is the member's own name. */
@@ -210,13 +210,12 @@ static zend_always_inline uint32_t zend_module_claim_kind(uint32_t claim_attr) {
 }
 zend_ast *zend_module_function_claim(uint32_t returns_ref, zend_ast *claim);
 
-ZEND_API zend_php_module *zend_register_module(zend_string *name);
-ZEND_API zend_php_module *zend_lookup_module(zend_string *lc_name);
+ZEND_API zend_php_module *zend_lookup_module_str(const char *name, size_t len);
+ZEND_API bool zend_module_claims_internal(const zend_php_module *m, zend_string *name, uint32_t kind);
 /* Runtime (re)registration of a module + its member roster from a compiled
  * DECLARE_MODULE opline. Runs every request, including opcache cache hits where
  * the compiler never ran, so the per-request registry is always rebuilt. */
 ZEND_API void zend_declare_module_runtime(zend_string *name, HashTable *members);
-ZEND_API void zend_module_ensure_loaded(zend_string *name, zend_string *lc_name);
 ZEND_API void zend_module_autoload_probe_reset(void);
 ZEND_API void zend_declare_module_member_alias_runtime(zend_string *alias, zend_string *canonical);
 /* True if class scope `scope` may access an internal member declared in `member_ce`:
@@ -230,17 +229,6 @@ ZEND_API bool zend_module_scope_allows_exact(const zend_class_entry *member_ce, 
  * or a module-born closure); derives the caller's module from the executing frame. Used at
  * RUNTIME access gates only; link-time and optimizer checks keep the pure CE form. */
 ZEND_API bool zend_module_scope_or_caller_allows(const zend_class_entry *member_ce, const zend_class_entry *scope);
-/* True if `scope` may cross INTO `ce` as a member of its container — the uniform test
- * used by the runtime containment walk for every member kind, a leaf member class and a
- * nested module's backing class alike. */
-ZEND_API bool zend_module_container_allows(const zend_class_entry *ce, const zend_class_entry *scope);
-/* PHP Modules: a runtime cache slot caches a name's RESOLUTION, never the accessor's
- * AUTHORIZATION to use it. A CE taken from a populated slot must therefore still be
- * gated -- otherwise the first (permitted) resolution of a name silently licenses every
- * later use of the same slot, including uses the gate would refuse.
- *
- * Hot path is one predicted-not-taken flag test (ZEND_ACC2_MODULE_GATED, set at class
- * creation for module members that may be denied). Non-module code never calls out. */
 ZEND_API ZEND_COLD void zend_throw_module_access_error(const zend_class_entry *ce);
 ZEND_API ZEND_COLD void zend_throw_module_function_access_error(const zend_function *fn);
 /* As above, displaying `display` (the name as written) and naming the denying boundary. */
@@ -255,11 +243,6 @@ ZEND_API bool zend_module_owner_path_of(const zend_class_entry *ce, const char *
 ZEND_API bool zend_module_access_denied_from(const zend_class_entry *ce,
 		const char *cval, size_t clen, const zend_class_entry *cscope,
 		bool unknown_denies, const HashTable *local_classes);
-/* The nesting of the module owning `scope`'s internals: its parent module's name length, 0 if
- * it is top-level, or ZEND_MODULE_PARENT_UNKNOWN (then the backing classes are consulted).
- * (cscope above is the accessor class it is read from, or NULL.) */
-#define ZEND_MODULE_PARENT_UNKNOWN UINT32_MAX
-ZEND_API uint32_t zend_module_owner_parent_hint(const zend_class_entry *scope);
 /* Ancestor-or-self test over two module names: true iff (aval,alen) is (dval,dlen) or a
  * module that (dval,dlen) is nested in, to any depth (by the backing classes' nesting). */
 ZEND_API bool zend_module_path_covers_str(const char *aval, size_t alen, const char *dval, size_t dlen);
@@ -291,10 +274,6 @@ ZEND_API bool zend_module_member_is_internal(const zend_class_entry *ce);
  * function that carries no module prefix (never true for a flagged function). */
 ZEND_API bool zend_module_function_owner_prefix(const zend_function *fn, const char **prefix, size_t *prefix_len);
 
-/* PHP Modules: the length of the module part of a module-qualified name -- up to its last "::"
- * ("M::N" of "M::N::C"), 0 if there is none. An anonymous class's name stops at its NUL (the
- * rest is the declaring file). Computed once when a class or function is declared and
- * stored as module_len. */
 void zend_module_begin_eval_context(void);
 /* PHP Modules: true if the currently-executing code may NOT call module function `fn`
  * (an `internal` module function called from outside its module). One flag test for
@@ -312,7 +291,7 @@ ZEND_API bool zend_module_function_is_internal(const zend_function *fn);
  * module, else a module-owned function's own prefix). False = caller is not module code. */
 ZEND_API bool zend_module_current_caller_module(const char **pval, size_t *plen);
 /* PHP Modules: runtime registrar for a member-file MODULE CONSTANT — registers the
- * canonical "M::K" entry (claim visibility; cold = VIS_UNKNOWN) and its projected
+ * canonical "M\K" entry (claim visibility; cold = VIS_UNKNOWN) and its projected
  * namespaced-name alias entry. */
 /* PHP Modules: ZEND_DECLARE_MODULE_CONST's extended_value: the owning module's name length,
  * plus the visibility of an inline (block) constant. ADOPT: the constant was just registered
@@ -558,7 +537,7 @@ typedef struct _zend_oparray_context {
 /* =========================                              |     |     |     */
 /*                                                        |     |     |     */
 /* PHP Modules (experimental): this class is an `internal` member of its module   */
-/* (a member class keyed "Module::Name" declared internal). Lives in ce_flags2 so  */
+/* (a member class keyed "Module\Name" declared internal). Lives in ce_flags2 so  */
 /* it rides the persisted/preloaded class entry — the CE-resident source of truth  */
 /* for internal-ness, replacing the per-request module registry roster at runtime. */
 #define ZEND_ACC2_MODULE_INTERNAL        (1 << 0) /*   X  |     |     |     */
@@ -600,22 +579,25 @@ typedef struct _zend_oparray_context {
 /* container) was resolved and stored in ZEND_ACC2_MODULE_INTERNAL at the end of preloading,   */
 /* when the per-request module registry is not rebuilt for preloaded modules.               */
 #define ZEND_ACC2_MODULE_VIS_BAKED       (1 << 6) /*   X  |     |     |     */
-/* The flags whose presence means "this class can be denied to some accessor". */
 /* PHP Modules: ZEND_AST_CLASS decl->attr marker for a module's backing class (sets
  * ZEND_ACC2_MODULE on the class). */
 #define ZEND_CLASS_DECL_MODULE 1
 
+/* The flags whose presence means "this class can be denied to some accessor". */
 #define ZEND_ACC2_MODULE_GATED \
 	(ZEND_ACC2_MODULE_INTERNAL | ZEND_ACC2_MODULE_VIS_UNKNOWN | ZEND_ACC2_MODULE_NESTED)
 
-/* PHP Modules: a runtime cache slot caches a name's RESOLUTION, never the accessor's
- * AUTHORIZATION to use it. A CE taken from a populated slot must therefore still be
- * gated -- otherwise the first permitted resolution of a name silently licenses every
- * later use of that slot, including uses the gate would refuse. (This is what let a
- * legal `catch (M\Internal)` warm the slot that a subsequent `new M\Internal` read
- * back.) Hot path is one predicted-not-taken flag test (ZEND_ACC2_MODULE_GATED), so
- * non-module code never leaves the inline test. */
-#define ZEND_MODULE_CACHED_CE_DENIED(ce) ( \
+/* PHP Modules: whether the executing code may NOT use class `ce`. The entry point for every
+ * runtime class gate: non-module code pays one predicted-not-taken flag test, inline.
+ * A runtime cache slot caches a name's resolution, never the accessor's authorization to
+ * use it, so a CE taken from a populated slot is gated too. */
+/* PHP Modules: whether property `pi` is internal and hidden from code in `scope`. `scope` is
+ * evaluated only for an internal property. */
+#define ZEND_MODULE_PROPERTY_HIDDEN(pi, scope) ( \
+	UNEXPECTED((pi)->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER) \
+	&& !zend_module_scope_or_caller_allows((pi)->ce, (scope)))
+
+#define ZEND_MODULE_CE_DENIED(ce) ( \
 	UNEXPECTED((ce)->ce_flags2 & ZEND_ACC2_MODULE_GATED) \
 	&& UNEXPECTED(zend_module_runtime_access_denied(ce)))
 
@@ -852,7 +834,7 @@ struct _zend_op_array {
 	int last_var;        /* number of CV variables */
 	uint32_t last;       /* number of opcodes */
 	/* PHP Modules: length of the owning module's name, which is a prefix of function_name
-	 * ("M" of "M::f" and of "M::{closure:…}"; 0 if not module code). */
+	 * ("M" of "M\f" and of "M\{closure:…}"; 0 if not module code). */
 	uint32_t module_len;
 
 	zend_op *opcodes;

@@ -8419,24 +8419,14 @@ static bool reflection_module_constant_is_internal(const zend_constant *c)
 	}
 	/* cold: resolve the claim from the registry, failing closed */
 	uint32_t mlen = zend_module_const_owner_len(c);
-	zend_string *lcm = zend_string_alloc(mlen, 0);
-	zend_str_tolower_copy(ZSTR_VAL(lcm), ZSTR_VAL(c->name), mlen);
-	zend_php_module *m = zend_lookup_module(lcm);
-	zend_string_release(lcm);
-	zend_string *lc_name = zend_module_member_key_str(c->name, ZEND_MODULE_KIND_CONST);
-	void *vis = m ? zend_hash_find_ptr(&m->members, lc_name) : NULL;
-	zend_string_release(lc_name);
-	return !vis || (uintptr_t) vis == ZEND_MODULE_MEMBER_INTERNAL;
+	return zend_module_claims_internal(
+		zend_lookup_module_str(ZSTR_VAL(c->name), mlen), c->name, ZEND_MODULE_KIND_CONST);
 }
 
-/* The module constants owned by `bce`, inline ones first in declaration order, then the
- * member-file ones in declaration order (name -> zend_constant*). Caller destroys. */
 /* A constant registered as another's member name ("public const Sub\\K as L;"). */
 static bool reflection_module_const_is_alias(const zend_class_entry *bce, const zend_string *name)
 {
-	zend_string *lc_mod = zend_string_tolower(bce->name);
-	zend_php_module *m = zend_lookup_module(lc_mod);
-	zend_string_release(lc_mod);
+	zend_php_module *m = zend_lookup_module_str(ZSTR_VAL(bce->name), ZSTR_LEN(bce->name));
 	if (!m || !zend_hash_num_elements(&m->member_names)) {
 		return false;
 	}
@@ -8446,6 +8436,8 @@ static bool reflection_module_const_is_alias(const zend_class_entry *bce, const 
 	return alias;
 }
 
+/* The module constants owned by `bce`, inline ones first in declaration order, then the
+ * member-file ones in declaration order (name -> zend_constant*). Caller destroys. */
 static void reflection_module_collect_constants(const zend_class_entry *bce, HashTable *out)
 {
 	zend_hash_init(out, 8, NULL, NULL, 0);
@@ -8557,9 +8549,7 @@ static reflection_module_visibility reflection_module_member_visibility_ex(zend_
 	/* claimed, not loaded: the claim (by the member's name or its member name), looked up
 	 * as a class-like, then a function, then a constant */
 	{
-		zend_string *lc_mod = zend_string_tolower(bce->name);
-		zend_php_module *mod = zend_lookup_module(lc_mod);
-		zend_string_release(lc_mod);
+		zend_php_module *mod = zend_lookup_module_str(ZSTR_VAL(bce->name), ZSTR_LEN(bce->name));
 		void *vis = NULL;
 		for (uint32_t k = ZEND_MODULE_KIND_CLASS; mod && !vis && k <= ZEND_MODULE_KIND_CONST; k++) {
 			if (kind >= 0 && (uint32_t) kind != k) {
@@ -8846,9 +8836,7 @@ static void reflection_module_member_names(INTERNAL_FUNCTION_PARAMETERS, uint32_
 	GET_REFLECTION_MODULE(bce);
 
 	array_init(return_value);
-	zend_string *lc_mod = zend_string_tolower(bce->name);
-	zend_php_module *m = zend_lookup_module(lc_mod);
-	zend_string_release(lc_mod);
+	zend_php_module *m = zend_lookup_module_str(ZSTR_VAL(bce->name), ZSTR_LEN(bce->name));
 	if (!m) {
 		return;
 	}

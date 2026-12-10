@@ -3580,7 +3580,7 @@ ZEND_VM_HANDLER(109, ZEND_FETCH_CLASS, UNUSED|CLASS_FETCH, CONST|TMP|UNUSED|CV, 
 			ce = zend_fetch_class_by_name(Z_STR_P(class_name), Z_STR_P(class_name + 1), opline->op1.num);
 			CACHE_PTR(opline->extended_value, ce);
 		} else if (!(opline->op1.num & ZEND_FETCH_CLASS_SILENT)
-				&& UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+				&& ZEND_MODULE_CE_DENIED(ce)) {
 			/* PHP Modules: cache hit -- re-gate; the slot caches resolution, not authorization. */
 			zend_throw_module_access_error(ce);
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
@@ -3790,7 +3790,7 @@ ZEND_VM_HANDLER(113, ZEND_INIT_STATIC_METHOD_CALL, UNUSED|CLASS_FETCH|CONST|VAR,
 			if (OP2_TYPE != IS_CONST) {
 				CACHE_PTR(opline->result.num, ce);
 			}
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			/* PHP Modules: cache hit -- re-gate; the slot caches resolution, not authorization. */
 			zend_throw_module_access_error(ce);
 			FREE_OP2();
@@ -4100,7 +4100,7 @@ ZEND_VM_HOT_HANDLER(69, ZEND_INIT_NS_FCALL_BY_NAME, ANY, CONST, NUM|CACHE_SLOT)
 		fbc = Z_FUNC_P(func);
 		/* PHP Modules: gate an internal module function at call RESOLUTION — this is the
 		 * path a member file's bare f() (ns fallback "M\f") and an inline body's lowered
-		 * "M::f" probe take. Once per call site; cached fast path untouched. */
+		 * "M\f" probe take. Once per call site; cached fast path untouched. */
 		if (ZEND_MODULE_FN_DENIED(fbc)) {
 			SAVE_OPLINE();
 			zend_throw_module_function_access_error(fbc);
@@ -6092,7 +6092,7 @@ ZEND_VM_HANDLER(68, ZEND_NEW, UNUSED|CLASS_FETCH|CONST|VAR, UNUSED|CACHE_SLOT, N
 				HANDLE_EXCEPTION();
 			}
 			CACHE_PTR(opline->op2.num, ce);
-		} else if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+		} else if (ZEND_MODULE_CE_DENIED(ce)) {
 			/* PHP Modules: cache hit -- re-gate; the slot caches resolution, not authorization. */
 			zend_throw_module_access_error(ce);
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
@@ -6109,7 +6109,7 @@ ZEND_VM_HANDLER(68, ZEND_NEW, UNUSED|CLASS_FETCH|CONST|VAR, UNUSED|CACHE_SLOT, N
 		/* PHP Modules: object-based "new $obj" takes the CE straight from the object,
 		 * bypassing the name-based fetch gate. Re-apply it so an internal class cannot be
 		 * re-instantiated from outside its module via an escaped instance. */
-		if (UNEXPECTED(zend_module_runtime_access_denied(ce))) {
+		if (ZEND_MODULE_CE_DENIED(ce)) {
 			zend_throw_error(NULL,
 				"Cannot instantiate internal module member \"%s\" from outside its module", ZSTR_VAL(ce->name));
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
@@ -6218,7 +6218,7 @@ ZEND_VM_COLD_CONST_HANDLER(110, ZEND_CLONE, CONST|TMP|UNUSED|THIS|CV, ANY)
 
 	/* PHP Modules: an "internal" __clone() gates cloning to same-module callers,
 	 * mirroring how a private __clone() prevents cloning from outside. */
-	if (clone && (clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
+	if (clone && UNEXPECTED(clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
 			&& !zend_module_scope_or_caller_allows(clone->common.scope, EX(func)->op_array.scope)) {
 		zend_throw_error(NULL, "Call to internal method %s::__clone() from %s%s",
 			ZSTR_VAL(clone->common.scope->name),
@@ -6278,7 +6278,7 @@ ZEND_VM_HANDLER(181, ZEND_FETCH_CLASS_CONSTANT, VAR|CONST|UNUSED|CLASS_FETCH, CO
 		if (OP1_TYPE == IS_CONST) {
 			if (EXPECTED(CACHED_PTR(opline->extended_value))) {
 				ce = CACHED_PTR(opline->extended_value);
-				if (UNEXPECTED(ZEND_MODULE_CACHED_CE_DENIED(ce))) {
+				if (ZEND_MODULE_CE_DENIED(ce)) {
 					/* PHP Modules: cache hit -- re-gate; the slot caches resolution, not authorization. */
 					zend_throw_module_access_error(ce);
 					ZVAL_UNDEF(EX_VAR(opline->result.var));
@@ -8502,7 +8502,7 @@ ZEND_VM_HANDLER(143, ZEND_DECLARE_CONST, CONST, CONST)
 }
 
 /* PHP Modules (experimental): register a module + its member roster at runtime.
- * op1 = module name (CONST string); op2 = roster (CONST array, lc "module::member"
+ * op1 = module name (CONST string); op2 = roster (CONST array, lc "module\member"
  * -> LONG visibility). Runs every request, including opcache cache hits. */
 ZEND_VM_HANDLER(214, ZEND_DECLARE_MODULE, CONST, CONST)
 {
@@ -8576,7 +8576,7 @@ ZEND_VM_HANDLER(216, ZEND_DECLARE_MODULE_FUNCTION, CONST, CONST)
 {
 	/* PHP Modules: register a member-file MODULE FUNCTION's extra function-table keys —
 	 * op1 = canonical name (the compile-time-bound primary key), op2 = alias key (the
-	 * projected namespaced name), or empty = the handle sentinel (resolve "M::handle"
+	 * projected namespaced name), or empty = the handle sentinel (resolve "M\handle"
 	 * from the module registry). Runtime-driven so the keys replay on an opcache hit,
 	 * exactly like ZEND_DECLARE_MODULE_MEMBER_ALIAS for member classes. */
 	USE_OPLINE

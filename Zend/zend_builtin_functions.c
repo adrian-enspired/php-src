@@ -101,7 +101,7 @@ ZEND_FUNCTION(clone)
 
 	/* PHP Modules: an "internal" __clone() gates cloning to same-module callers,
 	 * mirroring how a private __clone() prevents cloning from outside. */
-	if (clone && (clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
+	if (clone && UNEXPECTED(clone->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
 			&& !zend_module_scope_or_caller_allows(clone->common.scope, scope)) {
 		zend_throw_error(NULL, "Call to internal method %s::__clone() from %s%s",
 			ZSTR_VAL(clone->common.scope->name),
@@ -789,7 +789,7 @@ static void add_class_vars(const zend_class_entry *scope, zend_class_entry *ce, 
 			  prop_info->ce != scope) ||
 			(prop_info->flags & ZEND_ACC_VIRTUAL) ||
 			/* PHP Modules: hide `internal` properties from outside their module. */
-			zend_module_property_hidden(prop_info, scope)) {
+			ZEND_MODULE_PROPERTY_HIDDEN(prop_info, scope)) {
 			continue;
 		}
 		prop = NULL;

@@ -880,8 +880,7 @@ static bool zend_optimizer_module_member_reachable(
  * The optimizer resolves a class name to a CE and then folds constants, inlines calls and
  * assigns cache slots — all of which bypass the runtime gate. So it must ask the runtime's
  * question, and ask it the same way: run the SAME containment walk, outermost boundary
- * first, leaf last. Rolling a bespoke check here is what let three separate passes drift
- * from the gate in the first place.
+ * first, leaf last.
  *
  * Two differences from the runtime call: the accessor comes from the op_array being
  * optimized rather than the executing frame, and an intermediate module that cannot be

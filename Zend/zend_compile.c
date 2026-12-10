@@ -3095,9 +3095,7 @@ static zend_string *zend_try_module_chain_class(zend_ast *class_ast) /* {{{ */
 	/* A claimed (or inline) member is a class; otherwise a constant of the module (one of the
 	 * block's own, or one already declared) makes this a constant walk. Anything else is taken
 	 * as a member class (it may be unclaimed, and not loaded yet). */
-	zend_string *lc_mod = zend_string_tolower(mod);
-	zend_php_module *owner = zend_lookup_module(lc_mod);
-	zend_string_release(lc_mod);
+	zend_php_module *owner = zend_lookup_module_str(ZSTR_VAL(mod), ZSTR_LEN(mod));
 	zend_string *lc_canonical = zend_string_tolower(canonical);
 	bool claimed = owner && zend_hash_exists(&owner->members, lc_canonical);
 	zend_string_release(lc_canonical);
@@ -6352,9 +6350,7 @@ static bool zend_module_type_name_is_own_nonpublic_ex(
 		if (plen < skip_to) {
 			continue;
 		}
-		zend_string *plc = zend_string_init(ZSTR_VAL(lc), plen, 0);
-		zend_php_module *m = zend_lookup_module(plc);
-		zend_string_release(plc);
+		zend_php_module *m = zend_lookup_module_str(ZSTR_VAL(lc), plen);
 		if (!m) {
 			continue;
 		}
@@ -6437,10 +6433,7 @@ static zend_module_reach zend_module_reach_make(int state, const char *val, size
  * From the registry (set before the module's members compile), else its backing class. */
 static bool zend_module_container_len_of(const char *val, size_t len, size_t *out)
 {
-	zend_string *lc = zend_string_alloc(len, 0);
-	zend_str_tolower_copy(ZSTR_VAL(lc), val, len);
-	zend_php_module *m = zend_lookup_module(lc);
-	zend_string_release(lc);
+	zend_php_module *m = zend_lookup_module_str(val, len);
 	if (m && m->container_len != ZEND_MODULE_CONTAINER_UNKNOWN) {
 		*out = m->container_len;
 		return true;
@@ -6463,10 +6456,7 @@ static zend_module_reach zend_module_chain_reach(const char *val, size_t len)
 		if (!container_len) {
 			return zend_module_reach_make(ZEND_MODULE_REACH_ANY, val, 0, 0);
 		}
-		zend_string *lc_con = zend_string_alloc(container_len, 0);
-		zend_str_tolower_copy(ZSTR_VAL(lc_con), val, container_len);
-		zend_php_module *con = zend_lookup_module(lc_con);
-		zend_string_release(lc_con);
+		zend_php_module *con = zend_lookup_module_str(val, container_len);
 		zend_string *lc = zend_string_alloc(len, 0);
 		zend_str_tolower_copy(ZSTR_VAL(lc), val, len);
 		void *vis = con ? zend_hash_find_ptr(&con->members, lc) : NULL;
@@ -6492,9 +6482,7 @@ static zend_module_reach zend_module_type_reach(zend_string *tname)
 	zend_string *lc = zend_string_tolower(tname);
 	for (const char *bs = zend_memrchr(v, '\\', len); bs; bs = zend_memrchr(v, '\\', (size_t) (bs - v))) {
 		size_t plen = (size_t) (bs - v);
-		zend_string *plc = zend_string_init(ZSTR_VAL(lc), plen, 0);
-		zend_php_module *m = zend_lookup_module(plc);
-		zend_string_release(plc);
+		zend_php_module *m = zend_lookup_module_str(ZSTR_VAL(lc), plen);
 		if (!m) {
 			continue;
 		}
@@ -9735,20 +9723,14 @@ static void zend_module_stamp_function_visibility(zend_op_array *op_array, zend_
 		}
 		return;
 	}
-	zend_string *lc_member = zend_module_member_key_str(canonical, ZEND_MODULE_KIND_FUNCTION);
-	zend_string *lc_mod = zend_string_tolower(FC(current_module));
-	zend_php_module *m = zend_lookup_module(lc_mod);
-	const zend_class_entry *mce = zend_hash_find_ptr(CG(class_table), lc_mod);
-	if (mce && (mce->ce_flags2 & ZEND_ACC2_MODULE)) {
-		void *vis = m ? zend_hash_find_ptr(&m->members, lc_member) : NULL;
-		if (!vis || (uintptr_t) vis == ZEND_MODULE_MEMBER_INTERNAL) {
-			op_array->fn_flags2 |= ZEND_ACC2_FN_MODULE_INTERNAL;
-		}
-	} else {
+	const zend_string *mod = FC(current_module);
+	const zend_class_entry *mce = zend_hash_str_find_ptr_lc(CG(class_table), ZSTR_VAL(mod), ZSTR_LEN(mod));
+	if (!mce || !(mce->ce_flags2 & ZEND_ACC2_MODULE)) {
 		op_array->fn_flags2 |= ZEND_ACC2_FN_MODULE_VIS_UNKNOWN;
+	} else if (zend_module_claims_internal(
+			zend_lookup_module_str(ZSTR_VAL(mod), ZSTR_LEN(mod)), canonical, ZEND_MODULE_KIND_FUNCTION)) {
+		op_array->fn_flags2 |= ZEND_ACC2_FN_MODULE_INTERNAL;
 	}
-	zend_string_release(lc_member);
-	zend_string_release(lc_mod);
 }
 
 static zend_string *zend_begin_func_decl(znode *result, zend_op_array *op_array, const zend_ast_decl *decl, enum func_decl_level level) /* {{{ */
@@ -9829,7 +9811,7 @@ static zend_string *zend_begin_func_decl(znode *result, zend_op_array *op_array,
 			 * a member-file sub-namespace), like a member class. A member-file function also
 			 * gets its claim's member name as an alias key (emitted below). ZEND_ACC_STATIC is
 			 * stamped because a module function never has $this, and it lets the static-call
-			 * path (M::f(), module::f()) run the resolved function through the existing
+			 * path (M\f(), module::f()) run the resolved function through the existing
 			 * static-call machinery unchanged. */
 			name = zend_prefix_with_ns(unqualified_name);
 			op_array->fn_flags |= ZEND_ACC_STATIC;
@@ -10933,10 +10915,8 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 		 * requires an explicit `public` claim. Only a `public` claim keeps it public;
 		 * `internal` and "no claim" both mark it internal. Unclaimed symbols are also
 		 * never registered as members, so `module::Name` cannot resolve them. */
-		zend_string *lc_member = zend_string_tolower(ce->name);
-		zend_string *lc_mod = zend_string_tolower(FC(current_module));
-		zend_php_module *m = zend_lookup_module(lc_mod);
-		zend_class_entry *mce = zend_hash_find_ptr(CG(class_table), lc_mod);
+		const zend_string *mod = FC(current_module);
+		const zend_class_entry *mce = zend_hash_str_find_ptr_lc(CG(class_table), ZSTR_VAL(mod), ZSTR_LEN(mod));
 		/* "Manifest seen?" An INLINE member (in_module_block) is compiling inside the manifest
 		 * right now, so m->members is authoritative for it. A MEMBER-FILE member's manifest is
 		 * seen iff the module's backing class (ZEND_ACC2_MODULE) already exists. The membership
@@ -10945,10 +10925,10 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 		 * unclaimed". When the manifest is seen, m->members is authoritative (absent = unclaimed
 		 * = internal); when it is not, the member is COLD and its visibility is stamped UNKNOWN. */
 		if (FC(in_module_block) || (mce && (mce->ce_flags2 & ZEND_ACC2_MODULE))) {
-			void *vis = m ? zend_hash_find_ptr(&m->members, lc_member) : NULL;
 			/* (A claim names the member by its name in the module, "Sub\Tail" for "M\Sub\Tail",
 			 * so a member file whose sub-namespace doesn't match its claim stays unclaimed.) */
-			if (!vis || (uintptr_t) vis == ZEND_MODULE_MEMBER_INTERNAL) {
+			if (zend_module_claims_internal(
+					zend_lookup_module_str(ZSTR_VAL(mod), ZSTR_LEN(mod)), ce->name, ZEND_MODULE_KIND_CLASS)) {
 				ce->ce_flags2 |= ZEND_ACC2_MODULE_INTERNAL;
 			}
 		} else {
@@ -10959,8 +10939,6 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 			 * resolves the real visibility from the registry at the access site. */
 			ce->ce_flags2 |= ZEND_ACC2_MODULE_VIS_UNKNOWN;
 		}
-		zend_string_release(lc_member);
-		zend_string_release(lc_mod);
 	}
 	/* PHP Modules: a module member (or a nested module's backing class) records its
 	 * containing module as module_len -- the length of that module's name, a prefix of its own
@@ -11743,14 +11721,32 @@ zend_ast *zend_module_function_claim(uint32_t returns_ref, zend_ast *claim)
 	return claim;
 }
 
-ZEND_API zend_php_module *zend_lookup_module(zend_string *lc_name) {
+/* The module named (name, len), in any case. */
+ZEND_API zend_php_module *zend_lookup_module_str(const char *name, size_t len) {
 	if (!EG(module_registry)) {
 		return NULL;
 	}
-	return zend_hash_find_ptr(EG(module_registry), lc_name);
+	return zend_hash_str_find_ptr_lc(EG(module_registry), name, len);
 }
 
-ZEND_API zend_php_module *zend_register_module(zend_string *name) {
+/* Whether module `m` leaves its member `name` (a ZEND_MODULE_KIND_*) internal: claimed
+ * `internal`, or not claimed at all. Fails closed: no module means internal. */
+ZEND_API bool zend_module_claims_internal(const zend_php_module *m, zend_string *name, uint32_t kind) {
+	if (!m) {
+		return true;
+	}
+	void *vis;
+	if (kind == ZEND_MODULE_KIND_CLASS) {
+		vis = zend_hash_find_ptr_lc(&m->members, name);
+	} else {
+		zend_string *key = zend_module_member_key_str(name, kind);
+		vis = zend_hash_find_ptr(&m->members, key);
+		zend_string_release(key);
+	}
+	return !vis || (uintptr_t) vis == ZEND_MODULE_MEMBER_INTERNAL;
+}
+
+static zend_php_module *zend_register_module(zend_string *name) {
 	zend_php_module *mod;
 	zend_string *lc_name = zend_string_tolower(name);
 
@@ -11783,7 +11779,7 @@ ZEND_API zend_php_module *zend_register_module(zend_string *name) {
  * is autoloaded by the module's name first. A nested module may instead be defined inside its
  * parent's definition (or a member file of it), which the autoloader finds under the parent's
  * name: on a miss, load the enclosing names, longest first, until the module exists. */
-ZEND_API void zend_module_ensure_loaded(zend_string *name, zend_string *lc_name)
+static void zend_module_ensure_loaded(zend_string *name, zend_string *lc_name)
 {
 	zend_class_entry *ce = zend_lookup_class(name);
 	if ((ce && (ce->ce_flags2 & ZEND_ACC2_MODULE)) || EG(exception)) {
@@ -11807,7 +11803,7 @@ ZEND_API void zend_module_ensure_loaded(zend_string *name, zend_string *lc_name)
 /* Runtime counterpart of compile-time registration. Emitted as ZEND_DECLARE_MODULE
  * so it executes on every request, INCLUDING opcache cache hits (where the compiler
  * is skipped). The member roster is carried as a persisted CONST array literal
- * (lc "module::member" -> LONG visibility), so opcache's ordinary constant
+ * (lc "module\member" -> LONG visibility), so opcache's ordinary constant
  * persistence makes the roster durable with no changes to zend_persist.c. */
 ZEND_API void zend_declare_module_runtime(zend_string *name, HashTable *members) {
 	/* PHP Modules: ensure-load. A membership directive ("module M;") emits this op ahead of
@@ -11883,10 +11879,7 @@ ZEND_API void zend_declare_module_member_alias_runtime(zend_string *given, zend_
 		if (!ce->module_len) {
 			return;
 		}
-		zend_string *lc_hmod = zend_string_alloc(ce->module_len, 0);
-		zend_str_tolower_copy(ZSTR_VAL(lc_hmod), ZSTR_VAL(ce->name), ce->module_len);
-		zend_php_module *hmod = zend_lookup_module(lc_hmod);
-		zend_string_release(lc_hmod);
+		zend_php_module *hmod = zend_lookup_module_str(ZSTR_VAL(ce->name), ce->module_len);
 		if (!hmod) {
 			return;
 		}
@@ -11924,7 +11917,7 @@ ZEND_API void zend_declare_module_member_alias_runtime(zend_string *given, zend_
  * function-table keys — the function-side twin of the member-class alias registrar
  * above. `canonical` names the function (its primary, compile-time-bound key); `alias`
  * is the projected namespaced name, or EMPTY = the handle sentinel (resolve
- * "M::handle" from member_handles, exactly as for classes). The extra keys share the
+ * "M\handle" from member_handles, exactly as for classes). The extra keys share the
  * one zend_function with the do_bind_function refcount discipline: one op_array
  * refcount and one function_name ref per table entry, so each entry's dtor is
  * balanced. Runs per request (the declaring file's pseudo-main), so opcache hits
@@ -11944,9 +11937,7 @@ ZEND_API void zend_declare_module_function_runtime(zend_string *canonical, zend_
 			zend_string_release(lc_canon);
 			return;
 		}
-		zend_string *lc_hmod = zend_string_init(ZSTR_VAL(lc_canon), fn->op_array.module_len, 0);
-		zend_php_module *hmod = zend_lookup_module(lc_hmod);
-		zend_string_release(lc_hmod);
+		zend_php_module *hmod = zend_lookup_module_str(ZSTR_VAL(lc_canon), fn->op_array.module_len);
 		zend_string *fkey = zend_module_member_key_str(canonical, ZEND_MODULE_KIND_FUNCTION);
 		zend_string *h = hmod ? zend_hash_find_ptr(&hmod->member_handles, fkey) : NULL;
 		zend_string_release(fkey);
@@ -11998,22 +11989,16 @@ ZEND_API zend_constant *zend_declare_module_const_runtime(zend_string *name, zva
 {
 	uint32_t mlen = ext & ZEND_MODULE_CONST_LEN_MASK;
 	uint32_t mflags;
-	zend_string *lc_mod = zend_string_alloc(mlen, 0);
-	zend_str_tolower_copy(ZSTR_VAL(lc_mod), ZSTR_VAL(name), mlen);
-	zend_class_entry *mce = zend_hash_find_ptr(EG(class_table), lc_mod);
+	zend_class_entry *mce = zend_hash_str_find_ptr_lc(EG(class_table), ZSTR_VAL(name), mlen);
 	bool def_seen = mce && (mce->ce_flags2 & ZEND_ACC2_MODULE);
 	if (ext & ZEND_MODULE_CONST_VIS_KNOWN) {
 		mflags = (ext & ZEND_MODULE_CONST_INTERNAL) ? CONST_MODULE_INTERNAL : 0;
 	} else if (def_seen) {
-		zend_php_module *m = zend_lookup_module(lc_mod);
-		zend_string *lc_name = zend_module_member_key_str(name, ZEND_MODULE_KIND_CONST);
-		void *vis = m ? zend_hash_find_ptr(&m->members, lc_name) : NULL;
-		zend_string_release(lc_name);
-		mflags = (!vis || (uintptr_t) vis == ZEND_MODULE_MEMBER_INTERNAL) ? CONST_MODULE_INTERNAL : 0;
+		mflags = zend_module_claims_internal(
+			zend_lookup_module_str(ZSTR_VAL(name), mlen), name, ZEND_MODULE_KIND_CONST) ? CONST_MODULE_INTERNAL : 0;
 	} else {
 		mflags = CONST_MODULE_VIS_UNKNOWN;
 	}
-	zend_string_release(lc_mod);
 	/* nested (or not known yet): reading it also crosses the enclosing boundaries */
 	if (!def_seen || mce->module_len) {
 		mflags |= CONST_MODULE_NESTED;
@@ -12054,10 +12039,7 @@ ZEND_API zend_constant *zend_declare_module_const_runtime(zend_string *name, zva
 	/* Its member name ("public const Sub\\K as L;"): the constant "M\\L" too, with the same
 	 * value and visibility. The module's definition (and its claims) is loaded by the
 	 * member file's `module M;` before its constants are declared. */
-	zend_string *lc_m = zend_string_alloc(mlen, 0);
-	zend_str_tolower_copy(ZSTR_VAL(lc_m), ZSTR_VAL(name), mlen);
-	zend_php_module *hm = zend_lookup_module(lc_m);
-	zend_string_release(lc_m);
+	zend_php_module *hm = zend_lookup_module_str(ZSTR_VAL(name), mlen);
 	if (hm && zend_hash_num_elements(&hm->member_handles)) {
 		zend_string *ckey = zend_module_member_key_str(name, ZEND_MODULE_KIND_CONST);
 		zend_string *h = zend_hash_find_ptr(&hm->member_handles, ckey);
@@ -12165,9 +12147,7 @@ ZEND_API void zend_module_materialize_constants_of(zend_class_entry *ce)
 			continue;
 		}
 		zend_string *full = zend_string_concat2(ZSTR_VAL(ce->name), ZSTR_LEN(ce->name), ZSTR_VAL(key), ZSTR_LEN(key));
-		zend_string *lc = zend_string_tolower(full);
-		zend_str_tolower_copy(ZSTR_VAL(lc), ZSTR_VAL(full), ZSTR_LEN(ce->name));
-		memcpy(ZSTR_VAL(lc) + ZSTR_LEN(ce->name), ZSTR_VAL(key), ZSTR_LEN(key));
+		zend_string *lc = zend_module_const_key(full);
 		if (!zend_hash_exists(EG(zend_constants), lc)) {
 			zend_module_materialize_constant(ZSTR_VAL(full), ZSTR_LEN(full), false);
 		}
@@ -12227,10 +12207,10 @@ ZEND_API zend_ast *zend_ast_create_module_qualified_name(zend_ast *module_ast, z
  * member name is "Checker" ("M\Checker") unless `as` gives another. */
 static zend_string *zend_module_member_tail(zend_string *source)
 {
-	const char *bs = zend_memrchr(ZSTR_VAL(source), '\\', ZSTR_LEN(source));
-	if (bs) {
-		size_t off = (size_t) (bs - ZSTR_VAL(source)) + 1;
-		return zend_string_init(ZSTR_VAL(source) + off, ZSTR_LEN(source) - off, 0);
+	const char *tail;
+	size_t tail_len;
+	if (zend_get_unqualified_name(source, &tail, &tail_len)) {
+		return zend_string_init(tail, tail_len, 0);
 	}
 	return zend_string_copy(source);
 }
@@ -12480,7 +12460,7 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 	}
 
 	/* Roster of members, carried into the runtime ZEND_DECLARE_MODULE op as a CONST
-	 * array literal (lc "module::member" -> LONG visibility). Because it rides in the
+	 * array literal (lc "module\member" -> LONG visibility). Because it rides in the
 	 * op_array's constant table, opcache persists and restores it for free, so the
 	 * per-request registry can be rebuilt on a cache hit where the compiler is skipped. */
 	zend_array *roster = zend_new_array(stmt_ast ? 8 : 0);
@@ -12539,7 +12519,7 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 			zend_preregister_module_subtree(name, stmt_ast);
 		}
 
-		/* Track claimed public HANDLES (lc "M::handle") to catch a duplicate at claim time with
+		/* Track claimed public HANDLES (lc "M\handle") to catch a duplicate at claim time with
 		 * a friendly error, rather than a later class-alias redeclaration when the members
 		 * compile. Two members resolving to the same handle must disambiguate one with `as`. */
 		HashTable seen_handles;
@@ -12594,7 +12574,6 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 						"resolve to it — disambiguate one with `as`",
 						ZSTR_VAL(handle_full), ZSTR_VAL(name));
 				}
-				zend_string_release(lc_hf);
 				if (!zend_string_equals(lc_hf, lc)) {
 					zend_hash_update_ptr(&mod->member_handles, lc, zend_string_copy(handle));
 					zend_string *rkey = zend_strpprintf(0, "@%s", ZSTR_VAL(lc));
@@ -12602,27 +12581,26 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 					ZVAL_STR_COPY(&azv, handle);
 					zend_hash_update(roster, rkey, &azv);
 					zend_string_release(rkey);
-						/* Record the member name as a member (visibility) key too, alongside the
-						 * member's own name "M\<sub>\<tail>". */
-						zend_string *lc_hf2 = zend_module_member_key_str(handle_full, kind);
-						zend_hash_update_ptr(&mod->members, lc_hf2, (void*)(uintptr_t) visibility);
-						zval hzv;
-						ZVAL_LONG(&hzv, (zend_long) visibility);
-						zend_hash_update(roster, lc_hf2, &hzv);
-						/* member name -> the member's name, so a member name that misses autoload
-						 * loads the member (zend_module_autoload_miss). Persisted under a
-						 * "#<lc member name>" roster key for opcache rebuild. */
-						zend_string *nsname = zend_string_concat3(
-							ZSTR_VAL(name), ZSTR_LEN(name), "\\", 1, ZSTR_VAL(source), ZSTR_LEN(source));
-						zend_hash_update_ptr(&mod->member_names, lc_hf2, zend_string_copy(nsname));
-						zend_string *pkey = zend_strpprintf(0, "#%s", ZSTR_VAL(lc_hf2));
-						zval pzv;
-						ZVAL_STR_COPY(&pzv, nsname);
-						zend_hash_update(roster, pkey, &pzv);
-						zend_string_release(pkey);
-						zend_string_release(nsname);
-						zend_string_release(lc_hf2);
+					/* Record the member name as a member (visibility) key too, alongside the
+					 * member's own name "M\<sub>\<tail>". */
+					zend_hash_update_ptr(&mod->members, lc_hf, (void*)(uintptr_t) visibility);
+					zval hzv;
+					ZVAL_LONG(&hzv, (zend_long) visibility);
+					zend_hash_update(roster, lc_hf, &hzv);
+					/* member name -> the member's name, so a member name that misses autoload
+					 * loads the member (zend_module_autoload_miss). Persisted under a
+					 * "#<lc member name>" roster key for opcache rebuild. */
+					zend_string *nsname = zend_string_concat3(
+						ZSTR_VAL(name), ZSTR_LEN(name), "\\", 1, ZSTR_VAL(source), ZSTR_LEN(source));
+					zend_hash_update_ptr(&mod->member_names, lc_hf, zend_string_copy(nsname));
+					zend_string *pkey = zend_strpprintf(0, "#%s", ZSTR_VAL(lc_hf));
+					zval pzv;
+					ZVAL_STR_COPY(&pzv, nsname);
+					zend_hash_update(roster, pkey, &pzv);
+					zend_string_release(pkey);
+					zend_string_release(nsname);
 				}
+				zend_string_release(lc_hf);
 				zend_string_release(handle_full);
 				zend_string_release(handle);
 				zend_string_release(canonical);
@@ -12751,7 +12729,7 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 		 * and — being an ordinary class entry — it persists through opcache/preload,
 		 * which the per-request module registry does not. Compiled while current_module
 		 * is STILL set so constant expressions resolve module-relative names; its own
-		 * name stays plain ("M", not "M::M") via the ZEND_ACC2_MODULE prefix-exemption.
+		 * name stays plain ("M", not "M\M") via the ZEND_ACC2_MODULE prefix-exemption.
 		 * The flag also makes it non-instantiable and non-extendable. */
 		{
 			zend_string *backing_name = zend_string_copy(name);
@@ -12799,12 +12777,6 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 				ZEND_ATTRIBUTE_TARGET_MODULE, 0);
 			CG(active_class_entry) = prev_ce;
 		}
-	} else if (parent_module) {
-		/* A membership declaration (no block, `module Foo;`) leaves current_module set
-		 * for the rest of the file. When one supersedes another via chained membership
-		 * ("module Outer; module Inner;"), the prior current_module — captured in
-		 * parent_module before we overwrote it — is now orphaned; release it. */
-		zend_string_release(parent_module);
 	}
 	/* A membership declaration (no block, `module Foo;`) leaves current_module set
 	 * for the remainder of the file so subsequent declarations are module-owned; its
