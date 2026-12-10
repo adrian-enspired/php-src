@@ -3126,7 +3126,6 @@ static void zend_jit_setup_disasm(void)
 	REGISTER_HELPER(zend_jit_push_static_method_call_frame_tmp);
 	REGISTER_HELPER(zend_jit_find_class_helper);
 	REGISTER_HELPER(zend_jit_find_static_method_helper);
-	REGISTER_HELPER(zend_jit_module_cached_ce_denied);
 	REGISTER_HELPER(zend_jit_push_this_method_call_frame);
 	REGISTER_HELPER(zend_jit_free_trampoline_helper);
 	REGISTER_HELPER(zend_jit_verify_return_slow);
@@ -9446,21 +9445,6 @@ static int zend_jit_init_static_method_call(zend_jit_ctx         *jit,
 	} else {
 		scope_ref = ir_LOAD_A(ir_ADD_OFFSET(ir_LOAD_A(jit_EX(run_time_cache)), opline->result.num));
 	}
-	/* PHP Modules: cache hit -- re-gate a module member class, as the VM handler does
-	 * (the slot caches resolution, not authorization). Statically skipped when the class
-	 * is known not to be a module member. */
-	if (opline->op1_type == IS_CONST
-	 && (!ce || (ce->ce_flags2 & ZEND_ACC2_MODULE_GATED))) {
-		ir_ref if_member = ir_IF(ir_AND_U32(
-			ir_LOAD_U32(ir_ADD_OFFSET(scope_ref, offsetof(zend_class_entry, ce_flags2))),
-			ir_CONST_U32(ZEND_ACC2_MODULE_GATED)));
-		ir_IF_TRUE_cold(if_member);
-		jit_SET_EX_OPLINE(jit, opline);
-		ir_GUARD_NOT(ir_CALL_1(IR_BOOL, ir_CONST_FC_FUNC(zend_jit_module_cached_ce_denied), scope_ref),
-			jit_STUB_ADDR(jit, jit_stub_exception_handler));
-		ir_MERGE_WITH_EMPTY_FALSE(if_member);
-	}
-
 	ir_MERGE_2(cold_path, ir_END());
 	func_ref = ir_PHI_2(IR_ADDR, func_ref2, func_ref);
 	scope_ref = ir_PHI_2(IR_ADDR, scope_ref2, scope_ref);

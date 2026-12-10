@@ -588,14 +588,20 @@ typedef struct _zend_oparray_context {
 	(ZEND_ACC2_MODULE_INTERNAL | ZEND_ACC2_MODULE_VIS_UNKNOWN | ZEND_ACC2_MODULE_NESTED)
 
 /* PHP Modules: whether the executing code may NOT use class `ce`. The entry point for every
- * runtime class gate: non-module code pays one predicted-not-taken flag test, inline.
- * A runtime cache slot caches a name's resolution, never the accessor's authorization to
- * use it, so a CE taken from a populated slot is gated too. */
+ * runtime class gate: non-module code pays one predicted-not-taken flag test, inline. */
 /* PHP Modules: whether property `pi` is internal and hidden from code in `scope`. `scope` is
  * evaluated only for an internal property. */
 #define ZEND_MODULE_PROPERTY_HIDDEN(pi, scope) ( \
 	UNEXPECTED((pi)->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER) \
 	&& !zend_module_scope_or_caller_allows((pi)->ce, (scope)))
+
+/* PHP Modules: whether a fill that did NOT run the gate (catch, instanceof, a SILENT fetch) may
+ * cache `ce`. Class slots are shared by every use of a name in an op_array (compact_literals),
+ * and a runtime cache only ever serves one accessor (closures rebound to another scope, eval and
+ * each include get their own), so a populated class slot is trusted without re-gating -- which
+ * holds only if no unchecked fill stores a class that can be denied. */
+#define ZEND_MODULE_UNGATED_CACHEABLE(ce) \
+	(!(ce) || EXPECTED(!((ce)->ce_flags2 & ZEND_ACC2_MODULE_GATED)))
 
 #define ZEND_MODULE_CE_DENIED(ce) ( \
 	UNEXPECTED((ce)->ce_flags2 & ZEND_ACC2_MODULE_GATED) \
