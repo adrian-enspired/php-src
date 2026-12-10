@@ -1,7 +1,8 @@
 --TEST--
 Modules: the public-surface check sees bare and qualified type names alike
 --DESCRIPTION--
-A bare reference inside a membership file resolves namespace-relatively ("Impl" -> "F\Impl"),
+A member file's own visibility is its claim in another file, so the check runs when the
+method is entered. A bare reference inside a membership file resolves namespace-relatively ("Impl" -> "F\Impl"),
 so a reference can fall through to an external symbol. A check that matched only fully-qualified
 names would silently pass on the majority of real code, which writes bare names. Both spellings
 of the same member must be treated alike.
@@ -19,10 +20,10 @@ foreach ([
     file_put_contents($dir . '/m.php',
         "<?php\nmodule F;\nclass Impl {}\nclass Api { public function leak(): $type { return new Impl(); } }\n");
     file_put_contents($dir . '/r.php',
-        "<?php\nrequire __DIR__.'/manifest.php'; require __DIR__.'/m.php'; echo \"NOT CAUGHT\\n\";");
+        "<?php\nrequire __DIR__.'/manifest.php'; require __DIR__.'/m.php'; (new F\\Api)->leak(); echo \"NOT CAUGHT\\n\";");
     $out = shell_exec(escapeshellarg($php) . ' -n ' . escapeshellarg($dir . '/r.php') . ' 2>&1');
     printf("%-11s: %s\n", $label,
-        str_contains($out, 'not a public member of module "F"') ? 'caught' : trim($out));
+        str_contains($out, 'F\\Impl", which is not reachable from outside the module') ? 'caught' : trim($out));
 }
 
 file_put_contents($dir . '/m.php',

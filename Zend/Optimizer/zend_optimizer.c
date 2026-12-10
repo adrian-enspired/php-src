@@ -975,15 +975,13 @@ static bool zend_optimizer_module_function_usable(
 	if (EXPECTED(!(func->common.fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER))) {
 		return true;
 	}
-	if (func->common.fn_flags2 & ZEND_ACC2_FN_MODULE_VIS_UNKNOWN) {
-		return false;
-	}
 	const char *mv;
 	size_t mlen;
 	if (!zend_module_function_owner_prefix(func, &mv, &mlen)) {
 		return false;
 	}
-	if (!(func->common.fn_flags2 & (ZEND_ACC2_FN_MODULE_INTERNAL | ZEND_ACC2_FN_MODULE_NESTED))) {
+	if (!(func->common.fn_flags2 & (ZEND_ACC2_FN_MODULE_INTERNAL | ZEND_ACC2_FN_MODULE_NESTED
+			| ZEND_ACC2_FN_MODULE_VIS_UNKNOWN))) {
 		return true;
 	}
 	const char *cv = NULL;

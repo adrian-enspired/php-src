@@ -2000,9 +2000,6 @@ ZEND_API bool zend_module_member_is_internal(const zend_class_entry *ce)
 	if (!is_module && EXPECTED(!(f & ZEND_ACC2_MODULE_VIS_UNKNOWN))) {
 		return (f & ZEND_ACC2_MODULE_INTERNAL) != 0;
 	}
-	if (is_module && (f & ZEND_ACC2_MODULE_VIS_BAKED)) {
-		return (f & ZEND_ACC2_MODULE_INTERNAL) != 0;
-	}
 	if (!ce->module_len) {
 		return !is_module;
 	}
@@ -2208,25 +2205,13 @@ ZEND_API ZEND_COLD zend_result zend_module_verify_declared_properties(zend_class
 	return SUCCESS;
 }
 
-static int zend_module_container_decision(const zend_class_entry *ce)
-{
-	if (!ce->module_len) {
-		return -1;
-	}
-	zend_php_module *mod = zend_lookup_module_str(ZSTR_VAL(ce->name), ce->module_len);
-	if (!mod) {
-		return -1;
-	}
-	return zend_module_claims_internal(mod, ce->name, ZEND_MODULE_KIND_CLASS);
-}
-
 static bool zend_module_preloaded_rosters;
 
 /* A preloaded definition never runs again: its roster is stored on the backing class to rebuild
  * the registry per request. */
 #define ZEND_MODULE_PRELOAD_ROSTER "\0roster"
 
-static void zend_module_preload_capture_rosters(void)
+ZEND_API void zend_module_preload_capture_rosters(void)
 {
 	if (!EG(module_registry)) {
 		return;
@@ -2267,59 +2252,6 @@ static void zend_module_preload_capture_rosters(void)
 		} ZEND_HASH_FOREACH_END();
 		zend_declare_class_constant_ex(ce, zend_new_interned_string(rkey), &roster, ZEND_ACC_PRIVATE, NULL);
 		zend_module_preloaded_rosters = true;
-	} ZEND_HASH_FOREACH_END();
-}
-
-ZEND_API void zend_module_bake_preloaded_visibility(void)
-{
-	zend_module_preload_capture_rosters();
-
-	zend_class_entry *ce;
-	ZEND_HASH_MAP_FOREACH_PTR(EG(class_table), ce) {
-		if (ce->type != ZEND_USER_CLASS) {
-			continue;
-		}
-		bool cold = (ce->ce_flags2 & ZEND_ACC2_MODULE_VIS_UNKNOWN) != 0;
-		bool nested_backing = (ce->ce_flags2 & ZEND_ACC2_MODULE) && ce->module_len;
-		if (!cold && !nested_backing) {
-			continue;
-		}
-		int internal = zend_module_container_decision(ce);
-		if (internal < 0) {
-			continue;
-		}
-		if (internal) {
-			ce->ce_flags2 |= ZEND_ACC2_MODULE_INTERNAL;
-		} else {
-			ce->ce_flags2 &= ~ZEND_ACC2_MODULE_INTERNAL;
-		}
-		ce->ce_flags2 &= ~ZEND_ACC2_MODULE_VIS_UNKNOWN;
-		if (nested_backing) {
-			ce->ce_flags2 |= ZEND_ACC2_MODULE_VIS_BAKED;
-		}
-	} ZEND_HASH_FOREACH_END();
-
-	zend_function *fn;
-	ZEND_HASH_MAP_FOREACH_PTR(EG(function_table), fn) {
-		if (fn->type != ZEND_USER_FUNCTION
-		 || !(fn->common.fn_flags2 & ZEND_ACC2_FN_MODULE_VIS_UNKNOWN)) {
-			continue;
-		}
-		const char *mod;
-		size_t mlen;
-		if (!zend_module_function_owner_prefix(fn, &mod, &mlen)) {
-			continue;
-		}
-		if (!zend_lookup_module_str(mod, mlen)) {
-			continue;
-		}
-		bool internal = zend_module_function_is_internal(fn);
-		fn->common.fn_flags2 &= ~ZEND_ACC2_FN_MODULE_VIS_UNKNOWN;
-		if (internal) {
-			fn->common.fn_flags2 |= ZEND_ACC2_FN_MODULE_INTERNAL;
-		} else {
-			fn->common.fn_flags2 &= ~ZEND_ACC2_FN_MODULE_INTERNAL;
-		}
 	} ZEND_HASH_FOREACH_END();
 }
 

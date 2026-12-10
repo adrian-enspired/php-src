@@ -3610,6 +3610,50 @@ static zend_class_entry *zend_lazy_class_load(const zend_class_entry *pce)
 		} while (0)
 #endif
 
+ZEND_API zend_string *zend_module_public_trait_error(const zend_class_entry *ce)
+{
+	const char *kind, *sep, *parens = "";
+	const zend_string *member = NULL;
+	zend_function *fn;
+	ZEND_HASH_MAP_FOREACH_PTR(&ce->function_table, fn) {
+		if (fn->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL) {
+			kind = "an internal method";
+			sep = "::";
+			parens = "()";
+			member = fn->common.function_name;
+			goto found;
+		}
+	} ZEND_HASH_FOREACH_END();
+	zend_property_info *prop;
+	ZEND_HASH_MAP_FOREACH_PTR(&ce->properties_info, prop) {
+		if (prop->flags & (ZEND_ACC_MODULE_INTERNAL_MEMBER | ZEND_ACC_MODULE_INTERNAL_SET)) {
+			kind = (prop->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER)
+				? "an internal property" : "an internal(set) property";
+			sep = "::$";
+			member = prop->name;
+			goto found;
+		}
+	} ZEND_HASH_FOREACH_END();
+	zend_string *cname;
+	zend_class_constant *c;
+	ZEND_HASH_MAP_FOREACH_STR_KEY_PTR(&ce->constants_table, cname, c) {
+		if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL_MEMBER) {
+			kind = "an internal constant";
+			sep = "::";
+			member = cname;
+			goto found;
+		}
+	} ZEND_HASH_FOREACH_END();
+	return NULL;
+found:
+	return zend_strpprintf(0,
+		"Trait %s declares %s %s%s%s%s but is not itself internal; "
+		"a trait with internal members must be declared `internal` so it can only be "
+		"used within its own module",
+		ZSTR_VAL(ce->name), kind, ZSTR_VAL(ce->name), sep, ZSTR_VAL(member),
+		parens);
+}
+
 /* The accessor is the class being declared, not the scope its declaration runs in. */
 static bool zend_module_link_denied(const zend_class_entry *dep, const zend_class_entry *ce, bool unknown_denies)
 {
@@ -3672,13 +3716,24 @@ ZEND_API zend_class_entry *zend_do_link_class(zend_class_entry *ce, zend_string 
 			}
 			/* Checked against the using class: trait binding runs in whatever scope declares the
 			 * class. */
-			if (UNEXPECTED(trait->ce_flags2 & ZEND_ACC2_MODULE_INTERNAL)
-			 && !zend_module_scope_allows_exact(trait, ce)) {
-				zend_throw_error(NULL,
-					"Cannot access internal module member \"%s\" from outside its module",
-					ZSTR_VAL(trait->name));
-				free_alloca(traits_and_interfaces, use_heap);
-				return NULL;
+			if (UNEXPECTED(trait->ce_flags2 & ZEND_ACC2_MODULE_GATED)) {
+				bool internal = zend_module_member_is_internal(trait);
+				if (internal && !zend_module_scope_allows_exact(trait, ce)) {
+					zend_throw_error(NULL,
+						"Cannot access internal module member \"%s\" from outside its module",
+						ZSTR_VAL(trait->name));
+					free_alloca(traits_and_interfaces, use_heap);
+					return NULL;
+				}
+				if (!internal && (trait->ce_flags2 & ZEND_ACC2_MODULE_VIS_UNKNOWN)) {
+					zend_string *msg = zend_module_public_trait_error(trait);
+					if (msg) {
+						zend_throw_error(NULL, "%s", ZSTR_VAL(msg));
+						zend_string_release(msg);
+						free_alloca(traits_and_interfaces, use_heap);
+						return NULL;
+					}
+				}
 			}
 			if (UNEXPECTED(trait->ce_flags & ZEND_ACC_DEPRECATED)) {
 				zend_use_of_deprecated_trait(trait, ce->name);

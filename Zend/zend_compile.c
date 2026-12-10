@@ -3071,7 +3071,7 @@ static void zend_module_guard_public_trait_ref(zend_string *resolved)
 {
 	zend_class_entry *cur = CG(active_class_entry);
 	if (cur && (cur->ce_flags & ZEND_ACC_TRAIT)
-	 && !(cur->ce_flags2 & ZEND_ACC2_MODULE_INTERNAL)
+	 && !(cur->ce_flags2 & (ZEND_ACC2_MODULE_INTERNAL | ZEND_ACC2_MODULE_VIS_UNKNOWN))
 	 && zend_module_type_name_is_own_nonpublic(resolved)) {
 		zend_error_noreturn(E_COMPILE_ERROR,
 			"A public trait's body may reference only public members of its module: \"%s\" "
@@ -9590,20 +9590,11 @@ static void zend_emit_module_function_alias(zend_string *canonical, zend_string 
 	zend_emit_op(NULL, ZEND_DECLARE_MODULE_FUNCTION, &canon_node, &alias_node);
 }
 
-static void zend_module_stamp_function_visibility(zend_op_array *op_array, zend_string *canonical)
+static void zend_module_stamp_function_visibility(zend_op_array *op_array)
 {
-	if (FC(in_module_block)) {
-		if (FC(current_member_internal)) {
-			op_array->fn_flags2 |= ZEND_ACC2_FN_MODULE_INTERNAL;
-		}
-		return;
-	}
-	const zend_string *mod = FC(current_module);
-	const zend_class_entry *mce = zend_hash_str_find_ptr_lc(CG(class_table), ZSTR_VAL(mod), ZSTR_LEN(mod));
-	if (!mce || !(mce->ce_flags2 & ZEND_ACC2_MODULE)) {
+	if (!FC(in_module_block)) {
 		op_array->fn_flags2 |= ZEND_ACC2_FN_MODULE_VIS_UNKNOWN;
-	} else if (zend_module_claims_internal(
-			zend_lookup_module_str(ZSTR_VAL(mod), ZSTR_LEN(mod)), canonical, ZEND_MODULE_KIND_FUNCTION)) {
+	} else if (FC(current_member_internal)) {
 		op_array->fn_flags2 |= ZEND_ACC2_FN_MODULE_INTERNAL;
 	}
 }
@@ -9682,7 +9673,7 @@ static zend_string *zend_begin_func_decl(znode *result, zend_op_array *op_array,
 			if (FC(current_module_maybe_nested)) {
 				op_array->fn_flags2 |= ZEND_ACC2_FN_MODULE_NESTED;
 			}
-			zend_module_stamp_function_visibility(op_array, name);
+			zend_module_stamp_function_visibility(op_array);
 		} else {
 			name = zend_prefix_with_ns(unqualified_name);
 		}
@@ -10743,11 +10734,9 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 	if (FC(current_member_internal)) {
 		ce->ce_flags2 |= ZEND_ACC2_MODULE_INTERNAL;
 	} else if (FC(current_module) && !(decl->attr & ZEND_CLASS_DECL_MODULE)) {
-		const zend_string *mod = FC(current_module);
-		const zend_class_entry *mce = zend_hash_str_find_ptr_lc(CG(class_table), ZSTR_VAL(mod), ZSTR_LEN(mod));
-		if (FC(in_module_block) || (mce && (mce->ce_flags2 & ZEND_ACC2_MODULE))) {
-			if (zend_module_claims_internal(
-					zend_lookup_module_str(ZSTR_VAL(mod), ZSTR_LEN(mod)), ce->name, ZEND_MODULE_KIND_CLASS)) {
+		if (FC(in_module_block)) {
+			if (zend_module_claims_internal(zend_lookup_module_str(ZSTR_VAL(FC(current_module)),
+					ZSTR_LEN(FC(current_module))), ce->name, ZEND_MODULE_KIND_CLASS)) {
 				ce->ce_flags2 |= ZEND_ACC2_MODULE_INTERNAL;
 			}
 		} else {
@@ -10818,44 +10807,12 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 
 	CG(active_class_entry) = original_ce;
 
-	if ((ce->ce_flags & ZEND_ACC_TRAIT) && !(ce->ce_flags2 & ZEND_ACC2_MODULE_INTERNAL)) {
-		zend_function *_mfn;
-		ZEND_HASH_FOREACH_PTR(&ce->function_table, _mfn) {
-			if (_mfn->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL) {
-				zend_error_noreturn(E_COMPILE_ERROR,
-					"Trait %s declares an internal method %s::%s() but is not itself internal; "
-					"a trait with internal members must be declared `internal` so it can only be "
-					"used within its own module",
-					ZSTR_VAL(ce->name), ZSTR_VAL(ce->name), ZSTR_VAL(_mfn->common.function_name));
-			}
-		} ZEND_HASH_FOREACH_END();
-		zend_property_info *_mprop;
-		ZEND_HASH_FOREACH_PTR(&ce->properties_info, _mprop) {
-			if (_mprop->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER) {
-				zend_error_noreturn(E_COMPILE_ERROR,
-					"Trait %s declares an internal property %s::$%s but is not itself internal; "
-					"a trait with internal members must be declared `internal` so it can only be "
-					"used within its own module",
-					ZSTR_VAL(ce->name), ZSTR_VAL(ce->name), ZSTR_VAL(_mprop->name));
-			}
-			if (_mprop->flags & ZEND_ACC_MODULE_INTERNAL_SET) {
-				zend_error_noreturn(E_COMPILE_ERROR,
-					"Trait %s declares an internal(set) property %s::$%s but is not itself internal; "
-					"a trait with internal members must be declared `internal` so it can only be "
-					"used within its own module",
-					ZSTR_VAL(ce->name), ZSTR_VAL(ce->name), ZSTR_VAL(_mprop->name));
-			}
-		} ZEND_HASH_FOREACH_END();
-		zend_string *_mck; zend_class_constant *_mcc;
-		ZEND_HASH_FOREACH_STR_KEY_PTR(&ce->constants_table, _mck, _mcc) {
-			if (ZEND_CLASS_CONST_FLAGS(_mcc) & ZEND_ACC_MODULE_INTERNAL_MEMBER) {
-				zend_error_noreturn(E_COMPILE_ERROR,
-					"Trait %s declares an internal constant %s::%s but is not itself internal; "
-					"a trait with internal members must be declared `internal` so it can only be "
-					"used within its own module",
-					ZSTR_VAL(ce->name), ZSTR_VAL(ce->name), ZSTR_VAL(_mck));
-			}
-		} ZEND_HASH_FOREACH_END();
+	if ((ce->ce_flags & ZEND_ACC_TRAIT)
+	 && !(ce->ce_flags2 & (ZEND_ACC2_MODULE_INTERNAL | ZEND_ACC2_MODULE_VIS_UNKNOWN))) {
+		zend_string *msg = zend_module_public_trait_error(ce);
+		if (msg) {
+			zend_error_noreturn(E_COMPILE_ERROR, "%s", ZSTR_VAL(msg));
+		}
 	}
 
 	/* Parameter types are deliberately not checked. */
