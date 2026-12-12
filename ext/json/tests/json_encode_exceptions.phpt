@@ -18,7 +18,7 @@ var_dump(json_last_error_msg());
 
 ?>
 --EXPECTF--
-object(JsonException)#1 (7) {
+object(JsonException)#1 (8) {
   ["message":protected]=>
   string(56) "Malformed UTF-8 characters, possibly incorrectly encoded"
   ["string":"Exception":private]=>
@@ -49,6 +49,8 @@ object(JsonException)#1 (7) {
     }
   }
   ["previous":"Exception":private]=>
+  NULL
+  ["signalOrigin"]=>
   NULL
 }
 string(4) "null"

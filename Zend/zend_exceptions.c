@@ -35,6 +35,7 @@
 #define ZEND_EXCEPTION_LINE_OFF 4
 #define ZEND_EXCEPTION_TRACE_OFF 5
 #define ZEND_EXCEPTION_PREVIOUS_OFF 6
+#define ZEND_EXCEPTION_SIGNAL_ORIGIN_OFF 7
 
 ZEND_API zend_class_entry *zend_ce_throwable;
 ZEND_API zend_class_entry *zend_ce_exception;
@@ -49,6 +50,7 @@ ZEND_API zend_class_entry *zend_ce_arithmetic_error;
 ZEND_API zend_class_entry *zend_ce_division_by_zero_error;
 ZEND_API zend_class_entry *zend_ce_unhandled_match_error;
 ZEND_API zend_class_entry *zend_ce_request_parse_body_exception;
+ZEND_API zend_class_entry *zend_ce_signal_origin;
 
 /* Internal pseudo-exception that is not exposed to userland. Throwing this exception *does not* execute finally blocks. */
 static zend_class_entry zend_ce_unwind_exit;
@@ -59,6 +61,9 @@ static zend_class_entry zend_ce_graceful_exit;
 ZEND_API void (*zend_throw_exception_hook)(zend_object *ex);
 
 static zend_object_handlers default_exception_handlers;
+ZEND_API zend_object_handlers zend_signal_exception_handlers;
+
+ZEND_TLS bool creating_signal;
 
 /* {{{ zend_implement_throwable */
 static void zend_implement_throwable(zend_class_entry *interface, zend_class_entry *class_type)
@@ -155,6 +160,95 @@ static zend_always_inline bool is_handle_exception_set(void) {
 		|| execute_data->opline->opcode == ZEND_HANDLE_EXCEPTION;
 }
 
+static void zend_update_property_num_checked(zend_class_entry *scope, zend_object *object, uint32_t prop_num, zend_string *member, zval *value);
+
+static zend_object *zend_signal_thrown_copy(zend_object *signal)
+{
+	zend_class_entry *ce = signal->ce;
+	zend_object *copy = ce->create_object(ce);
+
+	for (uint32_t i = 0; i < ce->default_properties_count; i++) {
+		if (i == 1 /* string */ || i == ZEND_EXCEPTION_FILE_OFF
+		 || i == ZEND_EXCEPTION_LINE_OFF || i == ZEND_EXCEPTION_TRACE_OFF) {
+			continue;
+		}
+		zval *src = OBJ_PROP_NUM(signal, i);
+		zval *dst = OBJ_PROP_NUM(copy, i);
+		zval_ptr_dtor(dst);
+		ZVAL_COPY_VALUE_PROP(dst, src);
+		zval_add_ref(dst);
+	}
+
+	if (signal->properties) {
+		zend_string *key;
+		zval *val;
+		ZEND_HASH_MAP_FOREACH_STR_KEY_VAL(signal->properties, key, val) {
+			if (key && Z_TYPE_P(val) != IS_INDIRECT) {
+				Z_TRY_ADDREF_P(val);
+				zend_hash_update(zend_std_get_properties(copy), key, val);
+			}
+		} ZEND_HASH_FOREACH_END();
+	}
+
+	return copy;
+}
+
+ZEND_API ZEND_COLD bool zend_signal_spring(const zval *value)
+{
+	if (!value) {
+		return false;
+	}
+	ZVAL_DEREF(value);
+	if (Z_TYPE_P(value) != IS_OBJECT || !zend_object_is_signal(Z_OBJ_P(value))) {
+		return false;
+	}
+	GC_ADDREF(Z_OBJ_P(value));
+	zend_throw_exception_internal(Z_OBJ_P(value));
+	return true;
+}
+
+static void zend_signal_origin_init(zend_object *origin, zend_string *function, zend_string *file, zend_long line)
+{
+	ZVAL_STR(OBJ_PROP_NUM(origin, 0), function);
+	ZVAL_STR(OBJ_PROP_NUM(origin, 1), file);
+	ZVAL_LONG(OBJ_PROP_NUM(origin, 2), line);
+	for (int i = 0; i < 3; i++) {
+		Z_PROP_FLAG_P(OBJ_PROP_NUM(origin, i)) = 0;
+	}
+}
+
+ZEND_API void zend_signal_enter(zend_object *exception, const zend_execute_data *frame)
+{
+	ZEND_ASSERT(instanceof_function(exception->ce, zend_ce_exception));
+
+	while (frame && (!frame->func || !ZEND_USER_CODE(frame->func->type))) {
+		frame = frame->prev_execute_data;
+	}
+
+	if (frame) {
+		const zend_function *func = frame->func;
+		zend_string *function;
+		if (!func->common.function_name) {
+			function = ZSTR_INIT_LITERAL("{main}", false);
+		} else if (func->common.scope) {
+			function = zend_create_member_string(func->common.scope->name, func->common.function_name);
+		} else {
+			function = zend_string_copy(func->common.function_name);
+		}
+
+		zval origin;
+		object_init_ex(&origin, zend_ce_signal_origin);
+		zend_signal_origin_init(Z_OBJ(origin), function,
+			zend_string_copy(func->op_array.filename), frame->opline->lineno);
+		zend_update_property_num_checked(zend_ce_exception, exception,
+			ZEND_EXCEPTION_SIGNAL_ORIGIN_OFF, ZSTR_KNOWN(ZEND_STR_SIGNAL_ORIGIN), &origin);
+	}
+
+	if (exception->handlers == &default_exception_handlers) {
+		exception->handlers = &zend_signal_exception_handlers;
+	}
+}
+
 ZEND_API ZEND_COLD void zend_throw_exception_internal(zend_object *exception) /* {{{ */
 {
 #ifdef HAVE_DTRACE
@@ -166,6 +260,12 @@ ZEND_API ZEND_COLD void zend_throw_exception_internal(zend_object *exception) /*
 		}
 	}
 #endif /* HAVE_DTRACE */
+
+	if (exception != NULL && zend_object_is_signal(exception)) {
+		zend_object *copy = zend_signal_thrown_copy(exception);
+		OBJ_RELEASE(exception);
+		exception = copy;
+	}
 
 	if (exception != NULL) {
 		const zend_object *previous = EG(exception);
@@ -266,6 +366,11 @@ static zend_object *zend_default_exception_new(zend_class_entry *class_type) /* 
 	zend_object *object = zend_objects_new(class_type);
 	object_properties_init(object, class_type);
 
+	if (creating_signal) {
+		creating_signal = false;
+		return object;
+	}
+
 	if (EG(current_execute_data)) {
 		zend_fetch_debug_backtrace(&trace,
 			false,
@@ -349,6 +454,78 @@ ZEND_METHOD(Exception, __construct)
 }
 /* }}} */
 
+ZEND_METHOD(Exception, signal)
+{
+	zval *args = NULL;
+	uint32_t argc = 0;
+	HashTable *named = NULL;
+
+	ZEND_PARSE_PARAMETERS_START(0, -1)
+		Z_PARAM_VARIADIC_WITH_NAMED(args, argc, named)
+	ZEND_PARSE_PARAMETERS_END();
+
+	zend_class_entry *ce = Z_CE(EX(This));
+	const zend_execute_data *caller = EX(prev_execute_data);
+	while (caller && (!caller->func || !ZEND_USER_CODE(caller->func->type))) {
+		caller = caller->prev_execute_data;
+	}
+	const zend_class_entry *scope = caller ? caller->func->common.scope : NULL;
+
+	creating_signal = true;
+	zend_result status = object_init_ex(return_value, ce);
+	creating_signal = false;
+	if (status == FAILURE) {
+		RETURN_THROWS();
+	}
+
+	zend_object *object = Z_OBJ_P(return_value);
+	zend_function *constructor = ce->constructor;
+	if (constructor
+	 && !(constructor->common.fn_flags & ZEND_ACC_PUBLIC)
+	 && !zend_check_method_accessible(constructor, scope)) {
+		zend_throw_error(NULL, "Call to %s %pS::__construct() from %s%s",
+			zend_visibility_string(constructor->common.fn_flags),
+			constructor->common.scope->name,
+			scope ? "scope " : "global scope",
+			scope ? ZSTR_VAL(scope->name) : "");
+		zend_object_store_ctor_failed(object);
+		zval_ptr_dtor(return_value);
+		ZVAL_NULL(return_value);
+		RETURN_THROWS();
+	}
+
+	if (constructor) {
+		zval retval;
+		zend_call_known_function(constructor, object, ce, &retval, argc, args, named);
+		if (Z_TYPE(retval) == IS_UNDEF) {
+			zend_object_store_ctor_failed(object);
+			zval_ptr_dtor(return_value);
+			ZVAL_NULL(return_value);
+			RETURN_THROWS();
+		}
+		zval_ptr_dtor(&retval);
+	}
+
+	zend_signal_enter(object, EX(prev_execute_data));
+}
+
+ZEND_METHOD(SignalOrigin, __construct)
+{
+	zend_string *function, *file;
+	zend_long line;
+
+	ZEND_PARSE_PARAMETERS_START(3, 3)
+		Z_PARAM_STR(function)
+		Z_PARAM_STR(file)
+		Z_PARAM_LONG(line)
+	ZEND_PARSE_PARAMETERS_END();
+
+	zend_object *object = Z_OBJ_P(ZEND_THIS);
+	zend_update_property_str(zend_ce_signal_origin, object, "function", strlen("function"), function);
+	zend_update_property_str(zend_ce_signal_origin, object, "file", strlen("file"), file);
+	zend_update_property_long(zend_ce_signal_origin, object, "line", strlen("line"), line);
+}
+
 /* {{{ Exception unserialize checks */
 #define CHECK_EXC_TYPE(id, type_mask) \
 	pvalue = zend_read_property_ex(i_get_exception_base(Z_OBJ_P(object)), Z_OBJ_P(object), ZSTR_KNOWN(id), 1, &value); \
@@ -422,6 +599,39 @@ ZEND_METHOD(ErrorException, __construct)
 #define GET_PROPERTY_SILENT(object, id) \
 	zend_read_property_ex(i_get_exception_base(Z_OBJ_P(object)), Z_OBJ_P(object), ZSTR_KNOWN(id), 1, &rv)
 
+static zend_object *exception_signal_origin(zend_object *object)
+{
+	if (!instanceof_function(object->ce, zend_ce_exception)) {
+		return NULL;
+	}
+	zval *origin = OBJ_PROP_NUM(object, ZEND_EXCEPTION_SIGNAL_ORIGIN_OFF);
+	ZVAL_DEREF(origin);
+	return Z_TYPE_P(origin) == IS_OBJECT ? Z_OBJ_P(origin) : NULL;
+}
+
+/* While a Signal, file and line fall back to the origin. */
+static void exception_location(zval *exception, zend_string **file, zend_long *line)
+{
+	zval rv;
+	*file = zval_get_string(GET_PROPERTY_SILENT(exception, ZEND_STR_FILE));
+	*line = zval_get_long(GET_PROPERTY_SILENT(exception, ZEND_STR_LINE));
+
+	if (!zend_object_is_signal(Z_OBJ_P(exception))) {
+		return;
+	}
+	zend_object *origin = exception_signal_origin(Z_OBJ_P(exception));
+	if (!origin) {
+		return;
+	}
+	if (ZSTR_LEN(*file) == 0) {
+		zend_string_release(*file);
+		*file = zval_get_string(OBJ_PROP_NUM(origin, 1));
+	}
+	if (*line == 0) {
+		*line = zval_get_long(OBJ_PROP_NUM(origin, 2));
+	}
+}
+
 /* {{{ Get the file in which the exception occurred */
 ZEND_METHOD(Exception, getFile)
 {
@@ -430,6 +640,12 @@ ZEND_METHOD(Exception, getFile)
 	ZEND_PARSE_PARAMETERS_NONE();
 
 	prop = GET_PROPERTY(ZEND_THIS, ZEND_STR_FILE);
+	if (zend_object_is_signal(Z_OBJ_P(ZEND_THIS))) {
+		zend_string *file;
+		zend_long line;
+		exception_location(ZEND_THIS, &file, &line);
+		RETURN_STR(file);
+	}
 	RETURN_STR(zval_get_string(prop));
 }
 /* }}} */
@@ -442,6 +658,13 @@ ZEND_METHOD(Exception, getLine)
 	ZEND_PARSE_PARAMETERS_NONE();
 
 	prop = GET_PROPERTY(ZEND_THIS, ZEND_STR_LINE);
+	if (zend_object_is_signal(Z_OBJ_P(ZEND_THIS))) {
+		zend_string *file;
+		zend_long line;
+		exception_location(ZEND_THIS, &file, &line);
+		zend_string_release(file);
+		RETURN_LONG(line);
+	}
 	RETURN_LONG(zval_get_long(prop));
 }
 /* }}} */
@@ -760,8 +983,9 @@ ZEND_METHOD(Exception, __toString)
 	while (exception && Z_TYPE_P(exception) == IS_OBJECT && instanceof_function(Z_OBJCE_P(exception), zend_ce_throwable)) {
 		zend_string *prev_str = str;
 		zend_string *message = zval_get_string(GET_PROPERTY(exception, ZEND_STR_MESSAGE));
-		zend_string *file = zval_get_string(GET_PROPERTY(exception, ZEND_STR_FILE));
-		zend_long line = zval_get_long(GET_PROPERTY(exception, ZEND_STR_LINE));
+		zend_string *file;
+		zend_long line;
+		exception_location(exception, &file, &line);
 
 		fcc.object = Z_OBJ_P(exception);
 		zend_call_function(&fci, &fcc);
@@ -781,20 +1005,39 @@ ZEND_METHOD(Exception, __toString)
 			? zend_string_copy(Z_STR(trace))
 			: ZSTR_INIT_LITERAL("#0 {main}\n", false);
 
-		zend_string *name = Z_OBJCE_P(exception)->name;
-
+		smart_str buf = {0};
+		smart_str_append(&buf, Z_OBJCE_P(exception)->name);
 		if (ZSTR_LEN(message) > 0) {
-			zval message_zv;
-			ZVAL_STR(&message_zv, message);
-
-			str = zend_strpprintf(0, "%pS: %pS in %pS:" ZEND_LONG_FMT "\nStack trace:\n%pS%s%pS",
-				name, message, file, line,
-				tmp_trace, ZSTR_LEN(prev_str) ? "\n\nNext " : "", prev_str);
-		} else {
-			str = zend_strpprintf(0, "%pS in %pS:" ZEND_LONG_FMT "\nStack trace:\n%pS%s%pS",
-				name, file, line,
-				tmp_trace, ZSTR_LEN(prev_str) ? "\n\nNext " : "", prev_str);
+			smart_str_appends(&buf, ": ");
+			smart_str_append(&buf, message);
 		}
+		zend_object *origin = exception_signal_origin(Z_OBJ_P(exception));
+		if (origin) {
+			const zend_string *function = Z_STR_P(OBJ_PROP_NUM(origin, 0));
+			smart_str_appends(&buf, " (from ");
+			smart_str_append(&buf, function);
+			if (!zend_string_equals_literal(function, "{main}")) {
+				smart_str_appends(&buf, "()");
+			}
+			smart_str_appends(&buf, " at ");
+			smart_str_append(&buf, Z_STR_P(OBJ_PROP_NUM(origin, 1)));
+			smart_str_appendc(&buf, ':');
+			smart_str_append_long(&buf, Z_LVAL_P(OBJ_PROP_NUM(origin, 2)));
+			smart_str_appendc(&buf, ')');
+		}
+		if (!zend_object_is_signal(Z_OBJ_P(exception))) {
+			smart_str_appends(&buf, " in ");
+			smart_str_append(&buf, file);
+			smart_str_appendc(&buf, ':');
+			smart_str_append_long(&buf, line);
+		}
+		smart_str_appends(&buf, "\nStack trace:\n");
+		smart_str_append(&buf, tmp_trace);
+		if (ZSTR_LEN(prev_str)) {
+			smart_str_appends(&buf, "\n\nNext ");
+			smart_str_append(&buf, prev_str);
+		}
+		str = smart_str_extract(&buf);
 		zend_string_release_ex(tmp_trace, false);
 
 		zend_string_release_ex(prev_str, 0);
@@ -832,6 +1075,129 @@ ZEND_METHOD(Exception, __toString)
 }
 /* }}} */
 
+static void signal_spring(zend_object *object)
+{
+	GC_ADDREF(object);
+	zend_throw_exception_internal(object);
+}
+
+static bool signal_property_missing(zend_object *object, zend_string *name)
+{
+	const zend_property_info *info = zend_get_property_info(object->ce, name, true);
+	if (info == ZEND_WRONG_PROPERTY_INFO) {
+		return true;
+	}
+	if (info) {
+		return false;
+	}
+	return !object->properties || !zend_hash_find(object->properties, name);
+}
+
+static zval *signal_read_property(zend_object *object, zend_string *name, int type, void **cache_slot, zval *rv)
+{
+	if (type != BP_VAR_IS && !object->ce->__get && signal_property_missing(object, name)) {
+		signal_spring(object);
+		return &EG(uninitialized_zval);
+	}
+	return zend_std_read_property(object, name, type, cache_slot, rv);
+}
+
+static zval *signal_write_property(zend_object *object, zend_string *name, zval *value, void **cache_slot)
+{
+	if (!object->ce->__set && signal_property_missing(object, name)) {
+		signal_spring(object);
+		return &EG(error_zval);
+	}
+	return zend_std_write_property(object, name, value, cache_slot);
+}
+
+static zval *signal_get_property_ptr_ptr(zend_object *object, zend_string *name, int type, void **cache_slot)
+{
+	if (type != BP_VAR_IS && !object->ce->__get && !object->ce->__set && signal_property_missing(object, name)) {
+		signal_spring(object);
+		return &EG(error_zval);
+	}
+	return zend_std_get_property_ptr_ptr(object, name, type, cache_slot);
+}
+
+static zend_function *signal_get_method(zend_object **object_ptr, zend_string *name, const zval *key)
+{
+	zend_object *object = *object_ptr;
+	bool had_exception = EG(exception) != NULL;
+	zend_function *fbc = zend_std_get_method(object_ptr, name, key);
+	if (fbc || had_exception) {
+		return fbc;
+	}
+	/* Only a call springs the trap; method_exists() and is_callable() inspect. */
+	const zend_execute_data *ex = EG(current_execute_data);
+	if (!ex || !ex->func || !ZEND_USER_CODE(ex->func->type) || ex->opline->opcode != ZEND_INIT_METHOD_CALL) {
+		return NULL;
+	}
+	if (EG(exception)) {
+		zend_clear_exception();
+	}
+	signal_spring(object);
+	return NULL;
+}
+
+static zend_result signal_do_operation(uint8_t opcode, zval *result, zval *op1, zval *op2)
+{
+	if (opcode == ZEND_CONCAT) {
+		return FAILURE;
+	}
+	zval *signal = Z_TYPE_P(op1) == IS_OBJECT && zend_object_is_signal(Z_OBJ_P(op1)) ? op1 : op2;
+	signal_spring(Z_OBJ_P(signal));
+	if (result != op1) {
+		ZVAL_NULL(result);
+	}
+	return SUCCESS;
+}
+
+static zval *signal_read_dimension(zend_object *object, zval *offset, int type, zval *rv)
+{
+	signal_spring(object);
+	return NULL;
+}
+
+static void signal_write_dimension(zend_object *object, zval *offset, zval *value)
+{
+	signal_spring(object);
+}
+
+static int signal_has_dimension(zend_object *object, zval *offset, int check_empty)
+{
+	signal_spring(object);
+	return 0;
+}
+
+static void signal_unset_dimension(zend_object *object, zval *offset)
+{
+	signal_spring(object);
+}
+
+static zend_result signal_cast_object(zend_object *object, zval *result, int type)
+{
+	switch (type) {
+		case _IS_BOOL:
+			ZVAL_FALSE(result);
+			return SUCCESS;
+		case IS_LONG:
+		case IS_DOUBLE:
+		case _IS_NUMBER:
+			if (!EG(exception)) {
+				signal_spring(object);
+			}
+			if (type == IS_DOUBLE) {
+				ZVAL_DOUBLE(result, 0);
+			} else {
+				ZVAL_LONG(result, 0);
+			}
+			return SUCCESS;
+		default:
+			return zend_std_cast_object_tostring(object, result, type);
+	}
+}
+
 static void zend_init_exception_class_entry(zend_class_entry *ce) {
 	ce->create_object = zend_default_exception_new;
 	ce->default_object_handlers = &default_exception_handlers;
@@ -844,6 +1210,20 @@ void zend_register_default_exception(void) /* {{{ */
 
 	memcpy(&default_exception_handlers, &std_object_handlers, sizeof(zend_object_handlers));
 	default_exception_handlers.clone_obj = NULL;
+
+	memcpy(&zend_signal_exception_handlers, &default_exception_handlers, sizeof(zend_object_handlers));
+	zend_signal_exception_handlers.read_property = signal_read_property;
+	zend_signal_exception_handlers.write_property = signal_write_property;
+	zend_signal_exception_handlers.get_property_ptr_ptr = signal_get_property_ptr_ptr;
+	zend_signal_exception_handlers.get_method = signal_get_method;
+	zend_signal_exception_handlers.do_operation = signal_do_operation;
+	zend_signal_exception_handlers.read_dimension = signal_read_dimension;
+	zend_signal_exception_handlers.write_dimension = signal_write_dimension;
+	zend_signal_exception_handlers.has_dimension = signal_has_dimension;
+	zend_signal_exception_handlers.unset_dimension = signal_unset_dimension;
+	zend_signal_exception_handlers.cast_object = signal_cast_object;
+
+	zend_ce_signal_origin = register_class_SignalOrigin();
 
 	zend_ce_exception = register_class_Exception(zend_ce_throwable);
 	zend_init_exception_class_entry(zend_ce_exception);
@@ -1032,7 +1412,8 @@ ZEND_API ZEND_COLD zend_result zend_exception_error(zend_object *ex, int severit
 
 		zend_error_va(severity | E_DONT_BAIL,
 			(file && ZSTR_LEN(file) > 0) ? file : NULL, line,
-			"Uncaught %pS\n  thrown", str);
+			"%s %pS\n  thrown",
+			exception_signal_origin(ex) ? "Unhandled signal" : "Uncaught", str);
 
 		zend_string_release_ex(str, 0);
 		zend_string_release_ex(file, 0);

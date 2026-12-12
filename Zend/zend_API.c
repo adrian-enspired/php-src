@@ -229,7 +229,7 @@ ZEND_API ZEND_COLD void ZEND_FASTCALL zend_wrong_parameter_type_error(uint32_t n
 		Z_EXPECTED_TYPES(Z_EXPECTED_TYPE_STR)
 	};
 
-	if (EG(exception)) {
+	if (EG(exception) || zend_signal_spring(arg)) {
 		return;
 	}
 
@@ -361,6 +361,13 @@ ZEND_API ZEND_COLD void ZEND_FASTCALL zend_wrong_callback_or_null_error(uint32_t
 
 ZEND_API ZEND_COLD void ZEND_FASTCALL zend_wrong_parameter_error(uint32_t num, char *name, zend_expected_type expected_type, const zval *arg) /* {{{ */
 {
+	if (!EG(exception) && arg && zend_signal_spring(arg)) {
+		if (expected_type == Z_EXPECTED_FUNC || expected_type == Z_EXPECTED_FUNC_OR_NULL) {
+			efree(name);
+		}
+		return;
+	}
+
 	switch (expected_type) {
 		case Z_EXPECTED_FUNC:
 			zend_wrong_callback_error(num, name);
@@ -791,6 +798,9 @@ ZEND_API bool ZEND_FASTCALL zend_parse_arg_number_or_str_slow(zval *arg, zval **
 	} else if (UNEXPECTED(Z_TYPE_P(arg) == IS_OBJECT)) {
 		zend_object *zobj = Z_OBJ_P(arg);
 		zval obj;
+		if (zend_object_is_signal(zobj)) {
+			return false;
+		}
 		if (zobj->handlers->cast_object(zobj, &obj, IS_STRING) == SUCCESS) {
 			OBJ_RELEASE(zobj);
 			ZVAL_COPY_VALUE(arg, &obj);
@@ -819,6 +829,9 @@ ZEND_API zend_string* ZEND_FASTCALL zend_parse_arg_str_weak(zval *arg, uint32_t 
 	} else if (UNEXPECTED(Z_TYPE_P(arg) == IS_OBJECT)) {
 		zend_object *zobj = Z_OBJ_P(arg);
 		zval obj;
+		if (zend_object_is_signal(zobj)) {
+			return false;
+		}
 		if (zobj->handlers->cast_object(zobj, &obj, IS_STRING) == SUCCESS) {
 			OBJ_RELEASE(zobj);
 			ZVAL_COPY_VALUE(arg, &obj);

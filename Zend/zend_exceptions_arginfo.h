@@ -1,5 +1,5 @@
 /* This is a generated file, edit zend_exceptions.stub.php instead.
- * Stub hash: ba1562ca8fe2fe48c40bc52d10545aa989afd86c */
+ * Stub hash: bdfadfcc599cb32ee1d2ff25b8df556ab9334a84 */
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_Throwable_getMessage, 0, 0, IS_STRING, 0)
 ZEND_END_ARG_INFO()
@@ -29,6 +29,10 @@ ZEND_BEGIN_ARG_INFO_EX(arginfo_class_Exception___construct, 0, 0, 0)
 	ZEND_ARG_OBJ_INFO_WITH_DEFAULT_VALUE(0, previous, Throwable, 1, "null")
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_Exception_signal, 0, 0, IS_STATIC, 0)
+	ZEND_ARG_VARIADIC_TYPE_INFO(0, args, IS_MIXED, 0)
+ZEND_END_ARG_INFO()
+
 ZEND_BEGIN_ARG_WITH_TENTATIVE_RETURN_TYPE_INFO_EX(arginfo_class_Exception___wakeup, 0, 0, IS_VOID, 0)
 ZEND_END_ARG_INFO()
 
@@ -47,6 +51,12 @@ ZEND_END_ARG_INFO()
 #define arginfo_class_Exception_getTraceAsString arginfo_class_Throwable_getMessage
 
 #define arginfo_class_Exception___toString arginfo_class_Throwable_getMessage
+
+ZEND_BEGIN_ARG_INFO_EX(arginfo_class_SignalOrigin___construct, 0, 0, 3)
+	ZEND_ARG_TYPE_INFO(0, function, IS_STRING, 0)
+	ZEND_ARG_TYPE_INFO(0, file, IS_STRING, 0)
+	ZEND_ARG_TYPE_INFO(0, line, IS_LONG, 0)
+ZEND_END_ARG_INFO()
 
 ZEND_BEGIN_ARG_INFO_EX(arginfo_class_ErrorException___construct, 0, 0, 0)
 	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, message, IS_STRING, 0, "\"\"")
@@ -83,6 +93,7 @@ ZEND_END_ARG_INFO()
 
 ZEND_METHOD(Exception, __clone);
 ZEND_METHOD(Exception, __construct);
+ZEND_METHOD(Exception, signal);
 ZEND_METHOD(Exception, __wakeup);
 ZEND_METHOD(Exception, getMessage);
 ZEND_METHOD(Exception, getCode);
@@ -92,6 +103,7 @@ ZEND_METHOD(Exception, getTrace);
 ZEND_METHOD(Exception, getPrevious);
 ZEND_METHOD(Exception, getTraceAsString);
 ZEND_METHOD(Exception, __toString);
+ZEND_METHOD(SignalOrigin, __construct);
 ZEND_METHOD(ErrorException, __construct);
 ZEND_METHOD(ErrorException, getSeverity);
 
@@ -109,6 +121,7 @@ static const zend_function_entry class_Throwable_methods[] = {
 static const zend_function_entry class_Exception_methods[] = {
 	ZEND_ME(Exception, __clone, arginfo_class_Exception___clone, ZEND_ACC_PRIVATE)
 	ZEND_ME(Exception, __construct, arginfo_class_Exception___construct, ZEND_ACC_PUBLIC)
+	ZEND_ME(Exception, signal, arginfo_class_Exception_signal, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC|ZEND_ACC_FINAL)
 	ZEND_ME(Exception, __wakeup, arginfo_class_Exception___wakeup, ZEND_ACC_PUBLIC)
 	ZEND_ME(Exception, getMessage, arginfo_class_Exception_getMessage, ZEND_ACC_PUBLIC|ZEND_ACC_FINAL)
 	ZEND_ME(Exception, getCode, arginfo_class_Exception_getCode, ZEND_ACC_PUBLIC|ZEND_ACC_FINAL)
@@ -118,6 +131,11 @@ static const zend_function_entry class_Exception_methods[] = {
 	ZEND_ME(Exception, getPrevious, arginfo_class_Exception_getPrevious, ZEND_ACC_PUBLIC|ZEND_ACC_FINAL)
 	ZEND_ME(Exception, getTraceAsString, arginfo_class_Exception_getTraceAsString, ZEND_ACC_PUBLIC|ZEND_ACC_FINAL)
 	ZEND_ME(Exception, __toString, arginfo_class_Exception___toString, ZEND_ACC_PUBLIC)
+	ZEND_FE_END
+};
+
+static const zend_function_entry class_SignalOrigin_methods[] = {
+	ZEND_ME(SignalOrigin, __construct, arginfo_class_SignalOrigin___construct, ZEND_ACC_PUBLIC)
 	ZEND_FE_END
 };
 
@@ -189,6 +207,35 @@ static zend_class_entry *register_class_Exception(zend_class_entry *class_entry_
 	ZVAL_NULL(&property_previous_default_value);
 	zend_string *property_previous_class_Throwable = zend_string_init("Throwable", sizeof("Throwable")-1, 1);
 	zend_declare_typed_property(class_entry, ZSTR_KNOWN(ZEND_STR_PREVIOUS), &property_previous_default_value, ZEND_ACC_PRIVATE, NULL, (zend_type) ZEND_TYPE_INIT_CLASS(property_previous_class_Throwable, 0, MAY_BE_NULL));
+
+	zval property_signalOrigin_default_value;
+	ZVAL_NULL(&property_signalOrigin_default_value);
+	zend_string *property_signalOrigin_name = zend_string_init("signalOrigin", sizeof("signalOrigin") - 1, true);
+	zend_string *property_signalOrigin_class_SignalOrigin = zend_string_init("SignalOrigin", sizeof("SignalOrigin")-1, 1);
+	zend_declare_typed_property(class_entry, property_signalOrigin_name, &property_signalOrigin_default_value, ZEND_ACC_PUBLIC|ZEND_ACC_PRIVATE_SET, NULL, (zend_type) ZEND_TYPE_INIT_CLASS(property_signalOrigin_class_SignalOrigin, 0, MAY_BE_NULL));
+	zend_string_release_ex(property_signalOrigin_name, true);
+
+	return class_entry;
+}
+
+static zend_class_entry *register_class_SignalOrigin(void)
+{
+	zend_class_entry ce, *class_entry;
+
+	INIT_CLASS_ENTRY(ce, "SignalOrigin", class_SignalOrigin_methods);
+	class_entry = zend_register_internal_class_with_flags(&ce, NULL, ZEND_ACC_FINAL);
+
+	zval property_function_default_value;
+	ZVAL_UNDEF(&property_function_default_value);
+	zend_declare_typed_property(class_entry, ZSTR_KNOWN(ZEND_STR_FUNCTION), &property_function_default_value, ZEND_ACC_PUBLIC|ZEND_ACC_READONLY, NULL, (zend_type) ZEND_TYPE_INIT_MASK(MAY_BE_STRING));
+
+	zval property_file_default_value;
+	ZVAL_UNDEF(&property_file_default_value);
+	zend_declare_typed_property(class_entry, ZSTR_KNOWN(ZEND_STR_FILE), &property_file_default_value, ZEND_ACC_PUBLIC|ZEND_ACC_READONLY, NULL, (zend_type) ZEND_TYPE_INIT_MASK(MAY_BE_STRING));
+
+	zval property_line_default_value;
+	ZVAL_UNDEF(&property_line_default_value);
+	zend_declare_typed_property(class_entry, ZSTR_KNOWN(ZEND_STR_LINE), &property_line_default_value, ZEND_ACC_PUBLIC|ZEND_ACC_READONLY, NULL, (zend_type) ZEND_TYPE_INIT_MASK(MAY_BE_LONG));
 
 	return class_entry;
 }

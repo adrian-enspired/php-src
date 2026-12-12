@@ -11,7 +11,7 @@ try {
 
 ?>
 --EXPECTF--
-object(JsonException)#1 (7) {
+object(JsonException)#1 (8) {
   ["message":protected]=>
   string(30) "Syntax error near location 1:2"
   ["string":"Exception":private]=>
@@ -46,5 +46,7 @@ object(JsonException)#1 (7) {
     }
   }
   ["previous":"Exception":private]=>
+  NULL
+  ["signalOrigin"]=>
   NULL
 }

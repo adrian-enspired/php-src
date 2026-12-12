@@ -39,10 +39,13 @@ class Exception implements Throwable
     protected int $line = 0;
     private array $trace = [];
     private ?Throwable $previous = null;
+    public private(set) ?SignalOrigin $signalOrigin = null;
 
     private function __clone(): void {}
 
     public function __construct(string $message = "", int $code = 0, ?Throwable $previous = null) {}
+
+    final public static function signal(mixed ...$args): static {}
 
     /** @tentative-return-type */
     public function __wakeup(): void {}
@@ -63,6 +66,15 @@ class Exception implements Throwable
     final public function getTraceAsString(): string {}
 
     public function __toString(): string {}
+}
+
+final class SignalOrigin
+{
+    public readonly string $function;
+    public readonly string $file;
+    public readonly int $line;
+
+    public function __construct(string $function, string $file, int $line) {}
 }
 
 class ErrorException extends Exception

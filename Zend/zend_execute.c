@@ -725,6 +725,10 @@ ZEND_API zend_never_inline ZEND_COLD void zend_verify_arg_error(
 	zend_string *need_msg;
 	const char *given_msg;
 
+	if (zend_signal_spring(value)) {
+		return;
+	}
+
 	zend_verify_type_error_common(zf, arg_info, value, &need_msg, &given_msg);
 
 	ZEND_ASSERT(zf->common.type == ZEND_USER_FUNCTION
@@ -866,7 +870,7 @@ static zend_never_inline ZEND_COLD void zend_verify_property_type_error(const ze
 	zend_string *type_str;
 
 	/* we _may_ land here in case reading already errored and runtime cache thus has not been updated (i.e. it contains a valid but unrelated info) */
-	if (EG(exception)) {
+	if (EG(exception) || zend_signal_spring(property)) {
 		return;
 	}
 
@@ -1441,6 +1445,10 @@ ZEND_API zend_never_inline ZEND_COLD void ZEND_FASTCALL zend_missing_arg_error(c
 
 ZEND_API zend_never_inline ZEND_COLD void zend_verify_return_error(const zend_function *zf, const zval *value)
 {
+	if (zend_signal_spring(value)) {
+		return;
+	}
+
 	const zend_arg_info *arg_info = &zf->common.arg_info[-1];
 	zend_string *func_name = get_function_or_method_name(zf);
 	zend_string *need_msg;
@@ -3918,6 +3926,9 @@ ZEND_API zval* ZEND_FASTCALL zend_fetch_static_property(zend_execute_data *ex, i
 }
 
 ZEND_API zend_never_inline ZEND_COLD void zend_throw_ref_type_error_type(const zend_property_info *prop1, const zend_property_info *prop2, const zval *zv) {
+	if (zend_signal_spring(zv)) {
+		return;
+	}
 	zend_string *type1_str = zend_type_to_string(prop1->type);
 	zend_string *type2_str = zend_type_to_string(prop2->type);
 	zend_type_error("Reference with value of type %s held by property %pS::$%s of type %pS is not compatible with property %pS::$%s of type %pS",
@@ -3934,6 +3945,9 @@ ZEND_API zend_never_inline ZEND_COLD void zend_throw_ref_type_error_type(const z
 }
 
 ZEND_API zend_never_inline ZEND_COLD void zend_throw_ref_type_error_zval(const zend_property_info *prop, const zval *zv) {
+	if (zend_signal_spring(zv)) {
+		return;
+	}
 	zend_string *type_str = zend_type_to_string(prop->type);
 	zend_type_error("Cannot assign %s to reference held by property %pS::$%s of type %pS",
 		zend_zval_value_name(zv),

@@ -59,6 +59,8 @@ object(DOMException)#%d (%d) {
   }
   ["previous":"Exception":private]=>
   NULL
+  ["signalOrigin"]=>
+  NULL
 }
 --- Don't catch exception with try/catch
 

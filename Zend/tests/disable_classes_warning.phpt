@@ -8,7 +8,7 @@ $o = new Exception();
 var_dump($o);
 ?>
 --EXPECTF--
-object(Exception)#1 (7) {
+object(Exception)#1 (8) {
   ["message":protected]=>
   string(0) ""
   ["string":"Exception":private]=>
@@ -23,5 +23,7 @@ object(Exception)#1 (7) {
   array(0) {
   }
   ["previous":"Exception":private]=>
+  NULL
+  ["signalOrigin"]=>
   NULL
 }

@@ -24,4 +24,5 @@ Stack trace:
   array (
   ),
    'previous' => NULL,
+   'signalOrigin' => NULL,
 ))

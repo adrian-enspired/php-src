@@ -2516,7 +2516,9 @@ send_again:
 		bool have_named_params = 0;
 
 		if (!ce || !ce->get_iterator) {
-			zend_type_error("Only arrays and Traversables can be unpacked, %s given", zend_zval_value_name(args));
+			if (!zend_signal_spring(args)) {
+				zend_type_error("Only arrays and Traversables can be unpacked, %s given", zend_zval_value_name(args));
+			}
 		} else {
 
 			iter = ce->get_iterator(ce, args, 0);
@@ -2912,7 +2914,9 @@ add_unpack_again:
 		zend_object_iterator *iter;
 
 		if (!ce || !ce->get_iterator) {
-			zend_type_error("Only arrays and Traversables can be unpacked, %s given", zend_zval_value_name(op1));
+			if (!zend_signal_spring(op1)) {
+				zend_type_error("Only arrays and Traversables can be unpacked, %s given", zend_zval_value_name(op1));
+			}
 		} else {
 			iter = ce->get_iterator(ce, op1, 0);
 			if (UNEXPECTED(!iter)) {
@@ -5617,6 +5621,12 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FE_RESET_R_SP
 	} else if (IS_CONST != IS_CONST && EXPECTED(Z_TYPE_P(array_ptr) == IS_OBJECT)) {
 		zend_object *zobj = Z_OBJ_P(array_ptr);
 		if (!zobj->ce->get_iterator) {
+			if (UNEXPECTED(zend_signal_spring(array_ptr))) {
+				UNDEF_RESULT();
+
+
+				HANDLE_EXCEPTION();
+			}
 			if (UNEXPECTED(zend_object_is_lazy(zobj))) {
 				zobj = zend_lazy_object_init(zobj);
 				if (UNEXPECTED(EG(exception))) {
@@ -5719,6 +5729,12 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_
 		if (!Z_OBJCE_P(array_ptr)->get_iterator) {
 			zend_object *zobj = Z_OBJ_P(array_ptr);
 			HashTable *properties;
+			if (UNEXPECTED(zend_signal_spring(array_ptr))) {
+				UNDEF_RESULT();
+
+
+				HANDLE_EXCEPTION();
+			}
 			if (UNEXPECTED(zend_object_is_lazy(zobj))) {
 				zobj = zend_lazy_object_init(zobj);
 				if (UNEXPECTED(EG(exception))) {
@@ -6044,7 +6060,9 @@ yield_from_try_again:
 		val = Z_REFVAL_P(val);
 		goto yield_from_try_again;
 	} else {
-		zend_throw_error(NULL, "Can use \"yield from\" only with arrays and Traversables");
+		if (!zend_signal_spring(val)) {
+			zend_throw_error(NULL, "Can use \"yield from\" only with arrays and Traversables");
+		}
 
 
 		UNDEF_RESULT();
@@ -6120,7 +6138,7 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_
 				}
 				zval_ptr_dtor(&tmp);
 			}
-			if (!EG(exception)) {
+			if (!EG(exception) && !zend_signal_spring(value)) {
 				zend_type_error("strlen(): Argument #1 ($string) must be of type string, %s given", zend_zval_value_name(value));
 			}
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
@@ -17723,6 +17741,12 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FE_RESET_R_SP
 	} else if (IS_TMP_VAR != IS_CONST && EXPECTED(Z_TYPE_P(array_ptr) == IS_OBJECT)) {
 		zend_object *zobj = Z_OBJ_P(array_ptr);
 		if (!zobj->ce->get_iterator) {
+			if (UNEXPECTED(zend_signal_spring(array_ptr))) {
+				UNDEF_RESULT();
+
+
+				HANDLE_EXCEPTION();
+			}
 			if (UNEXPECTED(zend_object_is_lazy(zobj))) {
 				zobj = zend_lazy_object_init(zobj);
 				if (UNEXPECTED(EG(exception))) {
@@ -17824,6 +17848,12 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FE_RESET_RW_S
 		if (!Z_OBJCE_P(array_ptr)->get_iterator) {
 			zend_object *zobj = Z_OBJ_P(array_ptr);
 			HashTable *properties;
+			if (UNEXPECTED(zend_signal_spring(array_ptr))) {
+				UNDEF_RESULT();
+
+
+				HANDLE_EXCEPTION();
+			}
 			if (UNEXPECTED(zend_object_is_lazy(zobj))) {
 				zobj = zend_lazy_object_init(zobj);
 				if (UNEXPECTED(EG(exception))) {
@@ -18229,7 +18259,9 @@ yield_from_try_again:
 		val = Z_REFVAL_P(val);
 		goto yield_from_try_again;
 	} else {
-		zend_throw_error(NULL, "Can use \"yield from\" only with arrays and Traversables");
+		if (!zend_signal_spring(val)) {
+			zend_throw_error(NULL, "Can use \"yield from\" only with arrays and Traversables");
+		}
 		zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 		UNDEF_RESULT();
 		HANDLE_EXCEPTION();
@@ -18303,7 +18335,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_STRLEN_SPEC_T
 				}
 				zval_ptr_dtor(&tmp);
 			}
-			if (!EG(exception)) {
+			if (!EG(exception) && !zend_signal_spring(value)) {
 				zend_type_error("strlen(): Argument #1 ($string) must be of type string, %s given", zend_zval_value_name(value));
 			}
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
@@ -23709,6 +23741,11 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FE_RESET_RW_S
 		if (!Z_OBJCE_P(array_ptr)->get_iterator) {
 			zend_object *zobj = Z_OBJ_P(array_ptr);
 			HashTable *properties;
+			if (UNEXPECTED(zend_signal_spring(array_ptr))) {
+				UNDEF_RESULT();
+				zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
+				HANDLE_EXCEPTION();
+			}
 			if (UNEXPECTED(zend_object_is_lazy(zobj))) {
 				zobj = zend_lazy_object_init(zobj);
 				if (UNEXPECTED(EG(exception))) {
@@ -40518,6 +40555,12 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FE_RESET_R_SP
 	} else if (IS_CV != IS_CONST && EXPECTED(Z_TYPE_P(array_ptr) == IS_OBJECT)) {
 		zend_object *zobj = Z_OBJ_P(array_ptr);
 		if (!zobj->ce->get_iterator) {
+			if (UNEXPECTED(zend_signal_spring(array_ptr))) {
+				UNDEF_RESULT();
+
+
+				HANDLE_EXCEPTION();
+			}
 			if (UNEXPECTED(zend_object_is_lazy(zobj))) {
 				zobj = zend_lazy_object_init(zobj);
 				if (UNEXPECTED(EG(exception))) {
@@ -40620,6 +40663,12 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_FE_RESET_RW_S
 		if (!Z_OBJCE_P(array_ptr)->get_iterator) {
 			zend_object *zobj = Z_OBJ_P(array_ptr);
 			HashTable *properties;
+			if (UNEXPECTED(zend_signal_spring(array_ptr))) {
+				UNDEF_RESULT();
+
+
+				HANDLE_EXCEPTION();
+			}
 			if (UNEXPECTED(zend_object_is_lazy(zobj))) {
 				zobj = zend_lazy_object_init(zobj);
 				if (UNEXPECTED(EG(exception))) {
@@ -40936,7 +40985,9 @@ yield_from_try_again:
 		val = Z_REFVAL_P(val);
 		goto yield_from_try_again;
 	} else {
-		zend_throw_error(NULL, "Can use \"yield from\" only with arrays and Traversables");
+		if (!zend_signal_spring(val)) {
+			zend_throw_error(NULL, "Can use \"yield from\" only with arrays and Traversables");
+		}
 
 
 		UNDEF_RESULT();
@@ -41012,7 +41063,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_STRLEN_SPEC_C
 				}
 				zval_ptr_dtor(&tmp);
 			}
-			if (!EG(exception)) {
+			if (!EG(exception) && !zend_signal_spring(value)) {
 				zend_type_error("strlen(): Argument #1 ($string) must be of type string, %s given", zend_zval_value_name(value));
 			}
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
@@ -55533,7 +55584,9 @@ send_again:
 		bool have_named_params = 0;
 
 		if (!ce || !ce->get_iterator) {
-			zend_type_error("Only arrays and Traversables can be unpacked, %s given", zend_zval_value_name(args));
+			if (!zend_signal_spring(args)) {
+				zend_type_error("Only arrays and Traversables can be unpacked, %s given", zend_zval_value_name(args));
+			}
 		} else {
 
 			iter = ce->get_iterator(ce, args, 0);
@@ -55900,7 +55953,9 @@ add_unpack_again:
 		zend_object_iterator *iter;
 
 		if (!ce || !ce->get_iterator) {
-			zend_type_error("Only arrays and Traversables can be unpacked, %s given", zend_zval_value_name(op1));
+			if (!zend_signal_spring(op1)) {
+				zend_type_error("Only arrays and Traversables can be unpacked, %s given", zend_zval_value_name(op1));
+			}
 		} else {
 			iter = ce->get_iterator(ce, op1, 0);
 			if (UNEXPECTED(!iter)) {
@@ -58527,6 +58582,12 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FE_RESET_R_SPEC_CO
 	} else if (IS_CONST != IS_CONST && EXPECTED(Z_TYPE_P(array_ptr) == IS_OBJECT)) {
 		zend_object *zobj = Z_OBJ_P(array_ptr);
 		if (!zobj->ce->get_iterator) {
+			if (UNEXPECTED(zend_signal_spring(array_ptr))) {
+				UNDEF_RESULT();
+
+
+				HANDLE_EXCEPTION();
+			}
 			if (UNEXPECTED(zend_object_is_lazy(zobj))) {
 				zobj = zend_lazy_object_init(zobj);
 				if (UNEXPECTED(EG(exception))) {
@@ -58629,6 +58690,12 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FE_RE
 		if (!Z_OBJCE_P(array_ptr)->get_iterator) {
 			zend_object *zobj = Z_OBJ_P(array_ptr);
 			HashTable *properties;
+			if (UNEXPECTED(zend_signal_spring(array_ptr))) {
+				UNDEF_RESULT();
+
+
+				HANDLE_EXCEPTION();
+			}
 			if (UNEXPECTED(zend_object_is_lazy(zobj))) {
 				zobj = zend_lazy_object_init(zobj);
 				if (UNEXPECTED(EG(exception))) {
@@ -58954,7 +59021,9 @@ yield_from_try_again:
 		val = Z_REFVAL_P(val);
 		goto yield_from_try_again;
 	} else {
-		zend_throw_error(NULL, "Can use \"yield from\" only with arrays and Traversables");
+		if (!zend_signal_spring(val)) {
+			zend_throw_error(NULL, "Can use \"yield from\" only with arrays and Traversables");
+		}
 
 
 		UNDEF_RESULT();
@@ -59030,7 +59099,7 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_STRLE
 				}
 				zval_ptr_dtor(&tmp);
 			}
-			if (!EG(exception)) {
+			if (!EG(exception) && !zend_signal_spring(value)) {
 				zend_type_error("strlen(): Argument #1 ($string) must be of type string, %s given", zend_zval_value_name(value));
 			}
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
@@ -70531,6 +70600,12 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FE_RESET_R_SPEC_TM
 	} else if (IS_TMP_VAR != IS_CONST && EXPECTED(Z_TYPE_P(array_ptr) == IS_OBJECT)) {
 		zend_object *zobj = Z_OBJ_P(array_ptr);
 		if (!zobj->ce->get_iterator) {
+			if (UNEXPECTED(zend_signal_spring(array_ptr))) {
+				UNDEF_RESULT();
+
+
+				HANDLE_EXCEPTION();
+			}
 			if (UNEXPECTED(zend_object_is_lazy(zobj))) {
 				zobj = zend_lazy_object_init(zobj);
 				if (UNEXPECTED(EG(exception))) {
@@ -70632,6 +70707,12 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FE_RESET_RW_SPEC_T
 		if (!Z_OBJCE_P(array_ptr)->get_iterator) {
 			zend_object *zobj = Z_OBJ_P(array_ptr);
 			HashTable *properties;
+			if (UNEXPECTED(zend_signal_spring(array_ptr))) {
+				UNDEF_RESULT();
+
+
+				HANDLE_EXCEPTION();
+			}
 			if (UNEXPECTED(zend_object_is_lazy(zobj))) {
 				zobj = zend_lazy_object_init(zobj);
 				if (UNEXPECTED(EG(exception))) {
@@ -71037,7 +71118,9 @@ yield_from_try_again:
 		val = Z_REFVAL_P(val);
 		goto yield_from_try_again;
 	} else {
-		zend_throw_error(NULL, "Can use \"yield from\" only with arrays and Traversables");
+		if (!zend_signal_spring(val)) {
+			zend_throw_error(NULL, "Can use \"yield from\" only with arrays and Traversables");
+		}
 		zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 		UNDEF_RESULT();
 		HANDLE_EXCEPTION();
@@ -71111,7 +71194,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_STRLEN_SPEC_TMP_TA
 				}
 				zval_ptr_dtor(&tmp);
 			}
-			if (!EG(exception)) {
+			if (!EG(exception) && !zend_signal_spring(value)) {
 				zend_type_error("strlen(): Argument #1 ($string) must be of type string, %s given", zend_zval_value_name(value));
 			}
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
@@ -76417,6 +76500,11 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FE_RESET_RW_SPEC_V
 		if (!Z_OBJCE_P(array_ptr)->get_iterator) {
 			zend_object *zobj = Z_OBJ_P(array_ptr);
 			HashTable *properties;
+			if (UNEXPECTED(zend_signal_spring(array_ptr))) {
+				UNDEF_RESULT();
+				zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
+				HANDLE_EXCEPTION();
+			}
 			if (UNEXPECTED(zend_object_is_lazy(zobj))) {
 				zobj = zend_lazy_object_init(zobj);
 				if (UNEXPECTED(EG(exception))) {
@@ -93226,6 +93314,12 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FE_RESET_R_SPEC_CV
 	} else if (IS_CV != IS_CONST && EXPECTED(Z_TYPE_P(array_ptr) == IS_OBJECT)) {
 		zend_object *zobj = Z_OBJ_P(array_ptr);
 		if (!zobj->ce->get_iterator) {
+			if (UNEXPECTED(zend_signal_spring(array_ptr))) {
+				UNDEF_RESULT();
+
+
+				HANDLE_EXCEPTION();
+			}
 			if (UNEXPECTED(zend_object_is_lazy(zobj))) {
 				zobj = zend_lazy_object_init(zobj);
 				if (UNEXPECTED(EG(exception))) {
@@ -93328,6 +93422,12 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_FE_RESET_RW_SPEC_C
 		if (!Z_OBJCE_P(array_ptr)->get_iterator) {
 			zend_object *zobj = Z_OBJ_P(array_ptr);
 			HashTable *properties;
+			if (UNEXPECTED(zend_signal_spring(array_ptr))) {
+				UNDEF_RESULT();
+
+
+				HANDLE_EXCEPTION();
+			}
 			if (UNEXPECTED(zend_object_is_lazy(zobj))) {
 				zobj = zend_lazy_object_init(zobj);
 				if (UNEXPECTED(EG(exception))) {
@@ -93644,7 +93744,9 @@ yield_from_try_again:
 		val = Z_REFVAL_P(val);
 		goto yield_from_try_again;
 	} else {
-		zend_throw_error(NULL, "Can use \"yield from\" only with arrays and Traversables");
+		if (!zend_signal_spring(val)) {
+			zend_throw_error(NULL, "Can use \"yield from\" only with arrays and Traversables");
+		}
 
 
 		UNDEF_RESULT();
@@ -93720,7 +93822,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_STRLEN_SPEC_CV_TAI
 				}
 				zval_ptr_dtor(&tmp);
 			}
-			if (!EG(exception)) {
+			if (!EG(exception) && !zend_signal_spring(value)) {
 				zend_type_error("strlen(): Argument #1 ($string) must be of type string, %s given", zend_zval_value_name(value));
 			}
 			ZVAL_UNDEF(EX_VAR(opline->result.var));

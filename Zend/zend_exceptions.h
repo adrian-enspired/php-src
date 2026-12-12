@@ -38,6 +38,18 @@ extern ZEND_API zend_class_entry *zend_ce_arithmetic_error;
 extern ZEND_API zend_class_entry *zend_ce_division_by_zero_error;
 extern ZEND_API zend_class_entry *zend_ce_unhandled_match_error;
 extern ZEND_API zend_class_entry *zend_ce_request_parse_body_exception;
+extern ZEND_API zend_class_entry *zend_ce_signal_origin;
+
+extern ZEND_API zend_object_handlers zend_signal_exception_handlers;
+
+static zend_always_inline bool zend_object_is_signal(const zend_object *object)
+{
+	return object->handlers == &zend_signal_exception_handlers;
+}
+
+/* Throws the Signal if value is one. */
+ZEND_API ZEND_COLD bool zend_signal_spring(const zval *value);
+ZEND_API void zend_signal_enter(zend_object *exception, const zend_execute_data *origin_frame);
 
 ZEND_API void zend_exception_set_previous(zend_object *exception, zend_object *add_previous);
 

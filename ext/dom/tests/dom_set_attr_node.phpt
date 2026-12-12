@@ -35,7 +35,7 @@ ob_start();
 
 ?>
 --EXPECTF--
-object(DOMException)#%d (7) {
+object(DOMException)#%d (8) {
   ["message":protected]=>
   string(20) "Wrong Document Error"
   ["string":"Exception":private]=>
@@ -68,5 +68,7 @@ object(DOMException)#%d (7) {
     }
   }
   ["previous":"Exception":private]=>
+  NULL
+  ["signalOrigin"]=>
   NULL
 }
