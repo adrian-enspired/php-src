@@ -80,6 +80,8 @@ static YYSIZE_T zend_yytnamerr(char*, const char*);
 %precedence '~' T_INT_CAST T_DOUBLE_CAST T_STRING_CAST T_ARRAY_CAST T_OBJECT_CAST T_BOOL_CAST T_UNSET_CAST '@'
 %right T_POW
 %precedence T_CLONE
+/* `f(try: $x)` stays a named argument; inline try there needs parentheses. */
+%precedence T_TRY
 
 /* Resolve danging else conflict */
 %precedence T_NOELSE
@@ -283,14 +285,14 @@ static YYSIZE_T zend_yytnamerr(char*, const char*);
 %type <ast> attributed_statement attributed_top_statement attributed_class_statement attributed_parameter
 %type <ast> attribute_decl attribute attributes attribute_group namespace_declaration_name
 %type <ast> match match_arm_list non_empty_match_arm_list match_arm match_arm_cond_list
-%type <ast> catch_name enum_declaration_statement enum_backing_type class_backing_type enum_case enum_case_expr
+%type <ast> catch_name try_clause_list try_clause enum_declaration_statement enum_backing_type class_backing_type enum_case enum_case_expr
 %type <ast> function_name non_empty_member_modifiers
 %type <ast> property_hook property_hook_list optional_property_hook_list hooked_property property_hook_body
 %type <ast> optional_parameter_list clone_argument_list non_empty_clone_argument_list
 
 %type <num> returns_ref function fn is_reference is_variadic property_modifiers property_hook_modifiers
 %type <num> method_modifiers class_const_modifiers member_modifier optional_cpp_modifiers
-%type <num> class_modifiers class_modifier anonymous_class_modifiers anonymous_class_modifiers_optional use_type backup_fn_flags
+%type <num> class_modifiers class_modifier anonymous_class_modifiers anonymous_class_modifiers_optional use_type backup_fn_flags try_op
 
 %type <str> backup_doc_comment
 
@@ -552,6 +554,22 @@ catch_list:
 catch_name_list:
 		catch_name { $$ = zend_ast_create_list(1, ZEND_AST_NAME_LIST, $1); }
 	|	catch_name_list '|' catch_name { $$ = zend_ast_list_add($1, $3); }
+;
+
+try_clause_list:
+		try_clause { $$ = zend_ast_create_list(1, ZEND_AST_TRY_CLAUSE_LIST, $1); }
+	|	try_clause_list ',' try_clause { $$ = zend_ast_list_add($1, $3); }
+;
+
+try_clause:
+		catch_name_list { $$ = zend_ast_create(ZEND_AST_TRY_CLAUSE, $1, NULL); }
+	|	catch_name_list T_DOUBLE_ARROW catch_name { $$ = zend_ast_create(ZEND_AST_TRY_CLAUSE, $1, $3); }
+;
+
+try_op:
+		':' { $$ = ':'; }
+	|	'!' { $$ = '!'; }
+	|	'?' { $$ = '?'; }
 ;
 
 catch_name:
@@ -1390,6 +1408,10 @@ expr:
 			$$ = zend_ast_create(ZEND_AST_CALL, name, $2);
 		}
 	|	'@' expr			{ $$ = zend_ast_create(ZEND_AST_SILENCE, $2); }
+	|	T_TRY try_op expr %prec '@'
+			{ $$ = zend_ast_create(ZEND_AST_TRY_EXPR, NULL, $3); $$->attr = $2; }
+	|	T_TRY '(' try_clause_list possible_comma ')' try_op expr %prec '@'
+			{ $$ = zend_ast_create(ZEND_AST_TRY_EXPR, $3, $7); $$->attr = $6; }
 	|	scalar { $$ = $1; }
 	|	'`' backticks_expr '`' { $$ = zend_ast_create(ZEND_AST_SHELL_EXEC, $2); }
 	|	T_PRINT expr { $$ = zend_ast_create(ZEND_AST_PRINT, $2); }

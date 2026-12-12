@@ -11805,6 +11805,104 @@ static void zend_compile_isset_or_empty(znode *result, const zend_ast *ast) /* {
 }
 /* }}} */
 
+/* [name, lcname, case or null] */
+static void zend_compile_try_type(zval *list, zend_ast *ast)
+{
+	zend_string *case_name = NULL;
+	if (ast->kind == ZEND_AST_CLASS_CONST) {
+		case_name = zend_ast_get_str(ast->child[1]);
+		ast = ast->child[0];
+	}
+	if (!zend_is_const_default_class_ref(ast)) {
+		zend_error_noreturn(E_COMPILE_ERROR, "Bad class name in inline try");
+	}
+	zend_string *name = zend_resolve_class_name_ast(ast);
+
+	zval entry;
+	array_init_size(&entry, 3);
+	add_next_index_str(&entry, name);
+	add_next_index_str(&entry, zend_string_tolower(name));
+	if (case_name) {
+		add_next_index_str(&entry, zend_string_copy(case_name));
+	} else {
+		add_next_index_null(&entry);
+	}
+	zend_hash_next_index_insert(Z_ARRVAL_P(list), &entry);
+}
+
+/* Clauses: [[catch types], as-type or null]; without a list, (Exception). */
+static void zend_compile_try_clauses(zval *clauses, zend_ast *list_ast)
+{
+	array_init(clauses);
+	if (!list_ast) {
+		zval clause, types, type;
+		array_init(&clause);
+		array_init(&types);
+		array_init(&type);
+		add_next_index_str(&type, ZSTR_INIT_LITERAL("Exception", false));
+		add_next_index_str(&type, ZSTR_INIT_LITERAL("exception", false));
+		add_next_index_null(&type);
+		add_next_index_zval(&types, &type);
+		add_next_index_zval(&clause, &types);
+		add_next_index_null(&clause);
+		add_next_index_zval(clauses, &clause);
+		return;
+	}
+
+	const zend_ast_list *list = zend_ast_get_list(list_ast);
+	for (uint32_t i = 0; i < list->children; i++) {
+		zend_ast *clause_ast = list->child[i];
+		const zend_ast_list *types_ast = zend_ast_get_list(clause_ast->child[0]);
+		zval clause, types;
+		array_init(&clause);
+		array_init(&types);
+		for (uint32_t j = 0; j < types_ast->children; j++) {
+			zend_compile_try_type(&types, types_ast->child[j]);
+		}
+		add_next_index_zval(&clause, &types);
+		if (clause_ast->child[1]) {
+			zval as_type;
+			array_init(&as_type);
+			zend_compile_try_type(&as_type, clause_ast->child[1]);
+			zend_hash_next_index_insert(Z_ARRVAL(clause), zend_hash_index_find(Z_ARRVAL(as_type), 0));
+			Z_TRY_ADDREF_P(zend_hash_index_find(Z_ARRVAL(as_type), 0));
+			zval_ptr_dtor(&as_type);
+		} else {
+			add_next_index_null(&clause);
+		}
+		add_next_index_zval(clauses, &clause);
+	}
+}
+
+/* TRY_EXPR checks the returned value; TRY_CATCH, the region's catch, the thrown one.
+ * TRY_CATCH comes last so the operand's live range does not cover it. */
+static void zend_compile_try_expr(znode *result, zend_ast *ast) /* {{{ */
+{
+	zval clauses;
+	zend_compile_try_clauses(&clauses, ast->child[0]);
+
+	uint32_t try_catch_offset = zend_add_try_element(get_next_op_number());
+
+	znode value, clauses_node;
+	zend_compile_expr(&value, ast->child[1]);
+	clauses_node.op_type = IS_CONST;
+	ZVAL_COPY(&clauses_node.u.constant, &clauses);
+	zend_op *opline = zend_emit_op_tmp(result, ZEND_TRY_EXPR, &value, &clauses_node);
+	opline->extended_value = ast->attr;
+	uint32_t jmp_end = zend_emit_jump(0);
+
+	CG(active_op_array)->try_catch_array[try_catch_offset].catch_op = get_next_op_number();
+	clauses_node.op_type = IS_CONST;
+	ZVAL_COPY_VALUE(&clauses_node.u.constant, &clauses);
+	opline = zend_emit_op(NULL, ZEND_TRY_CATCH, NULL, &clauses_node);
+	opline->result_type = IS_TMP_VAR;
+	opline->result.var = result->u.op.var;
+	opline->extended_value = ast->attr;
+
+	zend_update_jump_target_to_next(jmp_end);
+}
+/* }}} */
+
 static void zend_compile_silence(znode *result, const zend_ast *ast) /* {{{ */
 {
 	zend_ast *expr_ast = ast->child[0];
@@ -12867,6 +12965,9 @@ static zend_never_inline void zend_compile_expr_inner(znode *result, zend_ast *a
 			return;
 		case ZEND_AST_SILENCE:
 			zend_compile_silence(result, ast);
+			return;
+		case ZEND_AST_TRY_EXPR:
+			zend_compile_try_expr(result, ast);
 			return;
 		case ZEND_AST_SHELL_EXEC:
 			zend_compile_shell_exec(result, ast);

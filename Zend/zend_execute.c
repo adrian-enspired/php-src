@@ -4817,7 +4817,26 @@ static void zend_unfinished_calls_gc(zend_execute_data *execute_data, zend_execu
 }
 /* }}} */
 
-static void cleanup_unfinished_calls(zend_execute_data *execute_data, uint32_t op_num) /* {{{ */
+static bool is_init_call_opcode(uint8_t opcode)
+{
+	switch (opcode) {
+		case ZEND_INIT_FCALL:
+		case ZEND_INIT_FCALL_BY_NAME:
+		case ZEND_INIT_NS_FCALL_BY_NAME:
+		case ZEND_INIT_DYNAMIC_CALL:
+		case ZEND_INIT_USER_CALL:
+		case ZEND_INIT_METHOD_CALL:
+		case ZEND_INIT_STATIC_METHOD_CALL:
+		case ZEND_INIT_PARENT_PROPERTY_HOOK_CALL:
+		case ZEND_NEW:
+			return true;
+		default:
+			return false;
+	}
+}
+
+/* Calls initialized before keep_before (the start of an inline try) are still in use after its catch. */
+static void cleanup_unfinished_calls(zend_execute_data *execute_data, uint32_t op_num, uint32_t keep_before) /* {{{ */
 {
 	if (UNEXPECTED(EX(call))) {
 		zend_execute_data *call = EX(call);
@@ -4839,6 +4858,27 @@ static void cleanup_unfinished_calls(zend_execute_data *execute_data, uint32_t o
 		}
 
 		do {
+			if (keep_before) {
+				const zend_op *init = opline;
+				int init_level = 0;
+				while (1) {
+					if (init->opcode == ZEND_DO_FCALL || init->opcode == ZEND_DO_ICALL
+					 || init->opcode == ZEND_DO_UCALL || init->opcode == ZEND_DO_FCALL_BY_NAME
+					 || init->opcode == ZEND_CALLABLE_CONVERT || init->opcode == ZEND_CALLABLE_CONVERT_PARTIAL) {
+						init_level++;
+					} else if (is_init_call_opcode(init->opcode)) {
+						if (init_level == 0) {
+							break;
+						}
+						init_level--;
+					}
+					init--;
+				}
+				if ((uint32_t) (init - EX(func)->op_array.opcodes) < keep_before) {
+					return;
+				}
+			}
+
 			/* If the exception was thrown during a function call there might be
 			 * arguments pushed to the stack that have to be dtor'ed. */
 
@@ -5038,8 +5078,152 @@ static void cleanup_live_vars(zend_execute_data *execute_data, uint32_t op_num, 
 }
 /* }}} */
 
+
+static bool zend_try_type_matches(zend_object *failure, zval *type)
+{
+	zend_string *name = Z_STR_P(zend_hash_index_find(Z_ARRVAL_P(type), 0));
+	zend_string *lcname = Z_STR_P(zend_hash_index_find(Z_ARRVAL_P(type), 1));
+	zval *case_name = zend_hash_index_find(Z_ARRVAL_P(type), 2);
+	zend_class_entry *ce = zend_lookup_class_ex(name, lcname, ZEND_FETCH_CLASS_NO_AUTOLOAD);
+	if (!ce || !instanceof_function(failure->ce, ce)) {
+		return false;
+	}
+	return Z_TYPE_P(case_name) != IS_STRING || zend_structured_exception_is_case(failure, ce, Z_STR_P(case_name));
+}
+
+/* Inline try. value is NULL on the thrown channel (the failure is EG(exception)).
+ * Returns FAILURE when an exception or a bubble is pending. */
+ZEND_API zend_result zend_try_expr(zend_execute_data *execute_data, const zend_op *opline, zval *value, zval *result)
+{
+	bool thrown = value == NULL;
+	zend_object *failure;
+
+	ZVAL_UNDEF(result);
+	if (thrown) {
+		failure = EG(exception);
+		/* Thrown by this expression's own TRY_EXPR: nested ones are caught by their own regions first. */
+		if (!instanceof_function(failure->ce, zend_ce_throwable) || EG(opline_before_exception)->opcode == ZEND_TRY_EXPR) {
+			return FAILURE;
+		}
+	} else {
+		if (Z_TYPE_P(value) != IS_OBJECT || !instanceof_function(Z_OBJCE_P(value), zend_ce_throwable)) {
+			ZVAL_COPY(result, value);
+			return SUCCESS;
+		}
+		failure = Z_OBJ_P(value);
+	}
+
+	zval *clause, *as_type = NULL;
+	bool matched = false;
+	ZEND_HASH_PACKED_FOREACH_VAL(Z_ARRVAL_P(RT_CONSTANT(opline, opline->op2)), clause) {
+		zval *types = zend_hash_index_find(Z_ARRVAL_P(clause), 0);
+		zval *type;
+		ZEND_HASH_PACKED_FOREACH_VAL(Z_ARRVAL_P(types), type) {
+			if (zend_try_type_matches(failure, type)) {
+				matched = true;
+				break;
+			}
+		} ZEND_HASH_FOREACH_END();
+		if (matched) {
+			as_type = zend_hash_index_find(Z_ARRVAL_P(clause), 1);
+			if (Z_TYPE_P(as_type) != IS_ARRAY) {
+				as_type = NULL;
+			}
+			break;
+		}
+	} ZEND_HASH_FOREACH_END();
+
+	if (!matched) {
+		if (thrown) {
+			return FAILURE;
+		}
+		ZVAL_COPY(result, value);
+		return SUCCESS;
+	}
+
+	/* Own one reference to the failure. */
+	if (thrown) {
+		EG(exception) = NULL;
+	} else {
+		GC_ADDREF(failure);
+	}
+
+	zend_class_entry *as_ce = NULL;
+	zend_string *as_case = NULL;
+	if (as_type) {
+		zval *case_name = zend_hash_index_find(Z_ARRVAL_P(as_type), 2);
+		as_ce = zend_lookup_class_ex(Z_STR_P(zend_hash_index_find(Z_ARRVAL_P(as_type), 0)),
+			Z_STR_P(zend_hash_index_find(Z_ARRVAL_P(as_type), 1)), 0);
+		if (!as_ce) {
+			if (!EG(exception)) {
+				zend_throw_error(NULL, "Class \"%s\" not found", Z_STRVAL_P(zend_hash_index_find(Z_ARRVAL_P(as_type), 0)));
+			}
+			OBJ_RELEASE(failure);
+			return FAILURE;
+		}
+		as_case = Z_TYPE_P(case_name) == IS_STRING ? Z_STR_P(case_name) : NULL;
+	}
+
+	zend_object *converted;
+	switch (opline->extended_value) {
+		case '?':
+			if (!as_ce) {
+				ZVAL_NULL(result);
+				OBJ_RELEASE(failure);
+				return SUCCESS;
+			}
+			converted = zend_exception_convert(failure, as_ce, as_case, execute_data);
+			OBJ_RELEASE(failure);
+			if (!converted) {
+				return FAILURE;
+			}
+			ZVAL_OBJ(result, converted);
+			return SUCCESS;
+
+		case '!':
+			if (!as_ce) {
+				zend_throw_exception_internal(failure);
+				return FAILURE;
+			}
+			converted = zend_exception_convert(failure, as_ce, as_case, execute_data);
+			OBJ_RELEASE(failure);
+			if (converted) {
+				zend_throw_exception_internal(converted);
+			}
+			return FAILURE;
+
+		case ':': {
+			zval retval;
+			if (!as_ce && !thrown && zend_object_is_signal(failure)) {
+				ZVAL_OBJ(&retval, failure);
+			} else {
+				converted = zend_exception_convert(failure, as_ce, as_case, execute_data);
+				OBJ_RELEASE(failure);
+				if (!converted) {
+					return FAILURE;
+				}
+				ZVAL_OBJ(&retval, converted);
+			}
+
+			const zend_function *func = EX(func);
+			if ((func->common.fn_flags & ZEND_ACC_HAS_RETURN_TYPE)
+			 && !(func->common.fn_flags & ZEND_ACC_GENERATOR)
+			 && !zend_check_type(&func->common.arg_info[-1].type, &retval, true, false)) {
+				zend_verify_return_error(func, &retval);
+				zval_ptr_dtor(&retval);
+				return FAILURE;
+			}
+			zend_throw_try_return(&retval);
+			return FAILURE;
+		}
+		default:
+			ZEND_UNREACHABLE();
+	}
+	return FAILURE;
+}
+
 ZEND_API void zend_cleanup_unfinished_execution(zend_execute_data *execute_data, uint32_t op_num, uint32_t catch_op_num) {
-	cleanup_unfinished_calls(execute_data, op_num);
+	cleanup_unfinished_calls(execute_data, op_num, 0);
 	cleanup_live_vars(execute_data, op_num, catch_op_num);
 }
 

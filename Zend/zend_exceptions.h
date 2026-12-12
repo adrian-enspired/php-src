@@ -101,6 +101,10 @@ ZEND_API ZEND_COLD void zend_throw_unwind_exit(void);
 ZEND_API ZEND_COLD void zend_throw_graceful_exit(void);
 ZEND_API bool zend_is_unwind_exit(const zend_object *ex);
 ZEND_API bool zend_is_graceful_exit(const zend_object *ex);
+ZEND_API bool zend_is_try_return(const zend_object *ex);
+ZEND_API ZEND_COLD void zend_throw_try_return(zval *value);
+ZEND_API zval *zend_try_return_value(zend_object *ex, const zend_execute_data *frame);
+ZEND_API zend_object *zend_exception_convert(zend_object *failure, zend_class_entry *ce, zend_string *case_name, const zend_execute_data *frame);
 
 #include "zend_globals.h"
 

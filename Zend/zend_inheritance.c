@@ -3392,6 +3392,14 @@ static void check_unrecoverable_load_failure(const zend_class_entry *ce) {
 
 static zend_op_array *zend_lazy_method_load(
 		const zend_op_array *op_array, zend_class_entry *ce, const zend_class_entry *pce) {
+	/* Injected by the compiler into structured exceptions. */
+	if (op_array->type == ZEND_INTERNAL_FUNCTION) {
+		ZEND_ASSERT(op_array->fn_flags & ZEND_ACC_ARENA_ALLOCATED);
+		zend_internal_function *new_function = zend_arena_alloc(&CG(arena), sizeof(zend_internal_function));
+		memcpy(new_function, op_array, sizeof(zend_internal_function));
+		new_function->scope = ce;
+		return (zend_op_array *) new_function;
+	}
 	ZEND_ASSERT(op_array->type == ZEND_USER_FUNCTION);
 	ZEND_ASSERT(op_array->scope == pce);
 	ZEND_ASSERT(op_array->prototype == NULL);

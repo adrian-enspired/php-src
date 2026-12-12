@@ -60,6 +60,16 @@ static zend_class_entry zend_ce_unwind_exit;
 /* Internal pseudo-exception that is not exposed to userland. Throwing this exception *does* execute finally blocks. */
 static zend_class_entry zend_ce_graceful_exit;
 
+/* Internal pseudo-exception for inline try's bubble: unwinds the current frame, then returns its value. */
+static zend_class_entry zend_ce_try_return;
+static zend_object_handlers try_return_handlers;
+
+typedef struct {
+	zval value;
+	const zend_execute_data *frame;
+	zend_object std;
+} zend_try_return;
+
 ZEND_API void (*zend_throw_exception_hook)(zend_object *ex);
 
 static zend_object_handlers default_exception_handlers;
@@ -120,7 +130,8 @@ void zend_exception_set_previous(zend_object *exception, zend_object *add_previo
 
 	if (exception == add_previous
 	 || zend_is_unwind_exit(exception) || zend_is_graceful_exit(exception)
-	 || zend_is_unwind_exit(add_previous) || zend_is_graceful_exit(add_previous)) {
+	 || zend_is_unwind_exit(add_previous) || zend_is_graceful_exit(add_previous)
+	 || zend_is_try_return(exception) || zend_is_try_return(add_previous)) {
 		OBJ_RELEASE(add_previous);
 		return;
 	}
@@ -1781,6 +1792,91 @@ static void structured_case_unset_property(zend_object *object, zend_string *nam
 }
 /* }}} */
 
+static void try_return_free(zend_object *object)
+{
+	zend_try_return *bubble = (zend_try_return *) ((char *) object - offsetof(zend_try_return, std));
+	zval_ptr_dtor(&bubble->value);
+	zend_object_std_dtor(object);
+}
+
+/* Inline try conversion: a new Signal with previous = failure, created without a constructor.
+ * Without ce, the as-type is the failure's class (and, if structured, its case and context). */
+ZEND_API zend_object *zend_exception_convert(zend_object *failure, zend_class_entry *ce, zend_string *case_name, const zend_execute_data *frame)
+{
+	bool unmapped = !ce;
+	zend_object *case_object = NULL;
+
+	if (unmapped) {
+		ce = failure->ce;
+		if (!instanceof_function(ce, zend_ce_exception)) {
+			zend_throw_error(NULL, "Cannot return %s as a signal; map it to an Exception class", ZSTR_VAL(ce->name));
+			return NULL;
+		}
+		if (instanceof_function(ce, zend_ce_structured_exception)) {
+			case_object = structured_case_of(failure);
+		}
+	} else {
+		if (!instanceof_function(ce, zend_ce_exception)) {
+			zend_throw_error(NULL, "Cannot convert to %s, which is not an Exception class", ZSTR_VAL(ce->name));
+			return NULL;
+		}
+		if (case_name) {
+			zval *value = zend_get_class_constant_ex(ce->name, case_name, ce, 0);
+			if (!value) {
+				return NULL;
+			}
+			if (Z_TYPE_P(value) != IS_OBJECT || !structured_is_case(Z_OBJ_P(value))) {
+				zend_throw_error(NULL, "%s::%s is not a structured exception case", ZSTR_VAL(ce->name), ZSTR_VAL(case_name));
+				return NULL;
+			}
+			case_object = Z_OBJ_P(value);
+		} else if (instanceof_function(ce, zend_ce_structured_exception) && structured_has_cases(ce)) {
+			zend_throw_error(NULL, "Cannot convert to structured exception %s without a case", ZSTR_VAL(ce->name));
+			return NULL;
+		}
+	}
+
+	zval result;
+	creating_signal = true;
+	zend_result status = object_init_ex(&result, ce);
+	creating_signal = false;
+	if (status == FAILURE) {
+		return NULL;
+	}
+	zend_object *object = Z_OBJ(result);
+
+	zval *slot = OBJ_PROP_NUM(object, ZEND_EXCEPTION_PREVIOUS_OFF);
+	zval_ptr_dtor(slot);
+	ZVAL_OBJ_COPY(slot, failure);
+
+	if (instanceof_function(ce, zend_ce_structured_exception)) {
+		slot = structured_prop(object, ZSTR_KNOWN(ZEND_STR_CASE));
+		zval_ptr_dtor(slot);
+		if (case_object) {
+			ZVAL_OBJ_COPY(slot, case_object);
+			ZVAL_COPY(OBJ_PROP_NUM(object, ZEND_EXCEPTION_CODE_OFF), OBJ_PROP_NUM(case_object, ZEND_EXCEPTION_CODE_OFF));
+		} else {
+			ZVAL_NULL(slot);
+		}
+		if (unmapped) {
+			slot = structured_prop(object, ZSTR_KNOWN(ZEND_STR_CONTEXT));
+			zval_ptr_dtor(slot);
+			ZVAL_COPY(slot, structured_prop(failure, ZSTR_KNOWN(ZEND_STR_CONTEXT)));
+		}
+		if (structured_render(object) == FAILURE) {
+			OBJ_RELEASE(object);
+			return NULL;
+		}
+	} else {
+		slot = OBJ_PROP_NUM(object, ZEND_EXCEPTION_MESSAGE_OFF);
+		zval_ptr_dtor(slot);
+		ZVAL_COPY(slot, OBJ_PROP_NUM(failure, ZEND_EXCEPTION_MESSAGE_OFF));
+	}
+
+	zend_signal_enter(object, frame);
+	return object;
+}
+
 static void zend_init_exception_class_entry(zend_class_entry *ce) {
 	ce->create_object = zend_default_exception_new;
 	ce->default_object_handlers = &default_exception_handlers;
@@ -1866,6 +1962,11 @@ void zend_register_default_exception(void) /* {{{ */
 	INIT_CLASS_ENTRY(zend_ce_unwind_exit, "UnwindExit", NULL);
 
 	INIT_CLASS_ENTRY(zend_ce_graceful_exit, "GracefulExit", NULL);
+
+	INIT_CLASS_ENTRY(zend_ce_try_return, "TryReturn", NULL);
+	memcpy(&try_return_handlers, &std_object_handlers, sizeof(zend_object_handlers));
+	try_return_handlers.offset = offsetof(zend_try_return, std);
+	try_return_handlers.free_obj = try_return_free;
 }
 /* }}} */
 
@@ -2099,4 +2200,34 @@ ZEND_API bool zend_is_unwind_exit(const zend_object *ex)
 ZEND_API bool zend_is_graceful_exit(const zend_object *ex)
 {
 	return ex->ce == &zend_ce_graceful_exit;
+}
+
+ZEND_API bool zend_is_try_return(const zend_object *ex)
+{
+	return ex->ce == &zend_ce_try_return;
+}
+
+/* Takes ownership of value. */
+ZEND_API ZEND_COLD void zend_throw_try_return(zval *value)
+{
+	ZEND_ASSERT(!EG(exception));
+	zend_try_return *bubble = zend_object_alloc(sizeof(zend_try_return), &zend_ce_try_return);
+	zend_object_std_init(&bubble->std, &zend_ce_try_return);
+	bubble->std.handlers = &try_return_handlers;
+	ZVAL_COPY_VALUE(&bubble->value, value);
+	bubble->frame = EG(current_execute_data);
+
+	EG(exception) = &bubble->std;
+	EG(opline_before_exception) = EG(current_execute_data)->opline;
+	EG(current_execute_data)->opline = EG(exception_op);
+}
+
+/* The value to return when ex is a bubble started in frame. */
+ZEND_API zval *zend_try_return_value(zend_object *ex, const zend_execute_data *frame)
+{
+	if (!ex || !zend_is_try_return(ex)) {
+		return NULL;
+	}
+	zend_try_return *bubble = (zend_try_return *) ((char *) ex - offsetof(zend_try_return, std));
+	return bubble->frame == frame ? &bubble->value : NULL;
 }

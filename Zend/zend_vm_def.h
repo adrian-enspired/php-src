@@ -5736,6 +5736,36 @@ ZEND_VM_HELPER(zend_verify_recv_arg_type_helper, ANY, ANY, zval *op_1)
 	ZEND_VM_NEXT_OPCODE();
 }
 
+ZEND_VM_HANDLER(214, ZEND_TRY_EXPR, CONST|TMPVAR|CV, CONST, NUM)
+{
+	USE_OPLINE
+
+	zval *value;
+
+	SAVE_OPLINE();
+	value = GET_OP1_ZVAL_PTR(BP_VAR_R);
+	ZVAL_DEREF(value);
+	zend_result status = zend_try_expr(execute_data, opline, value, EX_VAR(opline->result.var));
+	FREE_OP1();
+	if (UNEXPECTED(status == FAILURE)) {
+		zend_rethrow_exception(execute_data);
+		HANDLE_EXCEPTION();
+	}
+	ZEND_VM_NEXT_OPCODE();
+}
+
+ZEND_VM_HANDLER(215, ZEND_TRY_CATCH, ANY, CONST, NUM)
+{
+	USE_OPLINE
+
+	SAVE_OPLINE();
+	if (UNEXPECTED(zend_try_expr(execute_data, opline, NULL, EX_VAR(opline->result.var)) == FAILURE)) {
+		zend_rethrow_exception(execute_data);
+		HANDLE_EXCEPTION();
+	}
+	ZEND_VM_NEXT_OPCODE();
+}
+
 ZEND_VM_HANDLER(213, ZEND_SEND_PLACEHOLDER, UNUSED, CONST|UNUSED|NUM)
 {
 	zval *arg;
@@ -8244,7 +8274,7 @@ ZEND_VM_HELPER(zend_dispatch_try_catch_finally_helper, ANY, ANY, uint32_t try_ca
 			/* Chain potential exception from wrapping finally block */
 			if (Z_OBJ_P(fast_call)) {
 				if (ex) {
-					if (zend_is_unwind_exit(ex) || zend_is_graceful_exit(ex)) {
+					if (zend_is_unwind_exit(ex) || zend_is_graceful_exit(ex) || zend_is_try_return(ex)) {
 						/* discard the previously thrown exception */
 						OBJ_RELEASE(Z_OBJ_P(fast_call));
 					} else {
@@ -8255,6 +8285,32 @@ ZEND_VM_HELPER(zend_dispatch_try_catch_finally_helper, ANY, ANY, uint32_t try_ca
 				}
 			}
 		}
+	}
+
+	/* Inline try bubble: the unwinding is done, return its value. */
+	zval *bubble_value = zend_try_return_value(ex, execute_data);
+	if (bubble_value) {
+		zval retval;
+		ZVAL_COPY(&retval, bubble_value);
+		EG(exception) = NULL;
+		OBJ_RELEASE(ex);
+		if (zend_observer_fcall_op_array_extension != -1) {
+			zend_observer_fcall_end(execute_data, &retval);
+		}
+		cleanup_live_vars(execute_data, op_num, 0);
+		if (UNEXPECTED((EX_CALL_INFO() & ZEND_CALL_GENERATOR) != 0)) {
+			zend_generator *generator = zend_get_running_generator(EXECUTE_DATA_C);
+			ZVAL_COPY_VALUE(&generator->retval, &retval);
+			EG(current_execute_data) = EX(prev_execute_data);
+			zend_generator_close(generator, 1);
+			ZEND_VM_RETURN();
+		}
+		if (EX(return_value)) {
+			ZVAL_COPY_VALUE(EX(return_value), &retval);
+		} else {
+			zval_ptr_dtor(&retval);
+		}
+		ZEND_VM_DISPATCH_TO_HELPER(zend_leave_helper);
 	}
 
 	/* Uncaught exception */
@@ -8315,7 +8371,10 @@ ZEND_VM_HANDLER(149, ZEND_HANDLE_EXCEPTION, ANY, ANY)
 		}
 	}
 
-	cleanup_unfinished_calls(execute_data, throw_op_num);
+	cleanup_unfinished_calls(execute_data, throw_op_num,
+		current_try_catch_offset != (uint32_t) -1
+		 && throw_op_num < EX(func)->op_array.try_catch_array[current_try_catch_offset].catch_op
+			? EX(func)->op_array.try_catch_array[current_try_catch_offset].try_op : 0);
 
 	if (throw_op->result_type & (IS_VAR | IS_TMP_VAR)) {
 		switch (throw_op->opcode) {

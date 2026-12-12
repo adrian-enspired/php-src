@@ -161,7 +161,7 @@ void zend_optimizer_compact_literals(zend_op_array *op_array, zend_optimizer_ctx
 					LITERAL_INFO(opline->op1.constant, 1);
 					break;
 				case ZEND_CATCH:
-					LITERAL_INFO(opline->op1.constant, 2);
+					LITERAL_INFO(opline->op1.constant, (opline->extended_value & ZEND_CATCH_CASE) ? 3 : 2);
 					break;
 				case ZEND_FETCH_CONSTANT:
 					if (opline->op1.num & IS_CONSTANT_UNQUALIFIED_IN_NAMESPACE) {
@@ -708,11 +708,11 @@ void zend_optimizer_compact_literals(zend_op_array *op_array, zend_optimizer_ctx
 					if (opline->op1_type == IS_CONST) {
 						// op1 class
 						if (class_slot[opline->op1.constant] >= 0) {
-							opline->extended_value = class_slot[opline->op1.constant] | (opline->extended_value & ZEND_LAST_CATCH);
+							opline->extended_value = class_slot[opline->op1.constant] | (opline->extended_value & (ZEND_LAST_CATCH|ZEND_CATCH_CASE));
 						} else {
-							opline->extended_value = cache_size | (opline->extended_value & ZEND_LAST_CATCH);
+							opline->extended_value = cache_size | (opline->extended_value & (ZEND_LAST_CATCH|ZEND_CATCH_CASE));
 							cache_size += sizeof(void *);
-							class_slot[opline->op1.constant] = opline->extended_value & ~ZEND_LAST_CATCH;
+							class_slot[opline->op1.constant] = opline->extended_value & ~(ZEND_LAST_CATCH|ZEND_CATCH_CASE);
 						}
 					}
 					break;
