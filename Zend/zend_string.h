@@ -778,6 +778,9 @@ default: ZEND_UNREACHABLE();
 	_(ZEND_STR_MAGIC_INVOKE,           "__invoke") \
 	_(ZEND_STR_PREVIOUS,               "previous") \
 	_(ZEND_STR_SIGNAL_ORIGIN,          "signalOrigin") \
+	_(ZEND_STR_CASE,                   "case") \
+	_(ZEND_STR_CONTEXT,                "context") \
+	_(ZEND_STR_TEMPLATE,               "template") \
 	_(ZEND_STR_CODE,                   "code") \
 	_(ZEND_STR_MESSAGE,                "message") \
 	_(ZEND_STR_SEVERITY,               "severity") \

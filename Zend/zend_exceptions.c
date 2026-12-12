@@ -28,6 +28,7 @@
 #include "zend_smart_str.h"
 #include "zend_exceptions_arginfo.h"
 #include "zend_observer.h"
+#include "zend_extensions.h"
 
 #define ZEND_EXCEPTION_MESSAGE_OFF 0
 #define ZEND_EXCEPTION_CODE_OFF 2
@@ -51,6 +52,7 @@ ZEND_API zend_class_entry *zend_ce_division_by_zero_error;
 ZEND_API zend_class_entry *zend_ce_unhandled_match_error;
 ZEND_API zend_class_entry *zend_ce_request_parse_body_exception;
 ZEND_API zend_class_entry *zend_ce_signal_origin;
+ZEND_API zend_class_entry *zend_ce_structured_exception;
 
 /* Internal pseudo-exception that is not exposed to userland. Throwing this exception *does not* execute finally blocks. */
 static zend_class_entry zend_ce_unwind_exit;
@@ -62,6 +64,9 @@ ZEND_API void (*zend_throw_exception_hook)(zend_object *ex);
 
 static zend_object_handlers default_exception_handlers;
 ZEND_API zend_object_handlers zend_signal_exception_handlers;
+static zend_object_handlers structured_exception_handlers;
+ZEND_API zend_object_handlers zend_structured_signal_handlers;
+ZEND_API zend_object_handlers zend_structured_case_handlers;
 
 ZEND_TLS bool creating_signal;
 
@@ -162,34 +167,38 @@ static zend_always_inline bool is_handle_exception_set(void) {
 
 static void zend_update_property_num_checked(zend_class_entry *scope, zend_object *object, uint32_t prop_num, zend_string *member, zval *value);
 
-static zend_object *zend_signal_thrown_copy(zend_object *signal)
+/* Copies every property but the cached string; with keep_location false, also skips file, line and trace. */
+static void exception_copy_properties(zend_object *source, zend_object *copy, bool keep_location)
 {
-	zend_class_entry *ce = signal->ce;
-	zend_object *copy = ce->create_object(ce);
-
-	for (uint32_t i = 0; i < ce->default_properties_count; i++) {
-		if (i == 1 /* string */ || i == ZEND_EXCEPTION_FILE_OFF
-		 || i == ZEND_EXCEPTION_LINE_OFF || i == ZEND_EXCEPTION_TRACE_OFF) {
+	for (uint32_t i = 0; i < source->ce->default_properties_count; i++) {
+		if (i == 1 /* string */ || (!keep_location && (i == ZEND_EXCEPTION_FILE_OFF
+		 || i == ZEND_EXCEPTION_LINE_OFF || i == ZEND_EXCEPTION_TRACE_OFF))) {
 			continue;
 		}
-		zval *src = OBJ_PROP_NUM(signal, i);
+		zval *src = OBJ_PROP_NUM(source, i);
 		zval *dst = OBJ_PROP_NUM(copy, i);
 		zval_ptr_dtor(dst);
 		ZVAL_COPY_VALUE_PROP(dst, src);
 		zval_add_ref(dst);
 	}
 
-	if (signal->properties) {
+	if (source->properties) {
 		zend_string *key;
 		zval *val;
-		ZEND_HASH_MAP_FOREACH_STR_KEY_VAL(signal->properties, key, val) {
+		ZEND_HASH_MAP_FOREACH_STR_KEY_VAL(source->properties, key, val) {
 			if (key && Z_TYPE_P(val) != IS_INDIRECT) {
 				Z_TRY_ADDREF_P(val);
 				zend_hash_update(zend_std_get_properties(copy), key, val);
 			}
 		} ZEND_HASH_FOREACH_END();
 	}
+}
 
+static zend_object *zend_signal_thrown_copy(zend_object *signal)
+{
+	zend_class_entry *ce = signal->ce;
+	zend_object *copy = ce->create_object(ce);
+	exception_copy_properties(signal, copy, false);
 	return copy;
 }
 
@@ -246,6 +255,8 @@ ZEND_API void zend_signal_enter(zend_object *exception, const zend_execute_data 
 
 	if (exception->handlers == &default_exception_handlers) {
 		exception->handlers = &zend_signal_exception_handlers;
+	} else if (exception->handlers == &structured_exception_handlers) {
+		exception->handlers = &zend_structured_signal_handlers;
 	}
 }
 
@@ -448,6 +459,12 @@ ZEND_METHOD(Exception, __construct)
 		RETURN_THROWS();
 	}
 
+	if (UNEXPECTED(instanceof_function(Z_OBJCE_P(ZEND_THIS), zend_ce_structured_exception))) {
+		zend_throw_error(NULL, "Cannot call %s::__construct() on structured exception %s",
+			ZSTR_VAL(EX(func)->common.scope->name), ZSTR_VAL(Z_OBJCE_P(ZEND_THIS)->name));
+		RETURN_THROWS();
+	}
+
 	if (zend_update_exception_properties(INTERNAL_FUNCTION_PARAM_PASSTHRU, message, code, previous) == FAILURE) {
 		RETURN_THROWS();
 	}
@@ -558,6 +575,12 @@ ZEND_METHOD(ErrorException, __construct)
 		RETURN_THROWS();
 	}
 
+	if (UNEXPECTED(instanceof_function(Z_OBJCE_P(ZEND_THIS), zend_ce_structured_exception))) {
+		zend_throw_error(NULL, "Cannot call ErrorException::__construct() on structured exception %s",
+			ZSTR_VAL(Z_OBJCE_P(ZEND_THIS)->name));
+		RETURN_THROWS();
+	}
+
 	object = ZEND_THIS;
 
 	if (zend_update_exception_properties(INTERNAL_FUNCTION_PARAM_PASSTHRU, message, code, previous) == FAILURE) {
@@ -598,6 +621,49 @@ ZEND_METHOD(ErrorException, __construct)
 	zend_read_property_ex(i_get_exception_base(Z_OBJ_P(object)), Z_OBJ_P(object), ZSTR_KNOWN(id), 0, &rv)
 #define GET_PROPERTY_SILENT(object, id) \
 	zend_read_property_ex(i_get_exception_base(Z_OBJ_P(object)), Z_OBJ_P(object), ZSTR_KNOWN(id), 1, &rv)
+
+static zval *structured_prop(zend_object *object, zend_string *name)
+{
+	const zend_property_info *info = zend_hash_find_ptr(&object->ce->properties_info, name);
+	ZEND_ASSERT(info && !(info->flags & ZEND_ACC_STATIC));
+	return OBJ_PROP(object, info->offset);
+}
+
+static bool structured_is_case(const zend_object *object)
+{
+	return object->handlers == &zend_structured_case_handlers;
+}
+
+static zend_object *structured_case_of(zend_object *object)
+{
+	zval *value = structured_prop(object, ZSTR_KNOWN(ZEND_STR_CASE));
+	ZVAL_DEREF(value);
+	return Z_TYPE_P(value) == IS_OBJECT ? Z_OBJ_P(value) : NULL;
+}
+
+static zend_string *structured_case_name(zend_object *case_object)
+{
+	zend_string *name;
+	zend_class_constant *c;
+	ZEND_HASH_MAP_FOREACH_STR_KEY_PTR(CE_CONSTANTS_TABLE(case_object->ce), name, c) {
+		if ((ZEND_CLASS_CONST_FLAGS(c) & ZEND_CLASS_CONST_IS_CASE)
+		 && Z_TYPE(c->value) == IS_OBJECT && Z_OBJ(c->value) == case_object) {
+			return name;
+		}
+	} ZEND_HASH_FOREACH_END();
+	return NULL;
+}
+
+/* FQCN[::Case] */
+static zend_string *structured_prefix(zend_object *object)
+{
+	zend_object *case_object = structured_case_of(object);
+	zend_string *case_name = case_object ? structured_case_name(case_object) : NULL;
+	if (!case_name) {
+		return zend_string_copy(object->ce->name);
+	}
+	return zend_create_member_string(object->ce->name, case_name);
+}
 
 static zend_object *exception_signal_origin(zend_object *object)
 {
@@ -1006,11 +1072,15 @@ ZEND_METHOD(Exception, __toString)
 			: ZSTR_INIT_LITERAL("#0 {main}\n", false);
 
 		smart_str buf = {0};
-		smart_str_append(&buf, Z_OBJCE_P(exception)->name);
-		if (ZSTR_LEN(message) > 0) {
+		zend_string *prefix = instanceof_function(Z_OBJCE_P(exception), zend_ce_structured_exception)
+			? structured_prefix(Z_OBJ_P(exception))
+			: zend_string_copy(Z_OBJCE_P(exception)->name);
+		smart_str_append(&buf, prefix);
+		if (ZSTR_LEN(message) > 0 && !zend_string_equals(message, prefix)) {
 			smart_str_appends(&buf, ": ");
 			smart_str_append(&buf, message);
 		}
+		zend_string_release(prefix);
 		zend_object *origin = exception_signal_origin(Z_OBJ_P(exception));
 		if (origin) {
 			const zend_string *function = Z_STR_P(OBJ_PROP_NUM(origin, 0));
@@ -1068,8 +1138,10 @@ ZEND_METHOD(Exception, __toString)
 
 	/* We store the result in the private property string so we can access
 	 * the result in uncaught exception handlers without memleaks. */
-	ZVAL_STR(&tmp, str);
-	zend_update_property_ex(base_ce, Z_OBJ_P(ZEND_THIS), ZSTR_KNOWN(ZEND_STR_STRING), &tmp);
+	if (!structured_is_case(Z_OBJ_P(ZEND_THIS))) {
+		ZVAL_STR(&tmp, str);
+		zend_update_property_ex(base_ce, Z_OBJ_P(ZEND_THIS), ZSTR_KNOWN(ZEND_STR_STRING), &tmp);
+	}
 
 	RETURN_STR(str);
 }
@@ -1198,6 +1270,517 @@ static zend_result signal_cast_object(zend_object *object, zval *result, int typ
 	}
 }
 
+/* {{{ Structured exceptions */
+static bool structured_has_cases(zend_class_entry *ce)
+{
+	zend_class_constant *c;
+	ZEND_HASH_MAP_FOREACH_PTR(CE_CONSTANTS_TABLE(ce), c) {
+		if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_CLASS_CONST_IS_CASE) {
+			return true;
+		}
+	} ZEND_HASH_FOREACH_END();
+	return false;
+}
+
+static bool structured_placeholder_char(char c)
+{
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.';
+}
+
+/* PSR-3: {key} is replaced by a stringable context value; anything else stays literal. */
+static zend_string *structured_interpolate(const zend_string *template, HashTable *context)
+{
+	smart_str out = {0};
+	const char *p = ZSTR_VAL(template);
+	const char *end = p + ZSTR_LEN(template);
+
+	while (p < end) {
+		const char *open = memchr(p, '{', end - p);
+		if (!open) {
+			break;
+		}
+		const char *close = open + 1;
+		while (close < end && structured_placeholder_char(*close)) {
+			close++;
+		}
+		if (close == end || *close != '}' || close == open + 1) {
+			smart_str_appendl(&out, p, open + 1 - p);
+			p = open + 1;
+			continue;
+		}
+		smart_str_appendl(&out, p, open - p);
+		zval *value = zend_symtable_str_find(context, open + 1, close - open - 1);
+		if (value) {
+			ZVAL_DEREF(value);
+		}
+		if (value && (Z_TYPE_P(value) <= IS_STRING
+				|| (Z_TYPE_P(value) == IS_OBJECT && Z_OBJCE_P(value)->__tostring))) {
+			zend_string *str = zval_try_get_string(value);
+			if (!str) {
+				smart_str_free(&out);
+				return NULL;
+			}
+			smart_str_append(&out, str);
+			zend_string_release(str);
+		} else {
+			smart_str_appendl(&out, open, close + 1 - open);
+		}
+		p = close + 1;
+	}
+	smart_str_appendl(&out, p, end - p);
+	return smart_str_extract(&out);
+}
+
+static zend_result structured_render(zend_object *object)
+{
+	zval template;
+	zend_function *fn = zend_hash_find_ptr(&object->ce->function_table, ZSTR_KNOWN(ZEND_STR_TEMPLATE));
+	if (fn) {
+		zend_call_known_instance_method_with_0_params(fn, object, &template);
+		if (EG(exception)) {
+			zval_ptr_dtor(&template);
+			return FAILURE;
+		}
+		if (Z_TYPE(template) != IS_STRING) {
+			zend_type_error("%s::template(): Return value must be of type string, %s returned",
+				ZSTR_VAL(object->ce->name), zend_zval_value_name(&template));
+			zval_ptr_dtor(&template);
+			return FAILURE;
+		}
+	} else {
+		ZVAL_STR(&template, structured_prefix(object));
+	}
+
+	zval *context = structured_prop(object, ZSTR_KNOWN(ZEND_STR_CONTEXT));
+	ZVAL_DEREF(context);
+	zend_string *message = structured_interpolate(Z_STR(template), Z_ARRVAL_P(context));
+	zval_ptr_dtor(&template);
+	if (!message) {
+		return FAILURE;
+	}
+
+	zval *slot = OBJ_PROP_NUM(object, ZEND_EXCEPTION_MESSAGE_OFF);
+	zval_ptr_dtor(slot);
+	ZVAL_STR(slot, message);
+	return SUCCESS;
+}
+
+/* A sole array argument (positional, or named "context") is the context. */
+static zend_result structured_build_context(zval *context, zval *args, uint32_t argc, HashTable *named)
+{
+	uint32_t num_named = named ? zend_hash_num_elements(named) : 0;
+	if (argc + num_named == 1) {
+		zval *sole = argc ? &args[0] : zend_hash_find(named, ZSTR_KNOWN(ZEND_STR_CONTEXT));
+		if (sole) {
+			ZVAL_DEREF(sole);
+		}
+		if (sole && Z_TYPE_P(sole) == IS_ARRAY) {
+			if (zend_hash_exists(Z_ARRVAL_P(sole), ZSTR_KNOWN(ZEND_STR_CASE))
+			 || zend_hash_exists(Z_ARRVAL_P(sole), ZSTR_KNOWN(ZEND_STR_PREVIOUS))) {
+				zend_value_error("Context keys \"case\" and \"previous\" are reserved");
+				return FAILURE;
+			}
+			ZVAL_COPY(context, sole);
+			return SUCCESS;
+		}
+	}
+
+	array_init_size(context, argc + num_named);
+	for (uint32_t i = 0; i < argc; i++) {
+		Z_TRY_ADDREF(args[i]);
+		zend_hash_next_index_insert(Z_ARRVAL_P(context), &args[i]);
+	}
+	if (named) {
+		zend_string *key;
+		zval *value;
+		ZEND_HASH_FOREACH_STR_KEY_VAL(named, key, value) {
+			Z_TRY_ADDREF_P(value);
+			zend_hash_update(Z_ARRVAL_P(context), key, value);
+		} ZEND_HASH_FOREACH_END();
+	}
+	return SUCCESS;
+}
+
+static zend_result structured_bind(zend_object *object, zend_object *case_object, zend_object *previous, zval *args, uint32_t argc, HashTable *named)
+{
+	zend_class_entry *ce = object->ce;
+
+	if (structured_has_cases(ce)) {
+		if (!case_object || case_object->ce != ce || !structured_is_case(case_object)) {
+			zend_string *given = !case_object ? ZSTR_INIT_LITERAL("null", false)
+				: structured_is_case(case_object) ? structured_prefix(case_object)
+				: zend_string_copy(case_object->ce->name);
+			zend_argument_type_error(1, "must be a case of %s, %s given", ZSTR_VAL(ce->name), ZSTR_VAL(given));
+			zend_string_release(given);
+			return FAILURE;
+		}
+	} else if (case_object) {
+		zend_argument_type_error(1, "must be null, %s has no cases", ZSTR_VAL(ce->name));
+		return FAILURE;
+	}
+
+	zval context;
+	if (structured_build_context(&context, args, argc, named) == FAILURE) {
+		return FAILURE;
+	}
+
+	zval *slot = structured_prop(object, ZSTR_KNOWN(ZEND_STR_CASE));
+	zval_ptr_dtor(slot);
+	if (case_object) {
+		ZVAL_OBJ_COPY(slot, case_object);
+	} else {
+		ZVAL_NULL(slot);
+	}
+
+	slot = structured_prop(object, ZSTR_KNOWN(ZEND_STR_CONTEXT));
+	zval_ptr_dtor(slot);
+	ZVAL_COPY_VALUE(slot, &context);
+
+	slot = OBJ_PROP_NUM(object, ZEND_EXCEPTION_PREVIOUS_OFF);
+	zval_ptr_dtor(slot);
+	if (previous) {
+		ZVAL_OBJ_COPY(slot, previous);
+	} else {
+		ZVAL_NULL(slot);
+	}
+
+	slot = OBJ_PROP_NUM(object, ZEND_EXCEPTION_CODE_OFF);
+	zval_ptr_dtor(slot);
+	if (case_object) {
+		ZVAL_COPY(slot, OBJ_PROP_NUM(case_object, ZEND_EXCEPTION_CODE_OFF));
+	} else {
+		ZVAL_LONG(slot, 0);
+	}
+
+	return SUCCESS;
+}
+
+/* Binds case, previous and context, runs a declared constructor as a hook, then renders the message. */
+static ZEND_NAMED_FUNCTION(zend_structured_exception_construct)
+{
+	zend_object *case_object = NULL, *previous = NULL;
+	zval *args = NULL;
+	uint32_t argc = 0;
+	HashTable *named = NULL;
+
+	ZEND_PARSE_PARAMETERS_START(0, -1)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_OBJ_OF_CLASS_OR_NULL(case_object, zend_ce_structured_exception)
+		Z_PARAM_OBJ_OF_CLASS_OR_NULL(previous, zend_ce_throwable)
+		Z_PARAM_VARIADIC_WITH_NAMED(args, argc, named)
+	ZEND_PARSE_PARAMETERS_END();
+
+	/* Parsing stops at the first omitted optional argument, before the variadic. */
+	if (ZEND_CALL_INFO(execute_data) & ZEND_CALL_HAS_EXTRA_NAMED_PARAMS) {
+		named = execute_data->extra_named_params;
+	}
+
+	zend_object *object = Z_OBJ_P(ZEND_THIS);
+	if (structured_bind(object, case_object, previous, args, argc, named) == FAILURE) {
+		RETURN_THROWS();
+	}
+
+	zend_function *hook = zend_hash_str_find_ptr(&object->ce->function_table, ZEND_STRL(ZEND_CONSTRUCTOR_FUNC_NAME));
+	if (hook && hook->type == ZEND_USER_FUNCTION) {
+		uint32_t count = argc + 2;
+		zval *params = safe_emalloc(count, sizeof(zval), 0);
+		if (case_object) {
+			ZVAL_OBJ(&params[0], case_object);
+		} else {
+			ZVAL_NULL(&params[0]);
+		}
+		if (previous) {
+			ZVAL_OBJ(&params[1], previous);
+		} else {
+			ZVAL_NULL(&params[1]);
+		}
+		if (argc) {
+			memcpy(&params[2], args, argc * sizeof(zval));
+		}
+		zval retval;
+		zend_call_known_function(hook, object, object->ce, &retval, count, params, named);
+		efree(params);
+		zval_ptr_dtor(&retval);
+		if (EG(exception)) {
+			RETURN_THROWS();
+		}
+	}
+
+	if (structured_render(object) == FAILURE) {
+		RETURN_THROWS();
+	}
+}
+
+/* A copy of a case is a Signal created at the call site; other copies keep their mode. */
+static zend_object *structured_copy(zend_object *source, const zend_execute_data *caller)
+{
+	zend_class_entry *ce = source->ce;
+	creating_signal = true;
+	zend_object *copy = ce->create_object(ce);
+	creating_signal = false;
+	exception_copy_properties(source, copy, true);
+	if (structured_is_case(source)) {
+		zend_signal_enter(copy, caller);
+	} else {
+		copy->handlers = source->handlers;
+	}
+	return copy;
+}
+
+static ZEND_NAMED_FUNCTION(zend_structured_exception_with_context)
+{
+	zval *args = NULL;
+	uint32_t argc = 0;
+	HashTable *named = NULL;
+
+	ZEND_PARSE_PARAMETERS_START(0, -1)
+		Z_PARAM_VARIADIC_WITH_NAMED(args, argc, named)
+	ZEND_PARSE_PARAMETERS_END();
+
+	zval context;
+	if (structured_build_context(&context, args, argc, named) == FAILURE) {
+		RETURN_THROWS();
+	}
+
+	zend_object *copy = structured_copy(Z_OBJ_P(ZEND_THIS), EX(prev_execute_data));
+	zval *slot = structured_prop(copy, ZSTR_KNOWN(ZEND_STR_CONTEXT));
+	HashTable *merged = zend_array_dup(Z_ARRVAL_P(slot));
+	zend_hash_merge(merged, Z_ARRVAL(context), zval_add_ref, true);
+	zval_ptr_dtor(&context);
+	zval_ptr_dtor(slot);
+	ZVAL_ARR(slot, merged);
+
+	if (structured_render(copy) == FAILURE) {
+		OBJ_RELEASE(copy);
+		RETURN_THROWS();
+	}
+	RETURN_OBJ(copy);
+}
+
+static ZEND_NAMED_FUNCTION(zend_structured_exception_with_previous)
+{
+	zend_object *previous;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_OBJ_OF_CLASS(previous, zend_ce_throwable)
+	ZEND_PARSE_PARAMETERS_END();
+
+	zend_object *copy = structured_copy(Z_OBJ_P(ZEND_THIS), EX(prev_execute_data));
+	zval *slot = OBJ_PROP_NUM(copy, ZEND_EXCEPTION_PREVIOUS_OFF);
+	zval_ptr_dtor(slot);
+	ZVAL_OBJ_COPY(slot, previous);
+
+	if (structured_render(copy) == FAILURE) {
+		OBJ_RELEASE(copy);
+		RETURN_THROWS();
+	}
+	RETURN_OBJ(copy);
+}
+
+bool zend_class_decl_is_structured_exception(const zend_class_entry *ce)
+{
+	if (ce->ce_flags & (ZEND_ACC_INTERFACE|ZEND_ACC_TRAIT|ZEND_ACC_ENUM)) {
+		return false;
+	}
+	for (uint32_t i = 0; i < ce->num_interfaces; i++) {
+		if (zend_string_equals_literal(ce->interface_names[i].lc_name, "structuredexception")) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void zend_structured_exception_register_props(zend_class_entry *ce)
+{
+	const uint32_t flags = ZEND_ACC_PUBLIC|ZEND_ACC_PRIVATE_SET|ZEND_ACC_FINAL;
+	zval default_value;
+
+	ZVAL_NULL(&default_value);
+	zend_string *type_name = zend_new_interned_string(ZSTR_INIT_LITERAL("StructuredException", false));
+	zend_declare_typed_property(ce, ZSTR_KNOWN(ZEND_STR_CASE), &default_value, flags, NULL,
+		(zend_type) ZEND_TYPE_INIT_CLASS(type_name, 1, 0));
+
+	ZVAL_EMPTY_ARRAY(&default_value);
+	zend_declare_typed_property(ce, ZSTR_KNOWN(ZEND_STR_CONTEXT), &default_value, flags, NULL,
+		(zend_type) ZEND_TYPE_INIT_MASK(MAY_BE_ARRAY));
+}
+
+static zend_internal_function *structured_method(zend_class_entry *ce, const char *lcname, size_t len, zif_handler handler)
+{
+	const zend_function *proto = zend_hash_str_find_ptr(&zend_ce_structured_exception->function_table, lcname, len);
+	ZEND_ASSERT(proto);
+
+	zend_internal_function *zif = zend_arena_calloc(&CG(arena), 1, sizeof(zend_internal_function));
+	zif->type = ZEND_INTERNAL_FUNCTION;
+	zif->fn_flags = (proto->common.fn_flags & ~ZEND_ACC_ABSTRACT) | ZEND_ACC_ARENA_ALLOCATED;
+	zif->function_name = proto->common.function_name;
+	zif->num_args = proto->common.num_args;
+	zif->required_num_args = proto->common.required_num_args;
+	zif->arg_info = proto->common.arg_info;
+	zif->handler = handler;
+	zif->module = EG(current_module);
+	zif->scope = ce;
+	zif->T = ZEND_OBSERVER_ENABLED;
+	if (EG(active)) {
+		ZEND_MAP_PTR_INIT(zif->run_time_cache, zend_arena_calloc(&CG(arena), 1, zend_internal_run_time_cache_reserved_size()));
+	} else {
+#ifdef ZTS
+		ZEND_MAP_PTR_NEW_STATIC(zif->run_time_cache);
+#else
+		ZEND_MAP_PTR_INIT(zif->run_time_cache, NULL);
+#endif
+	}
+	return zif;
+}
+
+static void structured_add_method(zend_class_entry *ce, const char *lcname, size_t len, zif_handler handler)
+{
+	zend_internal_function *zif = structured_method(ce, lcname, len, handler);
+	if (!zend_hash_str_add_ptr(&ce->function_table, lcname, len, zif)) {
+		zend_error_noreturn(E_COMPILE_ERROR, "Cannot redeclare %s::%s()", ZSTR_VAL(ce->name), ZSTR_VAL(zif->function_name));
+	}
+}
+
+void zend_structured_exception_register_funcs(zend_class_entry *ce)
+{
+	structured_add_method(ce, ZEND_STRL("withcontext"), zend_structured_exception_with_context);
+	structured_add_method(ce, ZEND_STRL("withprevious"), zend_structured_exception_with_previous);
+	if (!zend_hash_str_exists(&ce->function_table, ZEND_STRL(ZEND_CONSTRUCTOR_FUNC_NAME))) {
+		structured_add_method(ce, ZEND_STRL(ZEND_CONSTRUCTOR_FUNC_NAME), zend_structured_exception_construct);
+		ce->constructor = zend_hash_str_find_ptr(&ce->function_table, ZEND_STRL(ZEND_CONSTRUCTOR_FUNC_NAME));
+		ce->constructor->common.fn_flags |= ZEND_ACC_CTOR;
+	}
+}
+
+static void zend_implement_structured_exception(zend_class_entry *interface, zend_class_entry *ce)
+{
+	if (ce->ce_flags & ZEND_ACC_INTERFACE) {
+		return;
+	}
+	if (!instanceof_function(ce, zend_ce_exception)) {
+		zend_error_noreturn(E_ERROR, "Class %s cannot implement interface StructuredException, extend Exception instead",
+			ZSTR_VAL(ce->name));
+	}
+	const zend_function *with_context = zend_hash_str_find_ptr(&ce->function_table, ZEND_STRL("withcontext"));
+	if (!with_context || with_context->type != ZEND_INTERNAL_FUNCTION
+	 || with_context->internal_function.handler != zend_structured_exception_with_context) {
+		zend_error_noreturn(E_ERROR, "Class %s must implement interface StructuredException directly",
+			ZSTR_VAL(ce->name));
+	}
+
+	ce->default_object_handlers = &structured_exception_handlers;
+
+	zend_function *hook = zend_hash_str_find_ptr(&ce->function_table, ZEND_STRL(ZEND_CONSTRUCTOR_FUNC_NAME));
+	if (hook && hook->type == ZEND_USER_FUNCTION) {
+		zend_internal_function *zif = structured_method(ce, ZEND_STRL(ZEND_CONSTRUCTOR_FUNC_NAME), zend_structured_exception_construct);
+		zif->fn_flags |= ZEND_ACC_CTOR;
+		ce->constructor = (zend_function *) zif;
+	}
+}
+
+ZEND_API zend_result zend_structured_case_new(zval *result, zend_class_entry *ce, zend_string *case_name, zval *backing_value)
+{
+	if (backing_value && Z_TYPE_P(backing_value) != ce->enum_backing_type) {
+		zend_type_error("Case %s::%s must be backed by %s, %s given",
+			ZSTR_VAL(ce->name), ZSTR_VAL(case_name),
+			zend_get_type_by_const(ce->enum_backing_type), zend_zval_type_name(backing_value));
+		return FAILURE;
+	}
+
+	creating_signal = true;
+	zend_object *object = ce->create_object(ce);
+	creating_signal = false;
+
+	zval *slot = structured_prop(object, ZSTR_KNOWN(ZEND_STR_CASE));
+	ZVAL_OBJ_COPY(slot, object);
+	if (backing_value) {
+		ZVAL_COPY(OBJ_PROP_NUM(object, ZEND_EXCEPTION_CODE_OFF), backing_value);
+	}
+	object->handlers = &zend_structured_case_handlers;
+
+	ZVAL_OBJ(result, object);
+	return SUCCESS;
+}
+
+ZEND_API zend_result zend_structured_case_render(zend_object *case_object)
+{
+	return structured_render(case_object);
+}
+
+ZEND_API bool zend_structured_exception_is_case(zend_object *exception, zend_class_entry *ce, zend_string *case_name)
+{
+	if (exception->ce != ce || !instanceof_function(ce, zend_ce_structured_exception)) {
+		return false;
+	}
+	const zend_class_constant *c = zend_hash_find_ptr(CE_CONSTANTS_TABLE(ce), case_name);
+	if (!c || !(ZEND_CLASS_CONST_FLAGS(c) & ZEND_CLASS_CONST_IS_CASE) || Z_TYPE(c->value) != IS_OBJECT) {
+		return false;
+	}
+	return structured_case_of(exception) == Z_OBJ(c->value);
+}
+
+static zval *structured_write_property(zend_object *object, zend_string *name, zval *value, void **cache_slot)
+{
+	return zend_std_write_property(object, name, value, NULL);
+}
+
+static zval *structured_get_property_ptr_ptr(zend_object *object, zend_string *name, int type, void **cache_slot)
+{
+	return zend_std_get_property_ptr_ptr(object, name, type, NULL);
+}
+
+static void structured_unset_property(zend_object *object, zend_string *name, void **cache_slot)
+{
+	zend_std_unset_property(object, name, NULL);
+}
+
+static zval *structured_signal_write_property(zend_object *object, zend_string *name, zval *value, void **cache_slot)
+{
+	return signal_write_property(object, name, value, NULL);
+}
+
+static zval *structured_signal_get_property_ptr_ptr(zend_object *object, zend_string *name, int type, void **cache_slot)
+{
+	return signal_get_property_ptr_ptr(object, name, type, NULL);
+}
+
+static ZEND_COLD void structured_case_immutable(zend_object *object)
+{
+	zend_string *prefix = structured_prefix(object);
+	zend_throw_error(NULL, "Cannot modify structured exception case %s", ZSTR_VAL(prefix));
+	zend_string_release(prefix);
+}
+
+static zval *structured_case_read_property(zend_object *object, zend_string *name, int type, void **cache_slot, zval *rv)
+{
+	if (zend_string_equals(name, ZSTR_KNOWN(ZEND_STR_NAME))
+	 && !zend_hash_exists(&object->ce->properties_info, name)) {
+		zend_string *case_name = structured_case_name(object);
+		if (case_name) {
+			ZVAL_STR_COPY(rv, case_name);
+			return rv;
+		}
+	}
+	return signal_read_property(object, name, type, cache_slot, rv);
+}
+
+static zval *structured_case_write_property(zend_object *object, zend_string *name, zval *value, void **cache_slot)
+{
+	structured_case_immutable(object);
+	return &EG(error_zval);
+}
+
+static zval *structured_case_get_property_ptr_ptr(zend_object *object, zend_string *name, int type, void **cache_slot)
+{
+	return NULL;
+}
+
+static void structured_case_unset_property(zend_object *object, zend_string *name, void **cache_slot)
+{
+	structured_case_immutable(object);
+}
+/* }}} */
+
 static void zend_init_exception_class_entry(zend_class_entry *ce) {
 	ce->create_object = zend_default_exception_new;
 	ce->default_object_handlers = &default_exception_handlers;
@@ -1224,6 +1807,25 @@ void zend_register_default_exception(void) /* {{{ */
 	zend_signal_exception_handlers.cast_object = signal_cast_object;
 
 	zend_ce_signal_origin = register_class_SignalOrigin();
+
+	zend_ce_structured_exception = register_class_StructuredException(zend_ce_throwable);
+	zend_ce_structured_exception->interface_gets_implemented = zend_implement_structured_exception;
+
+	memcpy(&structured_exception_handlers, &default_exception_handlers, sizeof(zend_object_handlers));
+	structured_exception_handlers.write_property = structured_write_property;
+	structured_exception_handlers.get_property_ptr_ptr = structured_get_property_ptr_ptr;
+	structured_exception_handlers.unset_property = structured_unset_property;
+
+	memcpy(&zend_structured_signal_handlers, &zend_signal_exception_handlers, sizeof(zend_object_handlers));
+	zend_structured_signal_handlers.write_property = structured_signal_write_property;
+	zend_structured_signal_handlers.get_property_ptr_ptr = structured_signal_get_property_ptr_ptr;
+	zend_structured_signal_handlers.unset_property = structured_unset_property;
+
+	memcpy(&zend_structured_case_handlers, &zend_signal_exception_handlers, sizeof(zend_object_handlers));
+	zend_structured_case_handlers.read_property = structured_case_read_property;
+	zend_structured_case_handlers.write_property = structured_case_write_property;
+	zend_structured_case_handlers.get_property_ptr_ptr = structured_case_get_property_ptr_ptr;
+	zend_structured_case_handlers.unset_property = structured_case_unset_property;
 
 	zend_ce_exception = register_class_Exception(zend_ce_throwable);
 	zend_init_exception_class_entry(zend_ce_exception);

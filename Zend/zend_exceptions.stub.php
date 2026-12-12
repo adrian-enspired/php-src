@@ -68,6 +68,15 @@ class Exception implements Throwable
     public function __toString(): string {}
 }
 
+interface StructuredException extends Throwable
+{
+    public function __construct(?StructuredException $case = null, ?Throwable $previous = null, mixed ...$context);
+
+    public function withContext(mixed ...$context): static;
+
+    public function withPrevious(Throwable $previous): static;
+}
+
 final class SignalOrigin
 {
     public readonly string $function;

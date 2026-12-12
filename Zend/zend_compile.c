@@ -987,6 +987,32 @@ uint32_t zend_modifier_list_to_flags(zend_modifier_target target, zend_ast *modi
 	return flags;
 }
 
+/* A backing type parses only for a class that lists StructuredException; otherwise, the
+ * original syntax error. Names are resolved and checked again at compile time. */
+bool zend_check_class_backing_type(const zend_ast *backing_type, zend_ast *implements)
+{
+	if (!backing_type) {
+		return true;
+	}
+	if (implements) {
+		const zend_ast_list *list = zend_ast_get_list(implements);
+		for (uint32_t i = 0; i < list->children; i++) {
+			const zend_string *name = zend_ast_get_str(list->child[i]);
+			const char *base = zend_memrchr(ZSTR_VAL(name), '\\', ZSTR_LEN(name));
+			base = base ? base + 1 : ZSTR_VAL(name);
+			if (zend_binary_strcasecmp(base, ZSTR_VAL(name) + ZSTR_LEN(name) - base,
+					"StructuredException", sizeof("StructuredException") - 1) == 0) {
+				return true;
+			}
+		}
+	}
+	uint32_t lineno = CG(zend_lineno);
+	CG(zend_lineno) = zend_ast_get_lineno((zend_ast *) backing_type);
+	zend_throw_exception(zend_ce_parse_error, "syntax error, unexpected token \":\", expecting \"{\"", 0);
+	CG(zend_lineno) = lineno;
+	return false;
+}
+
 uint32_t zend_add_class_modifier(uint32_t flags, uint32_t new_flag) /* {{{ */
 {
 	uint32_t new_flags = flags | new_flag;
@@ -7549,6 +7575,12 @@ static void zend_compile_try(const zend_ast *ast) /* {{{ */
 			zend_ast *class_ast = classes->child[j];
 			bool is_last_class = (j + 1 == classes->children);
 
+			zend_string *case_name = NULL;
+			if (class_ast->kind == ZEND_AST_CLASS_CONST) {
+				case_name = zend_ast_get_str(class_ast->child[1]);
+				class_ast = class_ast->child[0];
+			}
+
 			if (!zend_is_const_default_class_ref(class_ast)) {
 				zend_error_noreturn(E_COMPILE_ERROR, "Bad class name in the catch statement");
 			}
@@ -7564,6 +7596,12 @@ static void zend_compile_try(const zend_ast *ast) /* {{{ */
 			opline->op1.constant = zend_add_class_name_literal(
 					zend_resolve_class_name_ast(class_ast));
 			opline->extended_value = zend_alloc_cache_slot();
+			if (case_name) {
+				ZEND_ASSERT(CG(active_op_array)->last_literal == opline->op1.constant + 2);
+				zend_string *case_literal = zend_string_copy(case_name);
+				zend_add_literal_string(&case_literal);
+				opline->extended_value |= ZEND_CATCH_CASE;
+			}
 
 			if (var_name && zend_string_equals(var_name, ZSTR_KNOWN(ZEND_STR_THIS))) {
 				zend_error_noreturn(E_COMPILE_ERROR, "Cannot re-assign $this");
@@ -10034,13 +10072,13 @@ static zend_string *zend_generate_anon_class_name(const zend_ast_decl *decl)
 
 static void zend_compile_enum_backing_type(zend_class_entry *ce, zend_ast *enum_backing_type_ast)
 {
-	ZEND_ASSERT(ce->ce_flags & ZEND_ACC_ENUM);
 	zend_type type = zend_compile_typename(enum_backing_type_ast);
 	uint32_t type_mask = ZEND_TYPE_PURE_MASK(type);
 	if (ZEND_TYPE_IS_COMPLEX(type) || (type_mask != MAY_BE_LONG && type_mask != MAY_BE_STRING)) {
 		zend_string *type_string = zend_type_to_string(type);
 		zend_error_noreturn(E_COMPILE_ERROR,
-			"Enum backing type must be int or string, %pS given",
+			"%s backing type must be int or string, %pS given",
+			(ce->ce_flags & ZEND_ACC_ENUM) ? "Enum" : "Structured exception",
 			type_string);
 	}
 	if (type_mask == MAY_BE_LONG) {
@@ -10150,6 +10188,20 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 		zend_compile_implements(implements_ast);
 	}
 
+	bool structured = zend_class_decl_is_structured_exception(ce);
+	if (structured) {
+		if (ce->ce_flags & ZEND_ACC_EXPLICIT_ABSTRACT_CLASS) {
+			zend_error_noreturn(E_COMPILE_ERROR, "Structured exception %s cannot be abstract", ZSTR_VAL(ce->name));
+		}
+		ce->ce_flags |= ZEND_ACC_FINAL;
+		if (enum_backing_type_ast != NULL) {
+			zend_compile_enum_backing_type(ce, enum_backing_type_ast);
+		}
+		zend_structured_exception_register_props(ce);
+	} else if (enum_backing_type_ast != NULL && !(ce->ce_flags & ZEND_ACC_ENUM)) {
+		zend_error_noreturn(E_COMPILE_ERROR, "Only enums and structured exceptions may declare a backing type");
+	}
+
 	if (ce->ce_flags & ZEND_ACC_ENUM) {
 		if (enum_backing_type_ast != NULL) {
 			zend_compile_enum_backing_type(ce, enum_backing_type_ast);
@@ -10159,6 +10211,10 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 	}
 
 	zend_compile_stmt(stmt_ast);
+
+	if (structured) {
+		zend_structured_exception_register_funcs(ce);
+	}
 
 	/* Reset lineno for final opcodes and errors */
 	CG(zend_lineno) = ast->lineno;
@@ -10274,8 +10330,9 @@ link_unbound:
 static void zend_compile_enum_case(zend_ast *ast)
 {
 	zend_class_entry *enum_class = CG(active_class_entry);
-	if (!(enum_class->ce_flags & ZEND_ACC_ENUM)) {
-		zend_error_noreturn(E_COMPILE_ERROR, "Case can only be used in enums");
+	bool structured = !(enum_class->ce_flags & ZEND_ACC_ENUM);
+	if (structured && !zend_class_decl_is_structured_exception(enum_class)) {
+		zend_error_noreturn(E_COMPILE_ERROR, "Case can only be used in enums and structured exceptions");
 	}
 
 	zend_string *enum_case_name = zval_make_interned_string(zend_ast_get_zval(ast->child[0]));
@@ -10298,12 +10355,14 @@ static void zend_compile_enum_case(zend_ast *ast)
 	// Remove case_value_ast from the original AST to avoid freeing it, as it will be freed by zend_const_expr_to_zval
 	ast->child[1] = NULL;
 	if (enum_class->enum_backing_type != IS_UNDEF && case_value_ast == NULL) {
-		zend_error_noreturn(E_COMPILE_ERROR, "Case %pS of backed enum %pS must have a value",
+		zend_error_noreturn(E_COMPILE_ERROR, "Case %pS of backed %s %pS must have a value",
 			enum_case_name,
+			structured ? "structured exception" : "enum",
 			enum_class_name);
 	} else if (enum_class->enum_backing_type == IS_UNDEF && case_value_ast != NULL) {
-		zend_error_noreturn(E_COMPILE_ERROR, "Case %pS of non-backed enum %pS must not have a value",
+		zend_error_noreturn(E_COMPILE_ERROR, "Case %pS of non-backed %s %pS must not have a value",
 			enum_case_name,
+			structured ? "structured exception" : "enum",
 			enum_class_name);
 	}
 

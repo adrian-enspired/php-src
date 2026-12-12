@@ -9,4 +9,4 @@ class Foo {
 
 ?>
 --EXPECTF--
-Fatal error: Case can only be used in enums in %s on line %d
+Fatal error: Case can only be used in enums and structured exceptions in %s on line %d

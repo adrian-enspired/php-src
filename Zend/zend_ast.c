@@ -1098,6 +1098,14 @@ static zend_result ZEND_FASTCALL zend_ast_evaluate_inner(
 			}
 
 			zend_class_entry *ce = zend_lookup_class(class_name);
+			if (!(ce->ce_flags & ZEND_ACC_ENUM)) {
+				zend_result status = zend_structured_case_new(result, ce, case_name, case_value_ast != NULL ? &case_value_zv : NULL);
+				zval_ptr_dtor_nogc(&case_value_zv);
+				if (status == FAILURE) {
+					return FAILURE;
+				}
+				break;
+			}
 			zend_enum_new(result, ce, case_id, case_name, case_value_ast != NULL ? &case_value_zv : NULL);
 			zval_ptr_dtor_nogc(&case_value_zv);
 			break;

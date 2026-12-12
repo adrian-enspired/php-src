@@ -4859,11 +4859,11 @@ ZEND_VM_HANDLER(107, ZEND_CATCH, CONST, JMP_ADDR, LAST_CATCH|CACHE_SLOT)
 	if (EG(exception) == NULL) {
 		ZEND_VM_JMP_EX(OP_JMP_ADDR(opline, opline->op2), 0);
 	}
-	catch_ce = CACHED_PTR(opline->extended_value & ~ZEND_LAST_CATCH);
+	catch_ce = CACHED_PTR(opline->extended_value & ~(ZEND_LAST_CATCH|ZEND_CATCH_CASE));
 	if (UNEXPECTED(catch_ce == NULL)) {
 		catch_ce = zend_fetch_class_by_name(Z_STR_P(RT_CONSTANT(opline, opline->op1)), Z_STR_P(RT_CONSTANT(opline, opline->op1) + 1), ZEND_FETCH_CLASS_NO_AUTOLOAD | ZEND_FETCH_CLASS_SILENT);
 
-		CACHE_PTR(opline->extended_value & ~ZEND_LAST_CATCH, catch_ce);
+		CACHE_PTR(opline->extended_value & ~(ZEND_LAST_CATCH|ZEND_CATCH_CASE), catch_ce);
 	}
 	ce = EG(exception)->ce;
 
@@ -4873,8 +4873,10 @@ ZEND_VM_HANDLER(107, ZEND_CATCH, CONST, JMP_ADDR, LAST_CATCH|CACHE_SLOT)
 	}
 #endif /* HAVE_DTRACE */
 
-	if (ce != catch_ce) {
-		if (!catch_ce || !instanceof_function(ce, catch_ce)) {
+	if (ce != catch_ce || (opline->extended_value & ZEND_CATCH_CASE)) {
+		if (!catch_ce || !instanceof_function(ce, catch_ce)
+		 || ((opline->extended_value & ZEND_CATCH_CASE)
+		  && !zend_structured_exception_is_case(EG(exception), catch_ce, Z_STR_P(RT_CONSTANT(opline, opline->op1) + 2)))) {
 			if (opline->extended_value & ZEND_LAST_CATCH) {
 				zend_rethrow_exception(execute_data);
 				HANDLE_EXCEPTION();

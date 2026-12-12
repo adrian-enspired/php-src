@@ -40,12 +40,26 @@ extern ZEND_API zend_class_entry *zend_ce_unhandled_match_error;
 extern ZEND_API zend_class_entry *zend_ce_request_parse_body_exception;
 extern ZEND_API zend_class_entry *zend_ce_signal_origin;
 
+extern ZEND_API zend_class_entry *zend_ce_structured_exception;
+
 extern ZEND_API zend_object_handlers zend_signal_exception_handlers;
+extern ZEND_API zend_object_handlers zend_structured_signal_handlers;
+extern ZEND_API zend_object_handlers zend_structured_case_handlers;
 
 static zend_always_inline bool zend_object_is_signal(const zend_object *object)
 {
-	return object->handlers == &zend_signal_exception_handlers;
+	return object->handlers == &zend_signal_exception_handlers
+		|| object->handlers == &zend_structured_signal_handlers
+		|| object->handlers == &zend_structured_case_handlers;
 }
+
+/* Structured exceptions */
+bool zend_class_decl_is_structured_exception(const zend_class_entry *ce);
+void zend_structured_exception_register_props(zend_class_entry *ce);
+void zend_structured_exception_register_funcs(zend_class_entry *ce);
+ZEND_API zend_result zend_structured_case_new(zval *result, zend_class_entry *ce, zend_string *case_name, zval *backing_value);
+ZEND_API zend_result zend_structured_case_render(zend_object *case_object);
+ZEND_API bool zend_structured_exception_is_case(zend_object *exception, zend_class_entry *ce, zend_string *case_name);
 
 /* Throws the Signal if value is one. */
 ZEND_API ZEND_COLD bool zend_signal_spring(const zval *value);
