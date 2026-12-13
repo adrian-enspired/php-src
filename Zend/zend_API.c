@@ -1488,13 +1488,7 @@ ZEND_API zend_result zend_update_class_constant(zend_class_constant *c, const ze
 	ZEND_ASSERT(Z_TYPE(c->value) == IS_CONSTANT_AST);
 
 	if (EXPECTED(!ZEND_TYPE_IS_SET(c->type) || ZEND_TYPE_PURE_MASK(c->type) == MAY_BE_ANY)) {
-		zend_result result = zval_update_constant_ex(&c->value, scope);
-		/* Rendered once stored, so the template can refer to the case. */
-		if (result == SUCCESS && (ZEND_CLASS_CONST_FLAGS(c) & ZEND_CLASS_CONST_IS_CASE)
-		 && !(c->ce->ce_flags & ZEND_ACC_ENUM)) {
-			result = zend_structured_case_render(Z_OBJ(c->value));
-		}
-		return result;
+		return zval_update_constant_ex(&c->value, scope);
 	}
 
 	zval tmp;

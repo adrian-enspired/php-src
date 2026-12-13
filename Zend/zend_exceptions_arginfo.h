@@ -1,5 +1,5 @@
 /* This is a generated file, edit zend_exceptions.stub.php instead.
- * Stub hash: fc783c92ba989969050cb2a82adcecafeadd1ed1 */
+ * Stub hash: aeef85a57d2af380c6bf6133c8b4f22bb52eba2d */
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_Throwable_getMessage, 0, 0, IS_STRING, 0)
 ZEND_END_ARG_INFO()
@@ -64,6 +64,7 @@ ZEND_END_ARG_INFO()
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_StructuredException_withPrevious, 0, 1, IS_STATIC, 0)
 	ZEND_ARG_OBJ_INFO(0, previous, Throwable, 0)
+	ZEND_ARG_VARIADIC_TYPE_INFO(0, context, IS_MIXED, 0)
 ZEND_END_ARG_INFO()
 
 ZEND_BEGIN_ARG_INFO_EX(arginfo_class_SignalOrigin___construct, 0, 0, 3)

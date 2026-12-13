@@ -128,6 +128,7 @@ static int clean_non_persistent_class_full(zval *zv) /* {{{ */
 void init_executor(void) /* {{{ */
 {
 	zend_init_fpu();
+	zend_structured_exceptions_reset();
 
 	ZVAL_NULL(&EG(uninitialized_zval));
 	ZVAL_ERROR(&EG(error_zval));

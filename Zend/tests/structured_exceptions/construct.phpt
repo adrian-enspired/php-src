@@ -24,11 +24,11 @@ var_dump((new Plain(null, null, ['a' => 1]))->context);
 var_dump((new Plain(null, null, ['a' => 1], b: 2))->context);
 var_dump((new Plain(item: ['a' => 1]))->context);
 var_dump((new Hooked(Hooked::A, k: 'v'))->seen);
+var_dump((new Plain(context: ['case' => 1, 'previous' => 2]))->context);
 
 foreach ([
     fn() => new Plain(Hooked::A),
     fn() => new Hooked(),
-    fn() => new Hooked(Hooked::A, context: ['previous' => 1]),
     fn() => new CallsParent(),
 ] as $f) {
     try {
@@ -74,7 +74,12 @@ array(2) {
     string(1) "v"
   }
 }
+array(2) {
+  ["case"]=>
+  int(1)
+  ["previous"]=>
+  int(2)
+}
 TypeError: Plain::__construct(): Argument #1 ($case) must be null, Plain has no cases
 TypeError: Hooked::__construct(): Argument #1 ($case) must be a case of Hooked, null given
-ValueError: Context keys "case" and "previous" are reserved
 Error: Cannot call Exception::__construct() on structured exception CallsParent

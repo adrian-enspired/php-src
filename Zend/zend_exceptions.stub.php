@@ -74,7 +74,7 @@ interface StructuredException extends Throwable
 
     public function withContext(mixed ...$context): static;
 
-    public function withPrevious(Throwable $previous): static;
+    public function withPrevious(Throwable $previous, mixed ...$context): static;
 }
 
 final class SignalOrigin

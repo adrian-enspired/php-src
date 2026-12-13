@@ -58,7 +58,6 @@ bool zend_class_decl_is_structured_exception(const zend_class_entry *ce);
 void zend_structured_exception_register_props(zend_class_entry *ce);
 void zend_structured_exception_register_funcs(zend_class_entry *ce);
 ZEND_API zend_result zend_structured_case_new(zval *result, zend_class_entry *ce, zend_string *case_name, zval *backing_value);
-ZEND_API zend_result zend_structured_case_render(zend_object *case_object);
 ZEND_API bool zend_structured_exception_is_case(zend_object *exception, zend_class_entry *ce, zend_string *case_name);
 
 /* Throws the Signal if value is one. */
@@ -101,6 +100,7 @@ ZEND_API ZEND_COLD void zend_throw_unwind_exit(void);
 ZEND_API ZEND_COLD void zend_throw_graceful_exit(void);
 ZEND_API bool zend_is_unwind_exit(const zend_object *ex);
 ZEND_API bool zend_is_graceful_exit(const zend_object *ex);
+void zend_structured_exceptions_reset(void);
 ZEND_API bool zend_is_try_return(const zend_object *ex);
 ZEND_API ZEND_COLD void zend_throw_try_return(zval *value);
 ZEND_API zval *zend_try_return_value(zend_object *ex, const zend_execute_data *frame);
