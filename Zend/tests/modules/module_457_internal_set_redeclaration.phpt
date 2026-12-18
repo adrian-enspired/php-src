@@ -1,12 +1,12 @@
 --TEST--
 Modules: internal(set) redeclaration vs protected(set)/private(set), hooks, nested modules
 --DESCRIPTION--
-Complements module_079/080. Runtime: a set hook on a same-module redeclaration, a global
-public(set) hooked override (which intercepts the module's own writes), and a global get-only
-override. Flagged: an internal(set) redeclaration in a nested module links, but writes from the
-declaring module (M) are then denied. Link time: protected(set)/private(set) <-> internal(set)
+Complements module_079/080. Runtime: a set hook on a same-module redeclaration, and on a
+same-module widening to public(set), which runs for the module's own writes too; a nested-module
+redeclaration keeps internal(set) internal to M. Link time: only M may widen internal(set) to
+public(set) (not a nested module, not outside code), protected(set)/private(set) <-> internal(set)
 pairs, a promoted constructor, and `internal protected(set)`, which is accepted and leaves only
-in-module subclasses able to write (spec gap).
+in-module subclasses able to write.
 --FILE--
 <?php
 module M {
@@ -15,13 +15,12 @@ module M {
         public function set(int $x) { $this->v = $x; return $this->v; }
     }
     public class SameHooked extends P { public internal(set) int $v = 1 { set => $value * 10; } }
+    public class Wide extends P { public int $v = 1 { set => $value * 100; } }
     public module N {
         public class Nested extends \M\P { public internal(set) int $v = 5; }
     }
     public function write(P $p, int $x) { $p->v = $x; return $p->v; }
 }
-class GHooked extends M\P { public int $v = 1 { set => $value * 100; } }
-class GVirtual extends M\P { public int $v { get => 42; } }
 
 function t(string $label, callable $f): void {
     try { $r = $f(); } catch (Error $e) { $r = $e->getMessage(); }
@@ -29,10 +28,11 @@ function t(string $label, callable $f): void {
 }
 t('same-module hooked, P::set(3)', fn() => (new M\SameHooked)->set(3));
 t('same-module hooked, outside write', function () { $o = new M\SameHooked; $o->v = 3; return $o->v; });
-t('global hooked public(set), P::set(3)', fn() => (new GHooked)->set(3));
-t('global hooked public(set), outside write', function () { $o = new GHooked; $o->v = 4; return $o->v; });
-t('global get-only virtual, read', fn() => (new GVirtual)->v);
-t('global get-only virtual, P::set(3)', fn() => (new GVirtual)->set(3));
+t('same-module widened, P::set(3)', fn() => (new M\Wide)->set(3));
+t('same-module widened, outside write', function () { $o = new M\Wide; $o->v = 4; return $o->v; });
+t('nested keeps internal(set), P::set(3)', fn() => (new M\N\Nested)->set(3));
+t('nested keeps internal(set), M\write()', fn() => M\write(new M\N\Nested, 4));
+t('nested keeps internal(set), outside write', function () { $o = new M\N\Nested; $o->v = 4; return $o->v; });
 
 function sub(string $code): string {
     $args = ' -d opcache.file_update_protection=0';
@@ -62,6 +62,9 @@ foreach ([
     'internal(set) -> protected(set), other' => $M . '} module O { public class C extends \M\P { public protected(set) int $v = 2; } } class_exists("O\\\\C");',
     'internal(set) -> protected(set), global'=> $M . '} class C extends M\P { public protected(set) int $v = 2; }',
     'internal(set) -> private(set), global'  => $M . '} class C extends M\P { public private(set) int $v = 2; }',
+    'global hooked public(set)'             => $M . '} class C extends M\P { public int $v = 1 { set => $value * 100; } }',
+    'global get-only virtual'               => $M . '} class C extends M\P { public int $v { get => 42; } }',
+    'nested widens to public(set)'          => $M . 'public module N { public class C extends \M\P { public int $v = 2; } } } class_exists("M\\\\N\\\\C");',
     'internal(set) hooked, other keeps internal(set)' => $M . '} module O { public class C extends \M\P { public internal(set) int $v = 1 { set => $value; } } } class_exists("O\\\\C");',
     'promoted internal(set) -> public, global' => 'module M { public class P { public function __construct(public internal(set) int $v = 1) {} } } class C extends M\P { public function __construct(public int $v = 3) {} } echo (new C)->v;',
     'promoted internal(set) -> protected(set), same' => 'module M { public class P { public function __construct(public internal(set) int $v = 1) {} } public class C extends P { public function __construct(public protected(set) int $v = 3) {} } } class_exists("M\\\\C");',
@@ -76,10 +79,11 @@ foreach ([
 --EXPECT--
 same-module hooked, P::set(3): 30
 same-module hooked, outside write: Cannot modify internal(set) property M\SameHooked::$v from global scope
-global hooked public(set), P::set(3): 300
-global hooked public(set), outside write: 400
-global get-only virtual, read: 42
-global get-only virtual, P::set(3): 42
+same-module widened, P::set(3): 300
+same-module widened, outside write: 400
+nested keeps internal(set), P::set(3): 3
+nested keeps internal(set), M\write(): 4
+nested keeps internal(set), outside write: Cannot modify internal(set) property M\N\Nested::$v from global scope
 -- redeclaration rules --
 protected(set) -> internal(set), same: FATAL: Cannot redeclare M\C::$v as internal(set): internal(set) may only override an internal(set) property (as in class M\P)
 private(set) -> internal(set), same: FATAL: Cannot override final property M\P::$v
@@ -88,10 +92,13 @@ internal(set) -> private(set), same: FATAL: Set access level of M\C::$v must be 
 internal(set) -> protected(set), other: FATAL: Set access level of O\C::$v must be public(set) or internal(set) (as in class M\P)
 internal(set) -> protected(set), global: FATAL: Set access level of C::$v must be public(set) or internal(set) (as in class M\P)
 internal(set) -> private(set), global: FATAL: Set access level of C::$v must be public(set) or internal(set) (as in class M\P)
+global hooked public(set): FATAL: Only module M may make internal(set) property M\P::$v public(set)
+global get-only virtual: FATAL: Only module M may make internal(set) property M\P::$v public(set)
+nested widens to public(set): FATAL: Only module M may make internal(set) property M\P::$v public(set)
 internal(set) hooked, other keeps internal(set): FATAL: Cannot override internal(set) property M\P::$v from outside its module
-promoted internal(set) -> public, global: 3
+promoted internal(set) -> public, global: FATAL: Only module M may make internal(set) property M\P::$v public(set)
 promoted internal(set) -> protected(set), same: FATAL: Set access level of M\C::$v must be public(set) or internal(set) (as in class M\P)
 internal read + protected(set) declares: ok
 internal read + private(set) declares: ok
-internal protected(set), outside subclass writes: FATAL: Cannot access internal module property C::$v from outside its module
-internal protected(set), module function writes: FATAL: Cannot modify protected(set) property M\P::$v from global scope
+internal protected(set), outside subclass writes: FATAL: Cannot access internal module property M\P::$v from outside its module
+internal protected(set), module function writes: FATAL: Cannot modify protected(set) property M\P::$v from function M\w()

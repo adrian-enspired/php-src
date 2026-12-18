@@ -1136,7 +1136,14 @@ method_body:
 
 property_head:
 		non_empty_member_modifiers optional_type_without_static
-			{ $$ = zend_member_head(ZEND_MODIFIER_TARGET_PROPERTY, $1, $2);
+			{
+			  if (!$2 && yychar == T_CASE && CG(last_internal_modifier)) {
+				CG(last_internal_modifier) = NULL;
+				zend_ast_destroy($1);
+				zend_throw_exception(zend_ce_compile_error, "Enum cases cannot be internal", 0);
+				YYERROR;
+			  }
+			  $$ = zend_member_head(ZEND_MODIFIER_TARGET_PROPERTY, $1, $2);
 			  if (!$$) { YYERROR; } }
 	|	T_VAR optional_type_without_static
 			{ $$ = zend_ast_create(ZEND_AST_PROP_GROUP, $2, NULL, NULL);

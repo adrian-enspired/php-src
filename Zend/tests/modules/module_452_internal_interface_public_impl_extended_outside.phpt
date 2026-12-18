@@ -3,9 +3,9 @@ Modules: a public class implementing an internal interface's internal method, ex
 --DESCRIPTION--
 A same-module public class implements an internal interface's internal method. A global subclass
 that does not override the method works, and the interface is observable through instanceof.
-Overriding the still-internal method from outside is sealed. Flagged: once a module class has
-widened the method to public, an outside subclass may override it, and the module's own
-dispatch through the internal interface then runs outside code.
+Overriding the still-internal method from outside is sealed. Once M itself has widened the method
+to public (only M may), it is an ordinary public method: an outside subclass may override it, and
+the module's own dispatch through the internal interface then runs the override.
 --FILE--
 <?php
 module M {

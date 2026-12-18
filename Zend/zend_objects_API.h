@@ -157,7 +157,7 @@ static zend_always_inline bool zend_check_method_accessible(const zend_function 
 		return false;
 	}
 	if (UNEXPECTED(fn->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
-	 && !zend_module_scope_or_caller_allows(fn->common.scope, scope)) {
+	 && !zend_module_scope_or_caller_allows(ZEND_MODULE_FN_HOME(fn), scope)) {
 		return false;
 	}
 

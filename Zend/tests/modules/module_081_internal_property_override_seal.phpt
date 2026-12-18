@@ -38,7 +38,7 @@ run('override keeping internal', 'module M { public class Base { internal int $v
 9
 9
 3
-Cannot access internal module property Ext::$w from outside its module
+Cannot access internal module property P\B::$w from outside its module
 -- seal --
 global-scope override: sealed
 other-module override: sealed

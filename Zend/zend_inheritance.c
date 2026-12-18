@@ -1117,6 +1117,17 @@ static void perform_delayable_implementation_check(
 #define ZEND_INHERITANCE_LAZY_CHILD_CLONE     (1<<0)
 #define ZEND_INHERITANCE_CHECK_SILENT         (1<<1) /* don't throw errors */
 #define ZEND_INHERITANCE_CHECK_PROTO          (1<<2) /* check method prototype (it might be already checked before) */
+
+static ZEND_COLD void zend_module_widening_error(const zend_class_entry *home, const char *what,
+		const zend_string *name, const char *suffix, const char *to)
+{
+	const char *mval = "";
+	size_t mlen = 0;
+	zend_module_owner_path_of(home, &mval, &mlen);
+	zend_error_noreturn(E_COMPILE_ERROR, "Only module %.*s may make %s %s::%s%s%s %s",
+		(int) mlen, mval, what, ZSTR_VAL(home->name),
+		suffix[0] == '$' ? "$" : "", ZSTR_VAL(name), suffix[0] == '$' ? "" : suffix, to);
+}
 #define ZEND_INHERITANCE_CHECK_VISIBILITY     (1<<3)
 #define ZEND_INHERITANCE_SET_CHILD_CHANGED    (1<<4)
 #define ZEND_INHERITANCE_SET_CHILD_PROTO      (1<<5)
@@ -1168,14 +1179,26 @@ static inheritance_status do_inheritance_check_on_method(
 	/* Sealed outside its module: an outside override could hijack the module's own $this->m()
 	 * calls. */
 	if ((flags & ZEND_INHERITANCE_CHECK_PROTO)
-	 && UNEXPECTED(parent->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
-	 && !zend_module_scope_allows(parent->common.scope, ce)) {
-		if (flags & ZEND_INHERITANCE_CHECK_SILENT) {
-			return INHERITANCE_ERROR;
+	 && UNEXPECTED(parent->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)) {
+		const zend_class_entry *home = ZEND_MODULE_FN_HOME(parent);
+		if (!zend_module_scope_allows(home, ce)) {
+			if (flags & ZEND_INHERITANCE_CHECK_SILENT) {
+				return INHERITANCE_ERROR;
+			}
+			zend_error_at_noreturn(E_COMPILE_ERROR, func_filename(child), func_lineno(child),
+				"Cannot %s internal method %s::%s() from outside its module",
+				(parent_flags & ZEND_ACC_ABSTRACT) ? "implement" : "override",
+				ZEND_FN_SCOPE_NAME(parent), ZSTR_VAL(child->common.function_name));
 		}
-		zend_error_at_noreturn(E_COMPILE_ERROR, func_filename(child), func_lineno(child),
-			"Cannot override internal method %s::%s() from outside its module",
-			ZEND_FN_SCOPE_NAME(parent), ZSTR_VAL(child->common.function_name));
+		if ((child->common.fn_flags & ZEND_ACC_PUBLIC)
+		 && !(child->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
+		 && !zend_module_scope_allows_exact(home, ce)) {
+			if (flags & ZEND_INHERITANCE_CHECK_SILENT) {
+				return INHERITANCE_ERROR;
+			}
+			CG(zend_lineno) = func_lineno(child);
+			zend_module_widening_error(home, "internal method", child->common.function_name, "()", "public");
+		}
 	}
 
 	child_flags	= child->common.fn_flags;
@@ -1235,15 +1258,17 @@ static inheritance_status do_inheritance_check_on_method(
 	/* Prevent derived classes from restricting access that was available in parent classes (except deriving from non-abstract ctors) */
 	if ((flags & ZEND_INHERITANCE_CHECK_VISIBILITY)
 			&& ((child_flags & ZEND_ACC_PPP_MASK) > (parent_flags & ZEND_ACC_PPP_MASK)
-			 || ((parent_flags & ZEND_ACC_PUBLIC)
-			  && (child->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
+			 || ((child->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
 			  && !(parent->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)))) {
 		if (flags & ZEND_INHERITANCE_CHECK_SILENT) {
 			return INHERITANCE_ERROR;
 		}
+		bool parent_internal = (parent->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL) != 0;
 		zend_error_at_noreturn(E_COMPILE_ERROR, func_filename(child), func_lineno(child),
 			"Access level to %pS::%pS() must be %s (as in class %pS)%s",
-			child->common.scope->name, child->common.function_name, zend_visibility_string(parent_flags), parent->common.scope->name, (parent_flags&ZEND_ACC_PUBLIC) ? "" : " or weaker");
+			child->common.scope->name, child->common.function_name,
+			parent_internal ? "internal" : zend_visibility_string(parent_flags), parent->common.scope->name,
+			(parent_flags & ZEND_ACC_PUBLIC) && !parent_internal ? "" : " or weaker");
 	}
 
 	if (flags & ZEND_INHERITANCE_CHECK_PROTO) {
@@ -1476,10 +1501,25 @@ static void do_inherit_property(zend_property_info *parent_info, zend_string *ke
 				parent_info->ce->name, key);
 		}
 		if (UNEXPECTED(parent_info->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-		 && !zend_module_scope_allows(parent_info->ce, ce)) {
-			zend_error_noreturn(E_COMPILE_ERROR,
-				"Cannot override internal property %s::$%s from outside its module",
-				ZSTR_VAL(parent_info->ce->name), ZSTR_VAL(key));
+		 && !(parent_info->flags & ZEND_ACC_PRIVATE)) {
+			const zend_class_entry *home = ZEND_MODULE_PROP_HOME(parent_info);
+			if (!zend_module_scope_allows(home, ce)) {
+				zend_error_noreturn(E_COMPILE_ERROR,
+					"Cannot %s internal property %s::$%s from outside its module",
+					(parent_info->flags & ZEND_ACC_ABSTRACT) ? "implement" : "override",
+					ZSTR_VAL(parent_info->ce->name), ZSTR_VAL(key));
+			}
+			if ((child_info->flags & ZEND_ACC_PUBLIC)
+			 && !(child_info->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER)
+			 && !zend_module_scope_allows_exact(home, ce)) {
+				zend_module_widening_error(home, "internal property", key, "$", "public");
+			}
+		}
+		if (UNEXPECTED((child_info->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER)
+		 && !(parent_info->flags & (ZEND_ACC_MODULE_INTERNAL_MEMBER | ZEND_ACC_PRIVATE)))) {
+			zend_error_noreturn(E_COMPILE_ERROR, "Access level to %pS::$%pS must be %s (as in class %pS)%s",
+				ce->name, key, zend_visibility_string(parent_info->flags), parent_info->ce->name,
+				(parent_info->flags & ZEND_ACC_PUBLIC) ? "" : " or weaker");
 		}
 		if (!(parent_info->flags & ZEND_ACC_PRIVATE)) {
 			if (!(parent_info->ce->ce_flags & ZEND_ACC_INTERFACE)) {
@@ -1511,11 +1551,17 @@ static void do_inherit_property(zend_property_info *parent_info, zend_string *ke
 							"override an internal(set) property (as in class %s)",
 							ZSTR_VAL(ce->name), ZSTR_VAL(key), ZSTR_VAL(parent_info->ce->name));
 					}
-					if (!zend_module_scope_allows(parent_info->ce, ce)) {
+					if (!zend_module_scope_allows(ZEND_MODULE_PROP_HOME(parent_info), ce)) {
 						zend_error_noreturn(E_COMPILE_ERROR,
 							"Cannot override internal(set) property %s::$%s from outside its module",
 							ZSTR_VAL(parent_info->ce->name), ZSTR_VAL(key));
 					}
+				} else if (parent_internal_set
+				 && !(child_info->flags & (ZEND_ACC_PROTECTED_SET | ZEND_ACC_PRIVATE_SET
+					| ZEND_ACC_MODULE_INTERNAL_MEMBER | ZEND_ACC_PROTECTED | ZEND_ACC_PRIVATE))
+				 && !zend_module_scope_allows_exact(ZEND_MODULE_PROP_HOME(parent_info), ce)) {
+					zend_module_widening_error(ZEND_MODULE_PROP_HOME(parent_info),
+						"internal(set) property", key, "$", "public(set)");
 				} else if (parent_internal_set
 				 && (child_info->flags & (ZEND_ACC_PROTECTED_SET | ZEND_ACC_PRIVATE_SET))) {
 					zend_error_noreturn(E_COMPILE_ERROR,
@@ -1545,7 +1591,10 @@ static void do_inherit_property(zend_property_info *parent_info, zend_string *ke
 			}
 
 			if (UNEXPECTED((child_info->flags & ZEND_ACC_PPP_MASK) > (parent_info->flags & ZEND_ACC_PPP_MASK))) {
-				zend_error_noreturn(E_COMPILE_ERROR, "Access level to %pS::$%pS must be %s (as in class %pS)%s", ce->name, key, zend_visibility_string(parent_info->flags), parent_info->ce->name, (parent_info->flags&ZEND_ACC_PUBLIC) ? "" : " or weaker");
+				bool parent_internal = (parent_info->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER) != 0;
+				zend_error_noreturn(E_COMPILE_ERROR, "Access level to %pS::$%pS must be %s (as in class %pS)%s", ce->name, key,
+					parent_internal ? "internal" : zend_visibility_string(parent_info->flags), parent_info->ce->name,
+					(parent_info->flags & ZEND_ACC_PUBLIC) && !parent_internal ? "" : " or weaker");
 			}
 			if (!(child_info->flags & ZEND_ACC_STATIC) && !(parent_info->flags & ZEND_ACC_VIRTUAL)) {
 				/* If we added hooks to the child property, we use the child's slot for
@@ -2167,13 +2216,30 @@ static bool do_inherit_constant_check(
 			parent_constant->ce->name, name);
 	}
 
-	if (UNEXPECTED((ZEND_CLASS_CONST_FLAGS(child_constant) & ZEND_ACC_PPP_MASK) > (ZEND_CLASS_CONST_FLAGS(parent_constant) & ZEND_ACC_PPP_MASK))) {
+	uint32_t parent_cflags = ZEND_CLASS_CONST_FLAGS(parent_constant);
+	uint32_t child_cflags = ZEND_CLASS_CONST_FLAGS(child_constant);
+	bool parent_internal = (parent_cflags & ZEND_ACC_MODULE_INTERNAL_MEMBER) != 0;
+	if (UNEXPECTED(parent_internal) && child_constant->ce == ce && parent_constant->ce != ce) {
+		const zend_class_entry *home = zend_module_const_home(parent_constant, name);
+		if (!zend_module_scope_allows(home, ce)) {
+			zend_error_noreturn(E_COMPILE_ERROR,
+				"Cannot override internal constant %s::%s from outside its module",
+				ZSTR_VAL(parent_constant->ce->name), ZSTR_VAL(name));
+		}
+		if ((child_cflags & ZEND_ACC_PUBLIC) && !(child_cflags & ZEND_ACC_MODULE_INTERNAL_MEMBER)
+		 && !zend_module_scope_allows_exact(home, ce)) {
+			zend_module_widening_error(home, "internal constant", name, "", "public");
+		}
+	}
+
+	if (UNEXPECTED((child_cflags & ZEND_ACC_PPP_MASK) > (parent_cflags & ZEND_ACC_PPP_MASK)
+	 || ((child_cflags & ZEND_ACC_MODULE_INTERNAL_MEMBER) && !parent_internal && !(parent_cflags & ZEND_ACC_PRIVATE)))) {
 		zend_error_noreturn(E_COMPILE_ERROR, "Access level to %pS::%pS must be %s (as in %s %pS)%s",
 			ce->name, name,
-			zend_visibility_string(ZEND_CLASS_CONST_FLAGS(parent_constant)),
+			parent_internal ? "internal" : zend_visibility_string(parent_cflags),
 			zend_get_object_type(parent_constant->ce),
 			parent_constant->ce->name,
-			(ZEND_CLASS_CONST_FLAGS(parent_constant) & ZEND_ACC_PUBLIC) ? "" : " or weaker"
+			(parent_cflags & ZEND_ACC_PUBLIC) && !parent_internal ? "" : " or weaker"
 		);
 	}
 

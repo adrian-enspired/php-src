@@ -2,10 +2,10 @@
 Modules: members redeclared internal (nested or other module) -- VM vs function JIT
 --DESCRIPTION--
 Nested modules count as inside M, so a class in M\N may redeclare M\P's internal or
-internal(set) member. The redeclaration re-homes the member to M\N, so M's own reads, writes and
-calls are then denied by the VM. Flagged: the function JIT binds $this->v in P (and $p->v for a
-P-typed parameter) to M\P's property info and allows the access. It does the same when another
-module narrows a public/protected property to internal. Methods are denied in every mode.
+internal(set) member. The redeclaration stays internal to M, so M's own reads, writes and calls
+reach it. Another module may not narrow a public/protected property to internal (a link error).
+Each scenario runs under every engine mode: the VM, the optimizer and the JIT must agree (the
+function JIT binds $this->v in P to M\P's property info).
 --FILE--
 <?php
 function modes(string $label, string $code): void {
@@ -37,33 +37,33 @@ modes('protected->internal prop in other module, P::get()', 'module M { public c
 modes('internal method, P::call() on nested child', 'module M { public class P { internal function f() { return "P"; } public function call() { return $this->f(); } } public module N { public class C extends \M\P { internal function f() { return "N"; } } } } echo (new M\N\C)->call();');
 ?>
 --EXPECT--
-P::set() on nested child [vm]: Cannot modify internal(set) property M\N\C::$v from scope M\N\C
-P::set() on nested child [opcache O0]: Cannot modify internal(set) property M\N\C::$v from scope M\N\C
-P::set() on nested child [opcache]: Cannot modify internal(set) property M\N\C::$v from scope M\N\C
-P::set() on nested child [jit tracing]: Cannot modify internal(set) property M\N\C::$v from scope M\N\C
+P::set() on nested child [vm]: 3
+P::set() on nested child [opcache O0]: 3
+P::set() on nested child [opcache]: 3
+P::set() on nested child [jit tracing]: 3
 P::set() on nested child [jit function]: 3
-M\write() on nested child [vm]: Cannot modify internal(set) property M\N\C::$v from global scope
-M\write() on nested child [opcache O0]: Cannot modify internal(set) property M\N\C::$v from global scope
-M\write() on nested child [opcache]: Cannot modify internal(set) property M\N\C::$v from global scope
-M\write() on nested child [jit tracing]: Cannot modify internal(set) property M\N\C::$v from global scope
-M\write() on nested child [jit function]: Cannot modify internal(set) property M\N\C::$v from global scope
-internal prop, P::get() on nested child [vm]: Cannot access internal module property M\N\C::$v from outside its module
-internal prop, P::get() on nested child [opcache O0]: Cannot access internal module property M\N\C::$v from outside its module
-internal prop, P::get() on nested child [opcache]: Cannot access internal module property M\N\C::$v from outside its module
-internal prop, P::get() on nested child [jit tracing]: Cannot access internal module property M\N\C::$v from outside its module
+M\write() on nested child [vm]: 3
+M\write() on nested child [opcache O0]: 3
+M\write() on nested child [opcache]: 3
+M\write() on nested child [jit tracing]: 3
+M\write() on nested child [jit function]: 3
+internal prop, P::get() on nested child [vm]: 5
+internal prop, P::get() on nested child [opcache O0]: 5
+internal prop, P::get() on nested child [opcache]: 5
+internal prop, P::get() on nested child [jit tracing]: 5
 internal prop, P::get() on nested child [jit function]: 5
-public->internal prop in other module, P::get() [vm]: Cannot access internal module property O\C::$v from outside its module
-public->internal prop in other module, P::get() [opcache O0]: Cannot access internal module property O\C::$v from outside its module
-public->internal prop in other module, P::get() [opcache]: Cannot access internal module property O\C::$v from outside its module
-public->internal prop in other module, P::get() [jit tracing]: Cannot access internal module property O\C::$v from outside its module
-public->internal prop in other module, P::get() [jit function]: 2
-protected->internal prop in other module, P::get() [vm]: Cannot access internal module property O\C::$v from outside its module
-protected->internal prop in other module, P::get() [opcache O0]: Cannot access internal module property O\C::$v from outside its module
-protected->internal prop in other module, P::get() [opcache]: Cannot access internal module property O\C::$v from outside its module
-protected->internal prop in other module, P::get() [jit tracing]: Cannot access internal module property O\C::$v from outside its module
-protected->internal prop in other module, P::get() [jit function]: 2
-internal method, P::call() on nested child [vm]: Cannot call internal method M\N\C::f() from outside its module
-internal method, P::call() on nested child [opcache O0]: Cannot call internal method M\N\C::f() from outside its module
-internal method, P::call() on nested child [opcache]: Cannot call internal method M\N\C::f() from outside its module
-internal method, P::call() on nested child [jit tracing]: Cannot call internal method M\N\C::f() from outside its module
-internal method, P::call() on nested child [jit function]: Cannot call internal method M\N\C::f() from outside its module
+public->internal prop in other module, P::get() [vm]: Access level to O\C::$v must be public (as in class M\P)
+public->internal prop in other module, P::get() [opcache O0]: Access level to O\C::$v must be public (as in class M\P)
+public->internal prop in other module, P::get() [opcache]: Access level to O\C::$v must be public (as in class M\P)
+public->internal prop in other module, P::get() [jit tracing]: Access level to O\C::$v must be public (as in class M\P)
+public->internal prop in other module, P::get() [jit function]: Access level to O\C::$v must be public (as in class M\P)
+protected->internal prop in other module, P::get() [vm]: Access level to O\C::$v must be protected (as in class M\P) or weaker
+protected->internal prop in other module, P::get() [opcache O0]: Access level to O\C::$v must be protected (as in class M\P) or weaker
+protected->internal prop in other module, P::get() [opcache]: Access level to O\C::$v must be protected (as in class M\P) or weaker
+protected->internal prop in other module, P::get() [jit tracing]: Access level to O\C::$v must be protected (as in class M\P) or weaker
+protected->internal prop in other module, P::get() [jit function]: Access level to O\C::$v must be protected (as in class M\P) or weaker
+internal method, P::call() on nested child [vm]: N
+internal method, P::call() on nested child [opcache O0]: N
+internal method, P::call() on nested child [opcache]: N
+internal method, P::call() on nested child [jit tracing]: N
+internal method, P::call() on nested child [jit function]: N

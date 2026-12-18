@@ -372,7 +372,7 @@ static ZEND_COLD zend_never_inline void zend_bad_property_access(const zend_prop
 {
 	if (property_info->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER) {
 		zend_throw_error(NULL, "Cannot access internal module property %pS::$%pS from outside its module",
-			ce->name, member);
+			property_info->ce->name, member);
 		return;
 	}
 	zend_throw_error(NULL, "Cannot access %s property %pS::$%pS", zend_visibility_string(property_info->flags), ce->name, member);
@@ -456,7 +456,9 @@ dynamic:
 	if (flags & (ZEND_ACC_CHANGED|ZEND_ACC_PRIVATE|ZEND_ACC_PROTECTED|ZEND_ACC_MODULE_INTERNAL_MEMBER)) {
 		const zend_class_entry *scope = get_fake_or_executed_scope();
 
-		if (UNEXPECTED(ZEND_MODULE_PROPERTY_HIDDEN(property_info, scope))) {
+		/* A private property of the calling scope that this shadows wins first (ZEND_ACC_CHANGED). */
+		bool hidden = ZEND_MODULE_PROPERTY_HIDDEN(property_info, scope);
+		if (UNEXPECTED(hidden) && !(flags & ZEND_ACC_CHANGED)) {
 			goto wrong;
 		}
 		if (property_info->ce != scope) {
@@ -471,6 +473,8 @@ dynamic:
 					property_info = p;
 					flags = property_info->flags;
 					goto found;
+				} else if (UNEXPECTED(hidden)) {
+					goto wrong;
 				} else if (flags & ZEND_ACC_PUBLIC) {
 					goto found;
 				}
@@ -555,7 +559,8 @@ dynamic:
 
 	if (flags & (ZEND_ACC_CHANGED|ZEND_ACC_PRIVATE|ZEND_ACC_PROTECTED|ZEND_ACC_MODULE_INTERNAL_MEMBER)) {
 		const zend_class_entry *scope = get_fake_or_executed_scope();
-		if (UNEXPECTED(ZEND_MODULE_PROPERTY_HIDDEN(property_info, scope))) {
+		bool hidden = ZEND_MODULE_PROPERTY_HIDDEN(property_info, scope);
+		if (UNEXPECTED(hidden) && !(flags & ZEND_ACC_CHANGED)) {
 			goto wrong;
 		}
 		if (property_info->ce != scope) {
@@ -566,6 +571,8 @@ dynamic:
 					property_info = p;
 					flags = property_info->flags;
 					goto found;
+				} else if (UNEXPECTED(hidden)) {
+					goto wrong;
 				} else if (flags & ZEND_ACC_PUBLIC) {
 					goto found;
 				}
@@ -655,7 +662,7 @@ ZEND_API bool ZEND_FASTCALL zend_asymmetric_property_has_set_access(const zend_p
 	ZEND_ASSERT(!(prop_info->flags & ZEND_ACC_PUBLIC_SET));
 	const zend_class_entry *scope = get_fake_or_executed_scope();
 	if (prop_info->flags & ZEND_ACC_MODULE_INTERNAL_SET) {
-		return zend_module_scope_or_caller_allows(prop_info->ce, scope);
+		return zend_module_scope_or_caller_allows(ZEND_MODULE_PROP_HOME(prop_info), scope);
 	}
 	if (prop_info->ce == scope) {
 		return true;
@@ -2252,9 +2259,17 @@ ZEND_API zend_function *zend_std_get_method(zend_object **obj_ptr, zend_string *
 		}
 	}
 
+	/* A private method of the calling scope that this shadows wins first. */
 	if (UNEXPECTED(fbc->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)) {
 		const zend_class_entry *scope = zend_get_executed_scope();
-		if (!zend_module_scope_or_caller_allows(fbc->common.scope, scope)) {
+		if (!zend_module_scope_or_caller_allows(ZEND_MODULE_FN_HOME(fbc), scope)) {
+			if ((fbc->common.fn_flags & ZEND_ACC_CHANGED) && scope && fbc->common.scope != scope) {
+				zend_function *updated_fbc = zend_get_parent_private_method(scope, zobj->ce, lc_method_name);
+				if (updated_fbc) {
+					fbc = updated_fbc;
+					goto exit;
+				}
+			}
 			if (zobj->ce->__call) {
 				fbc = zend_get_call_trampoline_func(zobj->ce->__call, method_name);
 			} else {

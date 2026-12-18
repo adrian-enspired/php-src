@@ -28,6 +28,8 @@ function ok(string $label, string $code): void {
 echo "-- reject --\n";
 bad('cross-module override', 'from outside its module',
     'module M { public class Base { public internal(set) int $v = 1; } } module N { public class Child extends \\M\\Base { public internal(set) int $v = 1; } } class_exists("N\\\\Child");');
+bad('cross-module widen', 'Only module M may make internal(set) property M\\Base::$v public(set)',
+    'module M { public class Base { public internal(set) int $v = 1; } } module N { public class Child extends \\M\\Base { public int $v = 1; } } class_exists("N\\\\Child");');
 bad('public parent -> internal(set)', 'may only override an internal(set)',
     'class Base { public int $v = 1; } module M { public class Child extends \Base { public internal(set) int $v = 1; } } class_exists("M\\\\Child");');
 bad('narrow to private(set)', 'must be public(set) or internal(set)',
@@ -42,12 +44,12 @@ bad('public trait carrier', 'declares an internal(set) property',
 echo "-- allow --\n";
 ok('same-module keep',        'module M { public class Base { public internal(set) int $v = 1; } public class Child extends Base { public internal(set) int $v = 1; } } class_exists("M\\\\Child");');
 ok('same-module widen (set)', 'module M { public class Base { public internal(set) int $v = 1; } public class Child extends Base { public public(set) int $v = 1; } } class_exists("M\\\\Child");');
-ok('cross-module widen',      'module M { public class Base { public internal(set) int $v = 1; } } module N { public class Child extends \\M\\Base { public int $v = 1; } } class_exists("N\\\\Child");');
 ok('internal trait carrier',  'module M { internal trait T { public internal(set) int $x = 0; } public class U { use T; } } class_exists("M\\\\U");');
 ?>
 --EXPECT--
 -- reject --
 cross-module override: rejected
+cross-module widen: rejected
 public parent -> internal(set): rejected
 narrow to private(set): rejected
 static internal(set): rejected
@@ -56,5 +58,4 @@ public trait carrier: rejected
 -- allow --
 same-module keep: ok
 same-module widen (set): ok
-cross-module widen: ok
 internal trait carrier: ok

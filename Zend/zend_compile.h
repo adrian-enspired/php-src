@@ -470,9 +470,16 @@ typedef struct _zend_oparray_context {
 
 #define ZEND_ACC2_MODULE_GATED ZEND_ACC2_MODULE_MEMBER
 
+/* An internal member belongs to the module of its root declaration (the prototype's class). */
+#define ZEND_MODULE_PROP_HOME(pi) ((pi)->prototype ? (pi)->prototype->ce : (pi)->ce)
+#define ZEND_MODULE_FN_HOME(fn) \
+	(((fn)->common.prototype \
+	  && ((fn)->common.prototype->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)) \
+	 ? (fn)->common.prototype->common.scope : (fn)->common.scope)
+
 #define ZEND_MODULE_PROPERTY_HIDDEN(pi, scope) ( \
 	UNEXPECTED((pi)->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER) \
-	&& !zend_module_scope_or_caller_allows((pi)->ce, (scope)))
+	&& !zend_module_scope_or_caller_allows(ZEND_MODULE_PROP_HOME(pi), (scope)))
 
 /* Class slots are shared per op_array and trusted without re-gating: an ungated fill must not
  * cache a deniable class. */

@@ -2,12 +2,10 @@
 Modules: private parent member redeclared internal outside the module -- VM vs optimizer vs JIT
 --DESCRIPTION--
 P::call() runs $this->priv() from P's scope. PHP resolves the calling scope's private member
-before the child's redeclaration, so P::priv is expected (compare the vanilla row). Each scenario
-runs in a child process under every engine mode, regardless of this test's own settings.
-Flagged: when the child redeclares the member as internal in a module that P's module cannot
-reach, the VM applies the internal gate before private-shadow resolution and throws. The
-optimizer (method) and the function JIT (property) bind P's private member statically and
-succeed. The outcome depends on the engine mode.
+before the child's redeclaration, so P::priv is expected (compare the vanilla row), also when the
+child redeclares the member as internal in a module P's module can't reach. Each scenario runs in
+a child process under every engine mode, regardless of this test's own settings: the VM, the
+optimizer and the JIT must agree.
 --FILE--
 <?php
 function modes(string $label, string $code): void {
@@ -46,18 +44,18 @@ private->internal, same module [opcache O0]: P::priv
 private->internal, same module [opcache]: P::priv
 private->internal, same module [jit tracing]: P::priv
 private->internal, same module [jit function]: P::priv
-private->internal, other module [vm]: Cannot call internal method O\C::priv() from outside its module
-private->internal, other module [opcache O0]: Cannot call internal method O\C::priv() from outside its module
+private->internal, other module [vm]: P::priv
+private->internal, other module [opcache O0]: P::priv
 private->internal, other module [opcache]: P::priv
 private->internal, other module [jit tracing]: P::priv
 private->internal, other module [jit function]: P::priv
-private->internal, nested module [vm]: Cannot call internal method M\N\C::priv() from outside its module
-private->internal, nested module [opcache O0]: Cannot call internal method M\N\C::priv() from outside its module
+private->internal, nested module [vm]: P::priv
+private->internal, nested module [opcache O0]: P::priv
 private->internal, nested module [opcache]: P::priv
 private->internal, nested module [jit tracing]: P::priv
 private->internal, nested module [jit function]: P::priv
-property private->internal, other module [vm]: Cannot access internal module property O\C::$v from outside its module
-property private->internal, other module [opcache O0]: Cannot access internal module property O\C::$v from outside its module
-property private->internal, other module [opcache]: Cannot access internal module property O\C::$v from outside its module
-property private->internal, other module [jit tracing]: Cannot access internal module property O\C::$v from outside its module
+property private->internal, other module [vm]: 1
+property private->internal, other module [opcache O0]: 1
+property private->internal, other module [opcache]: 1
+property private->internal, other module [jit tracing]: 1
 property private->internal, other module [jit function]: 1

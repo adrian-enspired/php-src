@@ -968,6 +968,20 @@ ZEND_API zend_never_inline ZEND_COLD void ZEND_FASTCALL zend_asymmetric_visibili
 		}
 	}
 
+	if (!EG(fake_scope) && EG(current_execute_data)) {
+		const zend_function *func = EG(current_execute_data)->func;
+		const char *mval;
+		size_t mlen;
+		if (func && func->common.scope && zend_module_owner_path_of(func->common.scope, &mval, &mlen)) {
+			scope = func->common.scope;
+		} else if (func && !func->common.scope && func->common.function_name
+		 && (func->common.fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER)) {
+			zend_throw_error(NULL, "Cannot %s %s property %pS::$%pS from function %pS()",
+				operation, visibility, prop_info->ce->name, prop_info->name, func->common.function_name);
+			return;
+		}
+	}
+
 	zend_throw_error(NULL, "Cannot %s %s property %pS::$%pS from %s%pS",
 		operation,
 		visibility,

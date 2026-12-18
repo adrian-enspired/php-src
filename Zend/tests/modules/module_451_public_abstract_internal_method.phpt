@@ -2,10 +2,10 @@
 Modules: a public abstract class with an internal abstract method/hook: who may extend it, and where it fails
 --DESCRIPTION--
 `internal abstract function g();` and `internal abstract int $p { get; }` on a public abstract
-class. Same and nested modules may implement them. Other modules and global code fail when the
-subclass is linked ("Cannot override internal ..."); an outside abstract subclass links.
-Flagged: an internal override in a nested module links, but the parent's own (module M) call
-of it is then denied at runtime.
+class. The same module may implement them, internal or public; a nested module only as internal
+(only M may make them public), and the parent's own (module M) code then reaches the override.
+Other modules and global code fail when the subclass is linked ("Cannot override internal ...");
+an outside abstract subclass links.
 --FILE--
 <?php
 function sub(string $code): string {
@@ -64,19 +64,19 @@ declared
 C
 CC
 -- method: (ii) nested module --
-N
-linked / FATAL: Cannot call internal method M\N\C::g() from outside its module
+FATAL: Only module M may make internal method M\A::g() public
+linkedN
 -- method: (iii) other module --
-FATAL: Cannot override internal method M\A::g() from outside its module
-FATAL: Cannot override internal method M\A::g() from outside its module
+FATAL: Cannot implement internal method M\A::g() from outside its module
+FATAL: Cannot implement internal method M\A::g() from outside its module
 -- method: (iv) global --
-FATAL: Cannot override internal method M\A::g() from outside its module
+FATAL: Cannot implement internal method M\A::g() from outside its module
 FATAL: Class C contains 1 abstract method and must therefore be declared abstract or implement the remaining method (M\A::g)
 abstract ok
 -- hook --
 declared
 7
 88
-linked / FATAL: Cannot access internal module property M\N\C::$p from outside its module
-FATAL: Cannot override internal property M\A::$p from outside its module
-FATAL: Cannot override internal property M\A::$p from outside its module
+linked9
+FATAL: Cannot implement internal property M\A::$p from outside its module
+FATAL: Cannot implement internal property M\A::$p from outside its module

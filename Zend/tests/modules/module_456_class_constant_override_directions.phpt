@@ -2,12 +2,9 @@
 Modules: class constant visibility override pairs involving internal, by subclass location
 --DESCRIPTION--
 Matrix of parent -> child visibility for class constants. Each row shows static::K read by the
-parent, then the outside read of C::K. Flagged rows:
-- Internal constants are not sealed: internal -> public and internal -> internal are accepted
-  from other modules and global code, unlike internal methods and properties.
-- public -> internal is accepted (methods reject it; PHP rejects public -> protected for
-  constants).
-- internal -> protected/private report "must be public".
+parent, then the outside read of C::K. Same rules as for methods and properties (module_453/455):
+no narrowing to or from internal, sealed outside M, widened to public only by M, and a nested
+internal redeclaration stays internal to M.
 --FILE--
 <?php
 function sub(string $code): string {
@@ -57,31 +54,31 @@ echo "-- inherited (not redeclared) internal const, read via the global child --
 echo sub('module M { public class P { internal const K = 1; } } class C extends M\P {} echo C::K;'), "\n";
 ?>
 --EXPECT--
-protected -> internal  same   : 2  Cannot access internal module constant M\C::K from outside its module
-protected -> internal  nested : FATAL: Cannot access internal module constant M\N\C::K from outside its module
-protected -> internal  other  : FATAL: Cannot access internal module constant O\C::K from outside its module
-internal  -> protected same   : FATAL: Access level to M\C::K must be public (as in class M\P)
-internal  -> protected nested : FATAL: Access level to M\N\C::K must be public (as in class M\P)
-internal  -> protected other  : FATAL: Access level to O\C::K must be public (as in class M\P)
-internal  -> protected global : FATAL: Access level to C::K must be public (as in class M\P)
+protected -> internal  same   : FATAL: Access level to M\C::K must be protected (as in class M\P) or weaker
+protected -> internal  nested : FATAL: Access level to M\N\C::K must be protected (as in class M\P) or weaker
+protected -> internal  other  : FATAL: Access level to O\C::K must be protected (as in class M\P) or weaker
+internal  -> protected same   : FATAL: Access level to M\C::K must be internal (as in class M\P) or weaker
+internal  -> protected nested : FATAL: Access level to M\N\C::K must be internal (as in class M\P) or weaker
+internal  -> protected other  : FATAL: Cannot override internal constant M\P::K from outside its module
+internal  -> protected global : FATAL: Cannot override internal constant M\P::K from outside its module
 private   -> internal  same   : 2  Cannot access internal module constant M\C::K from outside its module
 private   -> internal  nested : FATAL: Cannot access internal module constant M\N\C::K from outside its module
 private   -> internal  other  : FATAL: Cannot access internal module constant O\C::K from outside its module
-internal  -> private   same   : FATAL: Access level to M\C::K must be public (as in class M\P)
-internal  -> private   nested : FATAL: Access level to M\N\C::K must be public (as in class M\P)
-internal  -> private   other  : FATAL: Access level to O\C::K must be public (as in class M\P)
-internal  -> private   global : FATAL: Access level to C::K must be public (as in class M\P)
+internal  -> private   same   : FATAL: Access level to M\C::K must be internal (as in class M\P) or weaker
+internal  -> private   nested : FATAL: Access level to M\N\C::K must be internal (as in class M\P) or weaker
+internal  -> private   other  : FATAL: Cannot override internal constant M\P::K from outside its module
+internal  -> private   global : FATAL: Cannot override internal constant M\P::K from outside its module
 internal  -> public    same   : 2 2
-internal  -> public    nested : 2 2
-internal  -> public    other  : 2 2
-internal  -> public    global : 2 2
-public    -> internal  same   : 2  Cannot access internal module constant M\C::K from outside its module
-public    -> internal  nested : FATAL: Cannot access internal module constant M\N\C::K from outside its module
-public    -> internal  other  : FATAL: Cannot access internal module constant O\C::K from outside its module
+internal  -> public    nested : FATAL: Only module M may make internal constant M\P::K public
+internal  -> public    other  : FATAL: Cannot override internal constant M\P::K from outside its module
+internal  -> public    global : FATAL: Cannot override internal constant M\P::K from outside its module
+public    -> internal  same   : FATAL: Access level to M\C::K must be public (as in class M\P)
+public    -> internal  nested : FATAL: Access level to M\N\C::K must be public (as in class M\P)
+public    -> internal  other  : FATAL: Access level to O\C::K must be public (as in class M\P)
 internal  -> internal  same   : 2  Cannot access internal module constant M\C::K from outside its module
-internal  -> internal  nested : FATAL: Cannot access internal module constant M\N\C::K from outside its module
-internal  -> internal  other  : FATAL: Cannot access internal module constant O\C::K from outside its module
+internal  -> internal  nested : 2  Cannot access internal module constant M\N\C::K from outside its module
+internal  -> internal  other  : FATAL: Cannot override internal constant M\P::K from outside its module
 -- final internal const --
 FATAL: C::K cannot override final constant M\P::K
 -- inherited (not redeclared) internal const, read via the global child --
-FATAL: Cannot access internal module constant C::K from outside its module
+FATAL: Cannot access internal module constant M\P::K from outside its module

@@ -251,12 +251,62 @@ ZEND_API zend_constant *_zend_get_special_const(const char *name, size_t len) /*
 }
 /* }}} */
 
+static const zend_class_constant *zend_module_const_redeclared(const zend_class_entry *ce, zend_string *name)
+{
+	if (ce->parent) {
+		const zend_class_constant *pc = zend_hash_find_ptr(&ce->parent->constants_table, name);
+		if (pc && (ZEND_CLASS_CONST_FLAGS(pc) & ZEND_ACC_MODULE_INTERNAL_MEMBER)) {
+			return pc;
+		}
+	}
+	for (uint32_t i = 0; i < ce->num_interfaces; i++) {
+		const zend_class_constant *ic = zend_hash_find_ptr(&ce->interfaces[i]->constants_table, name);
+		if (ic && ic->ce != ce && (ZEND_CLASS_CONST_FLAGS(ic) & ZEND_ACC_MODULE_INTERNAL_MEMBER)) {
+			return ic;
+		}
+	}
+	return NULL;
+}
+
+ZEND_API const zend_class_entry *zend_module_const_home(const zend_class_constant *c, zend_string *name)
+{
+	const zend_class_constant *root = c, *up;
+	while ((up = zend_module_const_redeclared(root->ce, name)) != NULL && up != root) {
+		root = up;
+	}
+	return root->ce;
+}
+
+static bool zend_module_const_allows(const zend_class_constant *c, const zend_class_entry *scope)
+{
+	if (EXPECTED(zend_module_scope_or_caller_allows(c->ce, scope))) {
+		return true;
+	}
+	const zend_class_entry *ce = c->ce;
+	if (!(ce->ce_flags & ZEND_ACC_LINKED) || (!ce->parent && !ce->num_interfaces)) {
+		return false;
+	}
+	zend_string *name = NULL, *key;
+	const zend_class_constant *cc;
+	ZEND_HASH_MAP_FOREACH_STR_KEY_PTR(&ce->constants_table, key, cc) {
+		if (cc == c) {
+			name = key;
+			break;
+		}
+	} ZEND_HASH_FOREACH_END();
+	if (!name) {
+		return false;
+	}
+	const zend_class_entry *home = zend_module_const_home(c, name);
+	return home != ce && zend_module_scope_or_caller_allows(home, scope);
+}
+
 ZEND_API bool zend_verify_const_access(const zend_class_constant *c, const zend_class_entry *scope) /* {{{ */
 {
 	if (EXPECTED(ZEND_MEMBER_UNRESTRICTED(ZEND_CLASS_CONST_FLAGS(c)))) {
 		return 1;
 	} else if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL_MEMBER) {
-		return zend_module_scope_or_caller_allows(c->ce, scope);
+		return zend_module_const_allows(c, scope);
 	} else if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_PRIVATE) {
 		return (c->ce == scope);
 	} else {
@@ -270,7 +320,7 @@ ZEND_API ZEND_COLD void zend_bad_class_constant_access(const zend_class_constant
 {
 	if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL_MEMBER) {
 		zend_throw_error(NULL, "Cannot access internal module constant %pS::%pS from outside its module",
-			class_name, constant_name);
+			c->ce->name, constant_name);
 	} else {
 		zend_throw_error(NULL, "Cannot access %s constant %pS::%pS",
 			zend_visibility_string(ZEND_CLASS_CONST_FLAGS(c)), class_name, constant_name);
