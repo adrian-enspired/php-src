@@ -122,6 +122,9 @@ typedef struct _zend_file_context {
 	/* Not found by name without execution (opcache_compile_file()): only under its RTD key. */
 	zend_class_entry *module_backing_ce;
 	bool in_module_block;
+	uint32_t module_decl_slot;
+	uint32_t module_decl_slots_end;
+	zend_array *module_block_roster;
 
 	HashTable *imports;
 	HashTable *imports_function;
@@ -175,6 +178,13 @@ ZEND_API zend_php_module *zend_lookup_module_str(const char *name, size_t len);
 ZEND_API bool zend_module_claims_internal(const zend_php_module *m, zend_string *name, uint32_t kind);
 ZEND_API void zend_declare_module_runtime(zend_string *name, HashTable *members);
 ZEND_API void zend_module_autoload_probe_reset(void);
+ZEND_API void zend_module_pend_class(zend_string *lc_name, zend_string *rtd_key);
+ZEND_API zend_class_entry *zend_module_bind_pending_class(zend_string *lc_name);
+ZEND_API void zend_module_check_pending_class_clash(zend_string *lc_name, const zend_string *name);
+ZEND_API void zend_module_bind_pending_classes_of(const zend_class_entry *bce);
+ZEND_API void zend_module_preload_bind_pending_classes(void);
+ZEND_API void zend_module_check_const_clash(zend_string *key, const zend_string *name);
+ZEND_API void zend_module_check_claims_free(zend_string *lc_module);
 ZEND_API void zend_declare_module_member_alias_runtime(zend_string *alias, zend_string *canonical);
 ZEND_API bool zend_module_scope_allows(const zend_class_entry *member_ce, const zend_class_entry *scope);
 /* Exact module only: trait use re-homes members into the using class. */

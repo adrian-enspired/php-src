@@ -36,7 +36,7 @@ function run(string $code): string {
 
 echo "--\n";
 echo run('module M { internal trait T { public function p(){ return "p"; } } } class Outside { use M\T; } echo "LEAK";'), "\n";
-echo run('module M { internal trait T { public function p(){ return "p"; } } } module N { public class U { use \M\T; } } echo "LEAK";'), "\n";
+echo run('module M { internal trait T { public function p(){ return "p"; } } } module N { public class U { use \M\T; } } class_exists("N\\\\U"); echo "LEAK";'), "\n";
 echo run('module M { public trait T { public function a(){} internal function b(){} } } echo "LEAK";'), "\n";
 echo run('module M { public trait T { public int $x = 1; internal int $y = 2; } } echo "LEAK";'), "\n";
 echo run('module M { trait T { internal function b(){} } } echo "LEAK";'), "\n";

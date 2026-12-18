@@ -26,7 +26,7 @@ Thing: true public loaded=false
 Sub\Other: true internal loaded=false
 Other: true internal loaded=false
 M\Other: true internal loaded=false
-Here: true public loaded=true
+Here: true public loaded=false
 Nested: true internal loaded=false
 Nope: false  Symbol "Nope" is not a member of module "M"
 Thing loaded=true

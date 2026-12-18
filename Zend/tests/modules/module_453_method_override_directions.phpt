@@ -1,0 +1,112 @@
+--TEST--
+Modules: method visibility override pairs involving internal (instance and static), by subclass location
+--DESCRIPTION--
+Matrix of parent -> child visibility for methods: protected/private/public <-> internal, plus
+internal -> internal, with the subclass in the same module, a nested module, another module, or
+global code. Each row shows which f() the parent's own call reaches, or the error. Flagged
+rows:
+- protected -> internal is accepted anywhere, and the parent's own call then fails outside
+  the child's module. PHP rejects the analogous protected -> private.
+- internal -> protected/private reports "must be public", but internal -> internal is accepted.
+- internal -> internal in a nested module links, then the parent module's call is denied.
+- private -> internal (instance) outside the module denies the parent's own private call.
+  VM-only result; the optimizer disagrees (module_459).
+--FILE--
+<?php
+function sub(string $code): string {
+    $args = ' -d opcache.file_update_protection=0 -d opcache.optimization_level=0 -d opcache.jit=disable';
+    foreach (['opcache.enable', 'opcache.enable_cli', 'opcache.file_cache', 'opcache.file_cache_only'] as $k) {
+        $v = ini_get($k);
+        if ($v !== false && $v !== '') $args .= ' -d ' . escapeshellarg("$k=$v");
+    }
+    $t = tempnam(sys_get_temp_dir(), 'm45');
+    file_put_contents("$t.php", "<?php\n" . $code);
+    $out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -n' . $args . ' ' . escapeshellarg("$t.php") . ' 2>&1');
+    @unlink("$t.php"); @unlink($t);
+    $out = preg_replace('~ in /\S+?(?:\(\d+\) : eval\(\)\'d code)?(?: on line \d+|:\d+)~', '', $out);
+    if (preg_match('/^(.*?)(?:PHP )?Fatal error: (?:Uncaught Error: )?([^\n]*)/s', $out, $m)) {
+        return (trim($m[1]) !== '' ? trim($m[1]) . ' / ' : '') . 'FATAL: ' . $m[2];
+    }
+    return trim($out);
+}
+
+function pair(string $p, string $c, string $where, bool $static): string {
+    $s = $static ? 'static ' : '';
+    $call = $static ? 'return static::f();' : 'return $this->f();';
+    $P = "public class P { $p {$s}function f() { return 'P'; } public {$s}function call() { $call } }";
+    $C = "{$c} {$s}function f() { return 'C'; }";
+    $run = fn(string $cls) => $static ? "echo $cls::call();" : "echo (new $cls)->call();";
+    return sub(match ($where) {
+        'same'   => "module M { $P public class C extends P { $C } } " . $run('M\C'),
+        'nested' => "module M { $P public module N { public class C extends \\M\\P { $C } } } " . $run('M\N\C'),
+        'other'  => "module M { $P } module O { public class C extends \\M\\P { $C } } " . $run('O\C'),
+        'global' => "module M { $P } class C extends M\\P { $C } " . $run('C'),
+    });
+}
+
+foreach ([false, true] as $static) {
+    echo $static ? "== static methods ==\n" : "== instance methods ==\n";
+    foreach ([
+        ['protected', 'internal'], ['internal', 'protected'],
+        ['private', 'internal'],   ['internal', 'private'],
+        ['internal', 'public'],    ['public', 'internal'],
+        ['internal', 'internal'],
+    ] as [$p, $c]) {
+        foreach (['same', 'nested', 'other', 'global'] as $where) {
+            if ($c === 'internal' && $where === 'global') continue;
+            printf("%-9s -> %-9s %-6s : %s\n", $p, $c, $where, pair($p, $c, $where, $static));
+        }
+    }
+}
+?>
+--EXPECT--
+== instance methods ==
+protected -> internal  same   : C
+protected -> internal  nested : FATAL: Cannot call internal method M\N\C::f() from outside its module
+protected -> internal  other  : FATAL: Cannot call internal method O\C::f() from outside its module
+internal  -> protected same   : FATAL: Access level to M\C::f() must be public (as in class M\P)
+internal  -> protected nested : FATAL: Access level to M\N\C::f() must be public (as in class M\P)
+internal  -> protected other  : FATAL: Cannot override internal method M\P::f() from outside its module
+internal  -> protected global : FATAL: Cannot override internal method M\P::f() from outside its module
+private   -> internal  same   : P
+private   -> internal  nested : FATAL: Cannot call internal method M\N\C::f() from outside its module
+private   -> internal  other  : FATAL: Cannot call internal method O\C::f() from outside its module
+internal  -> private   same   : FATAL: Access level to M\C::f() must be public (as in class M\P)
+internal  -> private   nested : FATAL: Access level to M\N\C::f() must be public (as in class M\P)
+internal  -> private   other  : FATAL: Cannot override internal method M\P::f() from outside its module
+internal  -> private   global : FATAL: Cannot override internal method M\P::f() from outside its module
+internal  -> public    same   : C
+internal  -> public    nested : C
+internal  -> public    other  : FATAL: Cannot override internal method M\P::f() from outside its module
+internal  -> public    global : FATAL: Cannot override internal method M\P::f() from outside its module
+public    -> internal  same   : FATAL: Access level to M\C::f() must be public (as in class M\P)
+public    -> internal  nested : FATAL: Access level to M\N\C::f() must be public (as in class M\P)
+public    -> internal  other  : FATAL: Access level to O\C::f() must be public (as in class M\P)
+internal  -> internal  same   : C
+internal  -> internal  nested : FATAL: Cannot call internal method M\N\C::f() from outside its module
+internal  -> internal  other  : FATAL: Cannot override internal method M\P::f() from outside its module
+== static methods ==
+protected -> internal  same   : C
+protected -> internal  nested : FATAL: Cannot call internal method M\N\C::f() from outside its module
+protected -> internal  other  : FATAL: Cannot call internal method O\C::f() from outside its module
+internal  -> protected same   : FATAL: Access level to M\C::f() must be public (as in class M\P)
+internal  -> protected nested : FATAL: Access level to M\N\C::f() must be public (as in class M\P)
+internal  -> protected other  : FATAL: Cannot override internal method M\P::f() from outside its module
+internal  -> protected global : FATAL: Cannot override internal method M\P::f() from outside its module
+private   -> internal  same   : C
+private   -> internal  nested : FATAL: Cannot call internal method M\N\C::f() from outside its module
+private   -> internal  other  : FATAL: Cannot call internal method O\C::f() from outside its module
+internal  -> private   same   : FATAL: Access level to M\C::f() must be public (as in class M\P)
+internal  -> private   nested : FATAL: Access level to M\N\C::f() must be public (as in class M\P)
+internal  -> private   other  : FATAL: Cannot override internal method M\P::f() from outside its module
+internal  -> private   global : FATAL: Cannot override internal method M\P::f() from outside its module
+internal  -> public    same   : C
+internal  -> public    nested : C
+internal  -> public    other  : FATAL: Cannot override internal method M\P::f() from outside its module
+internal  -> public    global : FATAL: Cannot override internal method M\P::f() from outside its module
+public    -> internal  same   : FATAL: Access level to M\C::f() must be public (as in class M\P)
+public    -> internal  nested : FATAL: Access level to M\N\C::f() must be public (as in class M\P)
+public    -> internal  other  : FATAL: Access level to O\C::f() must be public (as in class M\P)
+internal  -> internal  same   : C
+internal  -> internal  nested : FATAL: Cannot call internal method M\N\C::f() from outside its module
+internal  -> internal  other  : FATAL: Cannot override internal method M\P::f() from outside its module

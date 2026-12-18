@@ -219,6 +219,9 @@ static zend_always_inline void _zend_accel_class_hash_copy(HashTable *target, co
 			}
 		} else {
 			zend_class_entry *ce = Z_PTR(p->val);
+			if (UNEXPECTED(EG(module_pending_classes)) && ZSTR_VAL(p->key)[0]) {
+				zend_module_check_pending_class_clash(p->key, ce->name);
+			}
 			_zend_hash_append_ptr_ex(target, p->key, Z_PTR(p->val), 1);
 			if ((ce->ce_flags & ZEND_ACC_LINKED) && ZSTR_VAL(p->key)[0]) {
 				if (ZSTR_HAS_CE_CACHE(ce->name)) {

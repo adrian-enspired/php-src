@@ -48,4 +48,4 @@ literal: 1
 inside: [2,2]
 getConstants: C,Sub\K,Sub\J
 CC: public, K2: internal
-Cannot register module member name "N\D" for "N\C": a constant with that name already exists
+Cannot declare "N\D": module "N" claims it, and this declaration is not a module member

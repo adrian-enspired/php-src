@@ -211,6 +211,7 @@ struct _zend_executor_globals {
 	HashTable *module_probe_misses;
 	HashTable *module_const_owners;
 	HashTable *module_resolved;
+	HashTable *module_pending_classes;
 
 	zval          *vm_stack_top;
 	zval          *vm_stack_end;

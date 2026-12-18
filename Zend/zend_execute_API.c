@@ -148,6 +148,7 @@ void init_executor(void) /* {{{ */
 	EG(module_probe_misses) = NULL;
 	EG(module_const_owners) = NULL;
 	EG(module_resolved) = NULL;
+	EG(module_pending_classes) = NULL;
 
 	EG(error_handling) = EH_NORMAL;
 	EG(flags) = EG_FLAGS_INITIAL;
@@ -490,6 +491,11 @@ void shutdown_executor(void) /* {{{ */
 		zend_hash_destroy(EG(module_resolved));
 		efree(EG(module_resolved));
 		EG(module_resolved) = NULL;
+	}
+	if (EG(module_pending_classes)) {
+		zend_hash_destroy(EG(module_pending_classes));
+		efree(EG(module_pending_classes));
+		EG(module_pending_classes) = NULL;
 	}
 	if (EG(module_const_owners)) {
 		zend_hash_destroy(EG(module_const_owners));
@@ -1315,6 +1321,180 @@ ZEND_API void zend_module_autoload_probe_reset(void)
 	}
 }
 
+static zend_string *zend_module_owner_name(const zend_class_entry *ce)
+{
+	return zend_string_init(ZSTR_VAL(ce->name), ce->module_len, 0);
+}
+
+ZEND_API void zend_module_pend_class(zend_string *lc_name, zend_string *rtd_key)
+{
+	zval *rtd = zend_hash_find(EG(class_table), rtd_key);
+	if (!rtd) {
+		return;
+	}
+	zend_class_entry *existing = zend_hash_find_ptr(EG(class_table), lc_name);
+	if (existing) {
+		zend_class_entry *member = Z_PTR_P(rtd);
+		if ((existing->ce_flags2 & ZEND_ACC2_MODULE_MEMBER)
+		 && existing->module_len == member->module_len
+		 && zend_binary_strncasecmp(ZSTR_VAL(existing->name), existing->module_len,
+				ZSTR_VAL(member->name), member->module_len, member->module_len) == 0) {
+			zend_class_redeclaration_error(E_COMPILE_ERROR, existing);
+		}
+		zend_error_noreturn(E_COMPILE_ERROR,
+			"Claimed symbol \"%s\" exists, but is not a module member", ZSTR_VAL(member->name));
+	}
+	if (!EG(module_pending_classes)) {
+		EG(module_pending_classes) = emalloc(sizeof(HashTable));
+		zend_hash_init(EG(module_pending_classes), 8, NULL, ZVAL_PTR_DTOR, 0);
+	}
+	zval zv;
+	ZVAL_STR_COPY(&zv, rtd_key);
+	zend_hash_update(EG(module_pending_classes), lc_name, &zv);
+}
+
+/* On link failure it stays pending and the next lookup retries. The caller guards re-entry. */
+ZEND_API zend_class_entry *zend_module_bind_pending_class(zend_string *lc_name)
+{
+	zval *pending = EG(module_pending_classes)
+		? zend_hash_find(EG(module_pending_classes), lc_name) : NULL;
+	if (!pending) {
+		return NULL;
+	}
+	zval names[2];
+	ZVAL_STR_COPY(&names[0], lc_name);
+	ZVAL_STR_COPY(&names[1], Z_STR_P(pending));
+	/* No longer pending while it binds: a clash check must not see it */
+	zend_hash_del(EG(module_pending_classes), lc_name);
+	zend_class_entry *ce = NULL;
+	zval *slot = zend_hash_find(EG(class_table), Z_STR(names[1]));
+	if (slot) {
+		ce = zend_bind_class_in_slot(slot, names, NULL);
+		if (!ce && zend_hash_exists(EG(class_table), Z_STR(names[1]))) {
+			/* Linking failed; zend_bind_class_in_slot() put it back under its key */
+			zval again;
+			ZVAL_STR_COPY(&again, Z_STR(names[1]));
+			zend_hash_update(EG(module_pending_classes), lc_name, &again);
+		}
+	}
+	zval_ptr_dtor_str(&names[0]);
+	zval_ptr_dtor_str(&names[1]);
+	return ce;
+}
+
+ZEND_API void zend_module_check_pending_class_clash(zend_string *lc_name, const zend_string *name)
+{
+	zval *pending = EG(module_pending_classes)
+		? zend_hash_find(EG(module_pending_classes), lc_name) : NULL;
+	if (!pending) {
+		return;
+	}
+	zval *slot = zend_hash_find(EG(class_table), Z_STR_P(pending));
+	zend_string *module = slot ? zend_module_owner_name(Z_PTR_P(slot)) : NULL;
+	zend_error_noreturn(E_COMPILE_ERROR,
+		"Cannot declare \"%s\": module \"%s\" claims it, and this declaration is not a module member",
+		ZSTR_VAL(name), module ? ZSTR_VAL(module) : "?");
+}
+
+/* preload_link() can link a class left unlinked, but not load what it needs. */
+ZEND_API void zend_module_preload_bind_pending_classes(void)
+{
+	if (!EG(module_pending_classes)) {
+		return;
+	}
+	zend_array *names = zend_array_dup(EG(module_pending_classes));
+	zend_string *lc;
+	ZEND_HASH_MAP_FOREACH_STR_KEY(names, lc) {
+		zend_lookup_class(lc);
+		if (EG(exception)) {
+			zend_clear_exception();
+		}
+	} ZEND_HASH_FOREACH_END();
+	zend_array_destroy(names);
+}
+
+/* An attributed module constant is registered plain, then adopted by the next op: not a clash. */
+ZEND_API void zend_module_check_const_clash(zend_string *key, const zend_string *name)
+{
+	const char *bs = zend_memrchr(ZSTR_VAL(key), '\\', ZSTR_LEN(key));
+	if (!bs) {
+		return;
+	}
+	zend_php_module *mod = zend_hash_str_find_ptr(EG(module_registry), ZSTR_VAL(key), bs - ZSTR_VAL(key));
+	if (!mod) {
+		return;
+	}
+	zend_string *ckey = zend_string_concat2(ZSTR_VAL(key), ZSTR_LEN(key), "=", 1);
+	bool claimed = zend_hash_exists(&mod->members, ckey);
+	zend_string_release(ckey);
+	if (!claimed) {
+		return;
+	}
+	const zend_execute_data *ex = EG(current_execute_data);
+	if (ex && ex->func && ZEND_USER_CODE(ex->func->type) && ex->opline
+	 && ex->opline->opcode == ZEND_DECLARE_ATTRIBUTED_CONST
+	 && ex->opline + 1 < ex->func->op_array.opcodes + ex->func->op_array.last
+	 && (ex->opline + 1)->opcode == ZEND_DECLARE_MODULE_CONST
+	 && (ex->opline + 1)->op2_type == IS_UNUSED) {
+		return;
+	}
+	zend_error_noreturn(E_COMPILE_ERROR,
+		"Cannot declare \"%s\": module \"%s\" claims it, and this declaration is not a module member",
+		ZSTR_VAL(name), ZSTR_VAL(mod->name));
+}
+
+static void zend_module_check_claimed_consts_free(const zend_php_module *mod)
+{
+	zend_string *mkey;
+	ZEND_HASH_MAP_FOREACH_STR_KEY(&mod->members, mkey) {
+		if (!mkey || ZSTR_LEN(mkey) < 2 || ZSTR_VAL(mkey)[ZSTR_LEN(mkey) - 1] != '=') {
+			continue;
+		}
+		zend_constant *c = zend_hash_str_find_ptr(EG(zend_constants), ZSTR_VAL(mkey), ZSTR_LEN(mkey) - 1);
+		if (c && !(ZEND_CONSTANT_FLAGS(c) & CONST_MODULE_ANY)) {
+			zend_error_noreturn(E_COMPILE_ERROR,
+				"Claimed symbol \"%s\" exists, but is not a module member", ZSTR_VAL(c->name));
+		}
+	} ZEND_HASH_FOREACH_END();
+}
+
+ZEND_API void zend_module_check_claims_free(zend_string *lc_module)
+{
+	const zend_php_module *mod = EG(module_registry) ? zend_hash_find_ptr(EG(module_registry), lc_module) : NULL;
+	if (mod) {
+		zend_module_check_claimed_consts_free(mod);
+	}
+}
+
+ZEND_API void zend_module_bind_pending_classes_of(const zend_class_entry *bce)
+{
+	if (!EG(module_pending_classes)) {
+		return;
+	}
+	zend_string *lc_module = zend_string_tolower(bce->name);
+	zend_array *names = zend_new_array(0);
+	zval *val;
+	ZEND_HASH_MAP_FOREACH_VAL(EG(module_pending_classes), val) {
+		zval *slot = zend_hash_find(EG(class_table), Z_STR_P(val));
+		const zend_class_entry *m = slot ? Z_PTR_P(slot) : NULL;
+		if (m && m->module_len == ZSTR_LEN(lc_module)
+		 && zend_binary_strncasecmp(ZSTR_VAL(m->name), m->module_len, ZSTR_VAL(lc_module),
+				ZSTR_LEN(lc_module), ZSTR_LEN(lc_module)) == 0) {
+			zval n;
+			ZVAL_STR_COPY(&n, m->name);
+			zend_hash_next_index_insert_new(names, &n);
+		}
+	} ZEND_HASH_FOREACH_END();
+	ZEND_HASH_FOREACH_VAL(names, val) {
+		zend_lookup_class(Z_STR_P(val));
+		if (EG(exception)) {
+			break;
+		}
+	} ZEND_HASH_FOREACH_END();
+	zend_array_destroy(names);
+	zend_string_release(lc_module);
+}
+
 static zend_class_entry *zend_module_autoload_miss(zend_string *name, zend_string *lc_name)
 {
 	const char *v = ZSTR_VAL(lc_name);
@@ -1344,6 +1524,12 @@ static zend_class_entry *zend_module_autoload_miss(zend_string *name, zend_strin
 				continue;
 			}
 			zend_class_entry *ce = zend_hash_find_ptr(EG(class_table), lc_name);
+			if (!ce) {
+				ce = zend_module_bind_pending_class(lc_name);
+				if (EG(exception)) {
+					break;
+				}
+			}
 			if (ce) {
 				result = ce;
 				break;
@@ -1432,6 +1618,23 @@ ZEND_API zend_class_entry *zend_lookup_class_ex(zend_string *name, zend_string *
 			zend_string_release_ex(lc_name, 0);
 		}
 		return NULL;
+	}
+
+	/* While being declared it is not found, as for a class being autoloaded. */
+	if (UNEXPECTED(EG(module_pending_classes))
+	 && zend_hash_exists(EG(module_pending_classes), lc_name)) {
+		ce = NULL;
+		if (zend_hash_add_empty_element(&EG(autoload_current_classnames), lc_name)) {
+			ce = zend_module_bind_pending_class(lc_name);
+			zend_hash_del(&EG(autoload_current_classnames), lc_name);
+		}
+		if (!key) {
+			zend_string_release_ex(lc_name, 0);
+		}
+		if (ce && ce_cache) {
+			SET_CE_CACHE(ce_cache, ce);
+		}
+		return ce;
 	}
 
 	if (!zend_autoload) {
