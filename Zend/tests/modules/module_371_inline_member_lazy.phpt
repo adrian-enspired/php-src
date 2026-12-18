@@ -1,0 +1,51 @@
+--TEST--
+Modules: inline class members are declared on their first lookup; their names are the module's
+--DESCRIPTION--
+A module definition's inline classes are declared when first looked up, not when the definition
+runs (like a member file that is autoloaded). One that fails to link (its parent is missing) is
+tried again on the next lookup. A class of the same name that isn't the member is an error,
+whether it exists before the definition loads or is declared after.
+--FILE--
+<?php
+function sub(string $code): string {
+    $f = tempnam(sys_get_temp_dir(), 'm371') . '.php';
+    file_put_contents($f, "<?php\n" . $code);
+    $out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -n ' . escapeshellarg($f) . ' 2>&1');
+    @unlink($f);
+    return preg_match('/Fatal error: (?:Uncaught Error: )?([^\n]*?)(?: in \/| in [A-Z]:)/', $out, $m) ? "FATAL: $m[1]" : trim($out);
+}
+
+module M {
+    public class A {}
+    public class B extends \Later {}
+    public interface I {}
+}
+var_dump(class_exists('M\A', false));
+var_dump(class_exists('M\A'), class_exists('M\A', false));
+try { new M\B; } catch (Error $e) { echo $e->getMessage(), "\n"; }
+eval('class Later {}');
+echo get_parent_class(new M\B), "\n";
+var_dump(interface_exists('M\I', false));
+echo implode(',', (new ReflectionModule('M'))->getInterfaceNames()), "\n";
+var_dump(interface_exists('M\I', false));
+
+echo "-- collisions --\n";
+echo sub('namespace K { class C {} } namespace { module K { public class C {} } echo "LEAK"; }'), "\n";
+echo sub('module K { public class C {} } eval("namespace K; class C {}"); echo "LEAK";'), "\n";
+echo sub('module K { public class C {} } class X {} class_alias("X", "K\\\\C"); echo "LEAK";'), "\n";
+echo sub('module K { public class C {} } class_exists("K\\\\C"); eval("namespace K; class C {}"); echo "LEAK";'), "\n";
+?>
+--EXPECT--
+bool(false)
+bool(true)
+bool(true)
+Class "Later" not found
+Later
+bool(false)
+M\I
+bool(true)
+-- collisions --
+FATAL: Claimed symbol "K\C" exists, but is not a module member
+FATAL: Cannot declare "K\C": module "K" claims it, and this declaration is not a module member
+FATAL: Cannot declare "K\C": module "K" claims it, and this declaration is not a module member
+FATAL: Cannot redeclare class K\C (previously declared

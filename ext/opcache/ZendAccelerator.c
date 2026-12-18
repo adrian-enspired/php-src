@@ -5146,6 +5146,11 @@ static zend_result accel_preload(const char *config, bool in_child)
 					}
 				}
 			}
+			if (ret == SUCCESS && !EG(exception)) {
+				/* PHP Modules: declare the inline module members not looked up yet, while files
+				 * they load are still compiled for preloading */
+				zend_module_preload_bind_pending_classes();
+			}
 			destroy_op_array(op_array);
 			efree_size(op_array, sizeof(zend_op_array));
 		} else {

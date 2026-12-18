@@ -427,7 +427,13 @@ ZEND_API zval *zend_get_class_constant_ex(zend_string *class_name, zend_string *
 		zend_result ret;
 
 		if (IS_CONSTANT_VISITED(ret_constant)) {
-			zend_throw_error(NULL, "Cannot declare self-referencing constant %pS::%pS", class_name, constant_name);
+			if ((c->ce->ce_flags2 & ZEND_ACC2_MODULE) && ZSTR_LEN(constant_name) && ZSTR_VAL(constant_name)[0] == '\\') {
+				/* PHP Modules: an inline module constant, stored as "\\K" on its module's
+				 * backing class: name it as written, "M\\K". */
+				zend_throw_error(NULL, "Cannot declare self-referencing constant %pS%pS", c->ce->name, constant_name);
+			} else {
+				zend_throw_error(NULL, "Cannot declare self-referencing constant %pS::%pS", class_name, constant_name);
+			}
 			ret_constant = NULL;
 			goto failure;
 		}
@@ -591,6 +597,11 @@ ZEND_API zend_constant *zend_register_constant(zend_constant *c)
 	}
 
 	c->attributes = NULL;
+
+	/* PHP Modules: a module's constant may be declared only by the module */
+	if (UNEXPECTED(EG(module_registry)) && slash && !(ZEND_CONSTANT_FLAGS(c) & CONST_MODULE_ANY)) {
+		zend_module_check_const_clash(name, c->name);
+	}
 
 	if (zend_string_equals(name, ZSTR_CHAR('_')) || zend_string_ends_with_literal(name, "\\_")) {
 		zend_error(E_DEPRECATED, "Calling a constant \"_\" is deprecated since 8.6");

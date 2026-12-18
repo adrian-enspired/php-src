@@ -8356,6 +8356,11 @@ static bool reflection_module_kind_matches(const zend_class_entry *m, reflection
 /* get<Kind>s() (objects keyed by canonical name) and get<Kind>Names() (canonical names). */
 static void reflection_module_list_kind(zval *return_value, zend_class_entry *bce, reflection_module_kind kind, bool names)
 {
+	/* Inline members not declared yet this request (they are declared on first lookup) */
+	zend_module_bind_pending_classes_of(bce);
+	if (EG(exception)) {
+		RETURN_THROWS();
+	}
 	array_init(return_value);
 	zend_string *key;
 	zval *val;
@@ -8522,6 +8527,22 @@ static reflection_module_visibility reflection_module_member_visibility_ex(zend_
 		result = reflection_module_class_is_internal(member_ce) ? RMV_INTERNAL : RMV_PUBLIC;
 		goto done;
 	}
+	/* an inline class member not declared yet (declared on its first lookup): a class-like,
+	 * not loaded, with its claim's visibility */
+	zval *pending = (!member_ce && (kind < 0 || kind == ZEND_MODULE_KIND_CLASS) && EG(module_pending_classes))
+		? zend_hash_find(EG(module_pending_classes), lc) : NULL;
+	zval *pending_slot = pending ? zend_hash_find(EG(class_table), Z_STR_P(pending)) : NULL;
+	if (pending_slot && ((zend_class_entry *) Z_PTR_P(pending_slot))->module_len == ml) {
+		zend_php_module *mod = zend_lookup_module_str(ZSTR_VAL(bce->name), ZSTR_LEN(bce->name));
+		zend_string *key = zend_module_member_key_str(canonical, ZEND_MODULE_KIND_CLASS);
+		void *vis = mod ? zend_hash_find_ptr(&mod->members, key) : NULL;
+		zend_string_release(key);
+		if (loaded) {
+			*loaded = false;
+		}
+		result = (!vis || (uintptr_t) vis == ZEND_MODULE_MEMBER_INTERNAL) ? RMV_INTERNAL : RMV_PUBLIC;
+		goto claimed;
+	}
 	/* module function */
 	zend_function *fn = (kind < 0 || kind == ZEND_MODULE_KIND_FUNCTION)
 		? zend_hash_find_ptr(EG(function_table), lc) : NULL;
@@ -8619,6 +8640,7 @@ ZEND_METHOD(ReflectionModule, __construct)
 
 static void reflection_module_member_lines(smart_str *str, zend_class_entry *bce)
 {
+	zend_module_bind_pending_classes_of(bce);
 	zend_string *key;
 	zval *val;
 	ZEND_HASH_MAP_FOREACH_STR_KEY_VAL(EG(class_table), key, val) {

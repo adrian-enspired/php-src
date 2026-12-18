@@ -15,8 +15,8 @@ var_dump($r->hasMember('Gone', ModuleMemberKind::ClassLike));
 try { $r->hasMember('S', 'x'); } catch (TypeError $e) { echo $e->getMessage(), "\n"; }
 ?>
 --EXPECT--
-any: true public loaded=true
-ClassLike: true public loaded=true
+any: true public loaded=false
+ClassLike: true public loaded=false
 Function: true internal loaded=true
 Constant: true internal loaded=true
 Gone fn: public loaded=false

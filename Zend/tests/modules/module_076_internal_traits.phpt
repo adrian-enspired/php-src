@@ -40,7 +40,7 @@ echo "--\n";
 // internal trait used by a non-module (global) class -> denied
 echo run('module M { internal trait T { public function p(){ return "p"; } } } class Outside { use M\T; } echo "LEAK";'), "\n";
 // internal trait used by a class in ANOTHER module -> denied
-echo run('module M { internal trait T { public function p(){ return "p"; } } } module N { public class U { use \M\T; } } echo "LEAK";'), "\n";
+echo run('module M { internal trait T { public function p(){ return "p"; } } } module N { public class U { use \M\T; } } class_exists("N\\\\U"); echo "LEAK";'), "\n";
 // Rule #1: public trait with an internal method -> compile error
 echo run('module M { public trait T { public function a(){} internal function b(){} } } echo "LEAK";'), "\n";
 // Rule #1: public trait with an internal property -> compile error

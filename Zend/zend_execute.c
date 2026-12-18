@@ -5506,8 +5506,12 @@ static zend_always_inline zend_result _zend_quick_get_constant(
 	}
 
 	if (!c) {
-		if (!check_defined_only && !EG(exception)) {
-			zend_throw_error(NULL, "Undefined constant \"%pS\"", Z_STR_P(RT_CONSTANT(opline, opline->op2)));
+		if (!check_defined_only) {
+			/* PHP Modules: materializing a module constant may already have thrown; the
+			 * result must be UNDEF either way, as HANDLE_EXCEPTION frees it. */
+			if (!EG(exception)) {
+				zend_throw_error(NULL, "Undefined constant \"%pS\"", Z_STR_P(RT_CONSTANT(opline, opline->op2)));
+			}
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 		}
 		return FAILURE;

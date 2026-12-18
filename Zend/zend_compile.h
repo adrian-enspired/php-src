@@ -140,6 +140,16 @@ typedef struct _zend_file_context {
 	 * Inline members take their visibility from the block and need no member-name alias;
 	 * member-file members take it from the module's claims. */
 	bool in_module_block;
+	/* PHP Modules: the ZEND_NOP slots reserved at the start of the file's op_array for its
+	 * ZEND_DECLARE_MODULE ops (next free slot, and one past the last). Every module statement
+	 * moves its op into the next slot, so each module's claims are registered before any of
+	 * the file's other code runs - on a cache hit (compiler skipped) as on a fresh compile. */
+	uint32_t module_decl_slot;
+	uint32_t module_decl_slots_end;
+	/* PHP Modules: the roster of the module definition block being compiled, or NULL. An
+	 * inline class member records its runtime definition key there ("%<lc name>"): it is
+	 * declared on its first lookup, not when the definition runs. */
+	zend_array *module_block_roster;
 
 	HashTable *imports;
 	HashTable *imports_function;
@@ -214,6 +224,13 @@ ZEND_API bool zend_module_claims_internal(const zend_php_module *m, zend_string 
  * the compiler never ran, so the per-request registry is always rebuilt. */
 ZEND_API void zend_declare_module_runtime(zend_string *name, HashTable *members);
 ZEND_API void zend_module_autoload_probe_reset(void);
+ZEND_API void zend_module_pend_class(zend_string *lc_name, zend_string *rtd_key);
+ZEND_API zend_class_entry *zend_module_bind_pending_class(zend_string *lc_name);
+ZEND_API void zend_module_check_pending_class_clash(zend_string *lc_name, const zend_string *name);
+ZEND_API void zend_module_bind_pending_classes_of(const zend_class_entry *bce);
+ZEND_API void zend_module_preload_bind_pending_classes(void);
+ZEND_API void zend_module_check_const_clash(zend_string *key, const zend_string *name);
+ZEND_API void zend_module_check_claims_free(zend_string *lc_module);
 ZEND_API void zend_declare_module_member_alias_runtime(zend_string *alias, zend_string *canonical);
 /* True if class scope `scope` may access an internal member declared in `member_ce`:
  * the accessor's module must BE that module or be nested beneath it (ancestor-or-self).

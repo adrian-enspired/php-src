@@ -220,6 +220,9 @@ struct _zend_executor_globals {
 	 * (a prefix of it); lazily allocated, freed at request shutdown. */
 	HashTable *module_const_owners;
 	HashTable *module_resolved; /* PHP Modules: member -> its claim's visibility, this request */
+	/* PHP Modules: inline module members not declared yet this request: lc class name ->
+	 * runtime definition key. Filled by ZEND_DECLARE_MODULE; lazily allocated. */
+	HashTable *module_pending_classes;
 	/* PHP Modules: functions whose deferred return-type publication check passed this request
 	 * (keyed by their opcodes), so it runs once, not on every return; lazily allocated. */
 

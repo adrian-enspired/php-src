@@ -27,11 +27,11 @@ function ok(string $label, string $code): void {
 
 echo "-- reject --\n";
 bad('cross-module override', 'from outside its module',
-    'module M { public class Base { public internal(set) int $v = 1; } } module N { public class Child extends \\M\\Base { public internal(set) int $v = 1; } }');
+    'module M { public class Base { public internal(set) int $v = 1; } } module N { public class Child extends \\M\\Base { public internal(set) int $v = 1; } } class_exists("N\\\\Child");');
 bad('public parent -> internal(set)', 'may only override an internal(set)',
-    'class Base { public int $v = 1; } module M { public class Child extends \Base { public internal(set) int $v = 1; } }');
+    'class Base { public int $v = 1; } module M { public class Child extends \Base { public internal(set) int $v = 1; } } class_exists("M\\\\Child");');
 bad('narrow to private(set)', 'must be public(set) or internal(set)',
-    'module M { public class Base { public internal(set) int $v = 1; } public class Child extends Base { public private(set) int $v = 1; } }');
+    'module M { public class Base { public internal(set) int $v = 1; } public class Child extends Base { public private(set) int $v = 1; } } class_exists("M\\\\Child");');
 bad('static internal(set)', 'asymmetric visibility',
     'module M { public class C { public static internal(set) int $x = 0; } }');
 bad('outside a module', 'only be used on a property of a module class',
@@ -40,10 +40,10 @@ bad('public trait carrier', 'declares an internal(set) property',
     'module M { public trait T { public internal(set) int $x = 0; } }');
 
 echo "-- allow --\n";
-ok('same-module keep',        'module M { public class Base { public internal(set) int $v = 1; } public class Child extends Base { public internal(set) int $v = 1; } }');
-ok('same-module widen (set)', 'module M { public class Base { public internal(set) int $v = 1; } public class Child extends Base { public public(set) int $v = 1; } }');
-ok('cross-module widen',      'module M { public class Base { public internal(set) int $v = 1; } } module N { public class Child extends \\M\\Base { public int $v = 1; } }');
-ok('internal trait carrier',  'module M { internal trait T { public internal(set) int $x = 0; } public class U { use T; } }');
+ok('same-module keep',        'module M { public class Base { public internal(set) int $v = 1; } public class Child extends Base { public internal(set) int $v = 1; } } class_exists("M\\\\Child");');
+ok('same-module widen (set)', 'module M { public class Base { public internal(set) int $v = 1; } public class Child extends Base { public public(set) int $v = 1; } } class_exists("M\\\\Child");');
+ok('cross-module widen',      'module M { public class Base { public internal(set) int $v = 1; } } module N { public class Child extends \\M\\Base { public int $v = 1; } } class_exists("N\\\\Child");');
+ok('internal trait carrier',  'module M { internal trait T { public internal(set) int $x = 0; } public class U { use T; } } class_exists("M\\\\U");');
 ?>
 --EXPECT--
 -- reject --

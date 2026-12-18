@@ -4167,6 +4167,10 @@ ZEND_API zend_class_entry *zend_try_early_bind(zend_class_entry *ce, zend_class_
 	zend_class_entry *proto = NULL;
 	zend_class_entry *orig_linking_class;
 
+	if (UNEXPECTED(EG(module_pending_classes))) {
+		zend_module_check_pending_class_clash(lcname, ce->name);
+	}
+
 	if (ce->ce_flags & ZEND_ACC_LINKED) {
 		ZEND_ASSERT(ce->parent == NULL);
 		if (UNEXPECTED(!register_early_bound_ce(delayed_early_binding, lcname, ce))) {

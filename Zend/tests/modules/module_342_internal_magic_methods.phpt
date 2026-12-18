@@ -29,6 +29,7 @@ foreach ([
 try { unset($c); } catch (Error $e) { echo "destruct: ", $e->getMessage(), "\n"; }
 // __toString, like a private one, cannot implement Stringable
 eval('module N { class S { internal function __toString(): string { return ""; } } }');
+class_exists('N\S');   // an inline member is declared, and linked, on its first lookup
 ?>
 --EXPECTF--
 Warning: The magic method M\C::__get() must have public visibility in %s on line %d

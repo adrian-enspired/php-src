@@ -431,11 +431,18 @@ static zend_always_inline zend_constant* _zend_quick_get_constant(
 	}
 
 	if (!c) {
-		if (!check_defined_only && !EG(exception)) {
-			zend_throw_error(NULL, "Undefined constant \"%s\"", Z_STRVAL_P(RT_CONSTANT(opline, opline->op2)));
+		if (!check_defined_only) {
+			/* PHP Modules: see _zend_quick_get_constant(). */
+			if (!EG(exception)) {
+				zend_throw_error(NULL, "Undefined constant \"%s\"", Z_STRVAL_P(RT_CONSTANT(opline, opline->op2)));
+			}
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 		}
-		CACHE_PTR(opline->extended_value, ENCODE_SPECIAL_CACHE_NUM(zend_hash_num_elements(EG(zend_constants))));
+		/* Don't cache a miss whose lookup threw (materializing a module constant): the
+		 * next fetch must try, and throw, again. */
+		if (!EG(exception)) {
+			CACHE_PTR(opline->extended_value, ENCODE_SPECIAL_CACHE_NUM(zend_hash_num_elements(EG(zend_constants))));
+		}
 		return NULL;
 	}
 
