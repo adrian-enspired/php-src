@@ -2,19 +2,17 @@
 Modules: internal interface constants, internal enum members, enums implementing interfaces with internal methods
 --DESCRIPTION--
 Interface constants may be internal, although PHP otherwise requires public interface
-constants. Flagged: an implementing class may narrow a public interface constant to internal,
-and an outside implementer may override an internal one (constants are not sealed). Enums may
-have internal methods, static methods and constants. An enum implements an interface's
-internal method like a class does: same module ok, outside rejected, and the nested-module
-dispatch denial applies to enums too. `internal case` produces a property-related message.
+constants. An implementing class may not narrow a public interface constant to internal, and an
+outside implementer may not override an internal one (sealed, like methods and properties).
+Enums may have internal methods, static methods and constants. An enum implements an interface's
+internal method like a class does: same module ok, outside rejected, and a nested-module enum's
+internal implementation is reachable from M. `internal case` is rejected: "Enum cases cannot be internal".
 --FILE--
 <?php
 module M {
     // interface constants: vanilla requires public; internal is accepted
     public interface I { internal const K = 1; public const L = 2; }
     public class Impl implements I { public static function k() { return self::K; } }
-    // flagged: public interface constant narrowed to internal in an implementing class
-    public class Narrow implements I { internal const L = 3; }
 
     public interface F { internal function f(); }
     public enum E implements F {
@@ -43,7 +41,6 @@ echo "-- interface constants --\n";
 t('M\Impl::k() (self::K inside module)', fn() => M\Impl::k());
 t('outside M\I::K', fn() => M\I::K);
 t('outside M\Impl::K', fn() => M\Impl::K);
-t('outside M\Narrow::L', fn() => M\Narrow::L);
 t('outside M\I::L', fn() => M\I::L);
 
 echo "-- enum members --\n";
@@ -55,7 +52,7 @@ t('M\call(E::A)', fn() => M\call(M\E::A));
 t('M\call(EPub::A)', fn() => M\call(M\EPub::A));
 t('outside EPub::A->f()', fn() => M\EPub::A->f());
 t('EUsesT::A->g()', fn() => M\EUsesT::A->g());
-// flagged: nested-module enum implementing M's internal method; M's own call denied
+// nested-module enum implementing M's internal method: stays internal to M
 t('M\call(N\NE::A)', fn() => M\call(M\N\NE::A));
 
 // Runs $code in a child process (link-time errors are fatal), forwarding the
@@ -82,7 +79,7 @@ echo "-- link-time --\n";
 foreach ([
     'vanilla: protected interface const' => 'interface I { protected const K = 1; }',
     'global implementer reads inherited internal iface const' => 'module M { public interface I { internal const K = 1; } } class C implements M\I { public static function k() { return self::K; } } echo C::k();',
-    // flagged: an internal interface constant is not sealed (unlike internal methods/properties)
+    'implementer narrows a public iface const to internal' => 'module M { public interface I { public const L = 2; } public class Narrow implements I { internal const L = 3; } } class_exists("M\\\\Narrow");',
     'global implementer overrides internal iface const' => 'module M { public interface I { internal const K = 1; } } class C implements M\I { public const K = 2; } echo C::K;',
     'other module implementer overrides internal iface const' => 'module M { public interface I { internal const K = 1; } } module O { public class C implements \M\I { internal const K = 2; public static function k() { return self::K; } } } echo O\C::k();',
     'other-module enum implements iface with internal method' => 'module M { public interface F { internal function f(); } } module O { public enum E implements \M\F { case A; public function f() {} } } class_exists("O\\\\E");',
@@ -98,8 +95,7 @@ foreach ([
 -- interface constants --
 M\Impl::k() (self::K inside module): 1
 outside M\I::K: Cannot access internal module constant M\I::K from outside its module
-outside M\Impl::K: Cannot access internal module constant M\Impl::K from outside its module
-outside M\Narrow::L: Cannot access internal module constant M\Narrow::L from outside its module
+outside M\Impl::K: Cannot access internal module constant M\I::K from outside its module
 outside M\I::L: 2
 -- enum members --
 E::A->viaThis(): E::f/E::s/c
@@ -110,15 +106,16 @@ M\call(E::A): E::f
 M\call(EPub::A): EPub::f
 outside EPub::A->f(): EPub::f
 EUsesT::A->g(): T::tf
-M\call(N\NE::A): Cannot call internal method M\N\NE::f() from outside its module
+M\call(N\NE::A): NE::f
 -- link-time --
 vanilla: protected interface const: FATAL: Access type for interface constant I::K must be public
-global implementer reads inherited internal iface const: FATAL: Cannot access internal module constant C::K from outside its module
-global implementer overrides internal iface const: 2
-other module implementer overrides internal iface const: 2
-other-module enum implements iface with internal method: FATAL: Cannot override internal method M\F::f() from outside its module
-global enum implements iface with internal method: FATAL: Cannot override internal method M\F::f() from outside its module
+global implementer reads inherited internal iface const: FATAL: Cannot access internal module constant M\I::K from outside its module
+implementer narrows a public iface const to internal: FATAL: Access level to M\Narrow::L must be public (as in interface M\I)
+global implementer overrides internal iface const: FATAL: Cannot override internal constant M\I::K from outside its module
+other module implementer overrides internal iface const: FATAL: Cannot override internal constant M\I::K from outside its module
+other-module enum implements iface with internal method: FATAL: Cannot implement internal method M\F::f() from outside its module
+global enum implements iface with internal method: FATAL: Cannot implement internal method M\F::f() from outside its module
 global enum implements internal interface: FATAL: Cannot access internal module member "M\I" from outside its module
-internal enum case: FATAL: An internal property must have a type: before a variable, "internal" is the type Internal (write "internal mixed $x" for an untyped internal property, or "public Internal $x")
+internal enum case: FATAL: Enum cases cannot be internal
 internal __invoke on enum: Warning: The magic method M\E::__invoke() must have public visibility
 declared

@@ -2,10 +2,10 @@
 Modules: a public abstract class with an internal abstract method/hook: who may extend it, and where it fails
 --DESCRIPTION--
 `internal abstract function g();` and `internal abstract int $p { get; }` on a public abstract
-class. Same and nested modules may implement them. Other modules and global code fail when the
-subclass is linked ("Cannot override internal ..."); an outside abstract subclass links.
-Flagged: an internal override in a nested module links, but the parent's own (module M) call
-of it is then denied at runtime.
+class. The same module may implement them, internal or public; a nested module only as internal
+(only M may make them public), and the parent's own (module M) code then reaches the override.
+Other modules and global code fail when the subclass is linked ("Cannot override internal ...");
+an outside abstract subclass links.
 --FILE--
 <?php
 // Runs $code in a child process (link-time errors are fatal), forwarding the
@@ -43,7 +43,6 @@ echo sub(A('public class C extends A { internal function g() { return "C"; } }',
 echo sub(A('public class C extends A { public function g() { return "C"; } }', 'echo (new M\C)->run(), (new M\C)->g();')), "\n";
 echo "-- method: (ii) nested module --\n";
 echo sub(A('public module N { public class C extends \M\A { public function g() { return "N"; } } }', 'echo (new M\N\C)->run();')), "\n";
-// flagged: links, then A::run() (module M) may not call the nested override
 echo sub(A('public module N { public class C extends \M\A { internal function g() { return "N"; } } }', 'echo "linked"; echo (new M\N\C)->run();')), "\n";
 echo "-- method: (iii) other module --\n";
 echo sub(A('', 'module O { public class C extends \M\A { public function g() {} } } class_exists("O\\\\C");')), "\n";
@@ -57,7 +56,6 @@ echo "-- hook --\n";
 echo sub(H('', 'echo "declared";')), "\n";
 echo sub(H('public class C extends A { internal int $p { get => 7; } }', 'echo (new M\C)->read();')), "\n";
 echo sub(H('public class C extends A { public int $p = 8; }', 'echo (new M\C)->read(), (new M\C)->p;')), "\n";
-// flagged: same nested-module dispatch break as for methods
 echo sub(H('public module N { public class C extends \M\A { internal int $p { get => 9; } } }', 'echo "linked"; echo (new M\N\C)->read();')), "\n";
 echo sub(H('', 'module O { public class C extends \M\A { public int $p = 1; } } class_exists("O\\\\C");')), "\n";
 echo sub(H('', 'class C extends M\A { public int $p { get => 1; } }')), "\n";
@@ -69,19 +67,19 @@ declared
 C
 CC
 -- method: (ii) nested module --
-N
-linked / FATAL: Cannot call internal method M\N\C::g() from outside its module
+FATAL: Only module M may make internal method M\A::g() public
+linkedN
 -- method: (iii) other module --
-FATAL: Cannot override internal method M\A::g() from outside its module
-FATAL: Cannot override internal method M\A::g() from outside its module
+FATAL: Cannot implement internal method M\A::g() from outside its module
+FATAL: Cannot implement internal method M\A::g() from outside its module
 -- method: (iv) global --
-FATAL: Cannot override internal method M\A::g() from outside its module
+FATAL: Cannot implement internal method M\A::g() from outside its module
 FATAL: Class C contains 1 abstract method and must therefore be declared abstract or implement the remaining method (M\A::g)
 abstract ok
 -- hook --
 declared
 7
 88
-linked / FATAL: Cannot access internal module property M\N\C::$p from outside its module
-FATAL: Cannot override internal property M\A::$p from outside its module
-FATAL: Cannot override internal property M\A::$p from outside its module
+linked9
+FATAL: Cannot implement internal property M\A::$p from outside its module
+FATAL: Cannot implement internal property M\A::$p from outside its module

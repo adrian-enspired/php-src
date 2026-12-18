@@ -1,48 +1,37 @@
 --TEST--
 Modules: which implementation runs, and who may call it, after an internal override (in-process)
 --DESCRIPTION--
-Runtime dispatch after overrides that link successfully. This runs in-process, so it is also
-checked under opcache/JIT. private -> internal outside the module is in module_459, because the
-engine modes disagree there. Flagged:
-- protected -> internal: a global grandchild loses the protected access it had, and in another
-  module the parent's own call is denied.
-- internal -> internal in a nested module: the parent module may not call the override.
+P's own code dispatching to a redeclared member. A private member of P that a subclass shadows
+with an `internal` one is still P's own, in any module (as for vanilla private -> public). An
+internal member redeclared in a nested module stays internal to the declaring module M, so P's
+code reaches the override. (protected -> internal is a link error: see module_453.)
 --FILE--
 <?php
 module M {
     public class P {
         private function priv() { return 'P::priv'; }
-        protected function prot() { return 'P::prot'; }
         internal function intl() { return 'P::intl'; }
         public function callPriv() { return $this->priv(); }
-        public function callProt() { return $this->prot(); }
         public function callIntl() { return $this->intl(); }
     }
-    // same module: protected -> internal (allowed), private -> internal (shadow)
     public class Same extends P {
-        internal function prot() { return 'Same::prot'; }
         internal function priv() { return 'Same::priv'; }
     }
     public module N {
-        // nested module: internal -> internal override is allowed at link time
         public class Nested extends \M\P {
             internal function intl() { return 'Nested::intl'; }
         }
     }
+    public function callIntl(P $p) { return $p->intl(); }
 }
 module O {
     public class Other extends \M\P {
-        internal function prot() { return 'Other::prot'; }     // protected -> internal
-        internal function priv() { return 'Other::priv'; }     // private -> internal
+        internal function priv() { return 'Other::priv'; }
     }
     public class OtherPub extends \M\P {
-        public function priv() { return 'OtherPub::priv'; }    // vanilla analog: private -> public
+        public function priv() { return 'OtherPub::priv'; }
     }
-    public function callProt(Other $o) { return $o->prot(); }
-}
-// global subclass of the same-module class whose protected f() became internal
-class G extends M\Same {
-    public function useProt() { return $this->prot(); }
+    public function callPriv(Other $o) { return $o->priv(); }
 }
 
 function t(string $label, callable $f): void {
@@ -50,32 +39,28 @@ function t(string $label, callable $f): void {
     echo $label, ": ", $r, "\n";
 }
 
-echo "-- private shadowing (P::callPriv must reach P::priv) --\n";
+echo "-- private shadowing (P::callPriv reaches P::priv) --\n";
 t('vanilla private->public, other module', fn() => (new O\OtherPub)->callPriv());
 t('private->internal, same module', fn() => (new M\Same)->callPriv());
-// private->internal in another module: VM and optimizer disagree -- see module_459
-
-echo "-- protected -> internal --\n";
-t('same module, P::callProt', fn() => (new M\Same)->callProt());
-// flagged: protected f() narrowed to internal: subclass G (global) loses access it had via P
-t('same module, global grandchild calls prot()', fn() => (new G)->useProt());
-// flagged: protected -> internal in another module links, then P's own call is denied
-t('other module, P::callProt', fn() => (new O\Other)->callProt());
-t('other module, O code calls prot()', fn() => O\callProt(new O\Other));
+t('private->internal, other module', fn() => (new O\Other)->callPriv());
+t('other module, O code calls priv()', fn() => O\callPriv(new O\Other));
+t('global code calls Other::priv()', fn() => (new O\Other)->priv());
 
 echo "-- internal -> internal in a nested module --\n";
 t('M code (P::callIntl) on Nested', fn() => (new M\N\Nested)->callIntl());
+t('M function on Nested', fn() => M\callIntl(new M\N\Nested));
 t('M code (P::callIntl) on P', fn() => (new M\P)->callIntl());
+t('global code on Nested', fn() => (new M\N\Nested)->intl());
 ?>
 --EXPECT--
--- private shadowing (P::callPriv must reach P::priv) --
+-- private shadowing (P::callPriv reaches P::priv) --
 vanilla private->public, other module: P::priv
 private->internal, same module: P::priv
--- protected -> internal --
-same module, P::callProt: Same::prot
-same module, global grandchild calls prot(): Cannot call internal method M\Same::prot() from outside its module
-other module, P::callProt: Cannot call internal method O\Other::prot() from outside its module
-other module, O code calls prot(): Other::prot
+private->internal, other module: P::priv
+other module, O code calls priv(): Other::priv
+global code calls Other::priv(): Cannot call internal method O\Other::priv() from outside its module
 -- internal -> internal in a nested module --
-M code (P::callIntl) on Nested: Cannot call internal method M\N\Nested::intl() from outside its module
+M code (P::callIntl) on Nested: Nested::intl
+M function on Nested: Nested::intl
 M code (P::callIntl) on P: P::intl
+global code on Nested: Cannot call internal method M\N\Nested::intl() from outside its module

@@ -3,9 +3,9 @@ Modules: a public class implementing an internal interface's internal method, ex
 --DESCRIPTION--
 A same-module public class implements an internal interface's internal method. A global subclass
 that does not override the method works, and the interface is observable through instanceof.
-Overriding the still-internal method from outside is sealed. Flagged: once a module class has
-widened the method to public, an outside subclass may override it, and the module's own
-dispatch through the internal interface then runs outside code.
+Overriding the still-internal method from outside is sealed. Once M itself has widened the method
+to public (only M may), it is an ordinary public method: an outside subclass may override it, and
+the module's own dispatch through the internal interface then runs the override.
 --FILE--
 <?php
 module M {
@@ -23,8 +23,7 @@ $g = new GKeep;
 echo $g->go(), " ", M\call($g), " ", var_export($g instanceof M\I, true), "\n";
 try { $g->f(); } catch (Error $e) { echo $e->getMessage(), "\n"; }
 
-// flagged: once a module class widened f() to public, an outside subclass may override it,
-// and the module's own dispatch through the internal interface now runs outside code
+// M widened f() to public: an outside subclass may override it, and M's dispatch reaches it
 class GWide extends M\Wide { public function f() { return "GWide (outside override)"; } }
 echo M\call(new GWide), "\n";
 

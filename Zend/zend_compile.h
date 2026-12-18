@@ -587,11 +587,21 @@ typedef struct _zend_oparray_context {
 
 /* PHP Modules: whether the executing code may NOT use class `ce`. The entry point for every
  * runtime class gate: non-module code pays one predicted-not-taken flag test, inline. */
+/* PHP Modules: the class whose module an internal member belongs to. A redeclaration (in the
+ * declaring module or one nested in it) stays internal to the module that first declared the
+ * member, as a protected member is checked against its root class: so it is the root
+ * declaration's (the prototype's), whenever that is internal too. */
+#define ZEND_MODULE_PROP_HOME(pi) ((pi)->prototype ? (pi)->prototype->ce : (pi)->ce)
+#define ZEND_MODULE_FN_HOME(fn) \
+	(((fn)->common.prototype \
+	  && ((fn)->common.prototype->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)) \
+	 ? (fn)->common.prototype->common.scope : (fn)->common.scope)
+
 /* PHP Modules: whether property `pi` is internal and hidden from code in `scope`. `scope` is
  * evaluated only for an internal property. */
 #define ZEND_MODULE_PROPERTY_HIDDEN(pi, scope) ( \
 	UNEXPECTED((pi)->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER) \
-	&& !zend_module_scope_or_caller_allows((pi)->ce, (scope)))
+	&& !zend_module_scope_or_caller_allows(ZEND_MODULE_PROP_HOME(pi), (scope)))
 
 /* PHP Modules: whether a fill that did NOT run the gate (catch, instanceof, a SILENT fetch) may
  * cache `ce`. Class slots are shared by every use of a name in an op_array (compact_literals),

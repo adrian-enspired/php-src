@@ -3,12 +3,11 @@ Modules: a public interface with an internal method/property can only be impleme
 --DESCRIPTION--
 A public interface may declare `internal function f();` (and an internal hooked property).
 The declaration is accepted, unlike a public trait with internal members. Classes in the same
-module or a nested module can implement it. Anywhere else (sibling or other module, global code)
-the implementation fails when the class is linked, with "Cannot override internal method". An
-abstract outside class links, but no concrete descendant of it can.
-Flagged in the test: (a) protected/private implementations get "must be public", although an
-internal implementation is accepted. (b) An internal implementation in a nested module links,
-but the declaring module then cannot call it through the interface.
+module can implement it, internal or public; a nested module only as internal (only M may make
+M's internal member public), and M's own call through the interface then reaches it. Anywhere
+else (sibling or other module, global code) the implementation fails when the class is linked,
+with "Cannot override internal method". An abstract outside class links, but no concrete
+descendant of it can. A protected/private implementation: "must be internal ... or weaker".
 --FILE--
 <?php
 // Runs $code in a child process (link-time errors are fatal; an inline member links on its
@@ -43,12 +42,10 @@ echo sub(I('', 'echo "declared";')), "\n";
 echo "-- (i) same module --\n";
 echo sub(I('public class C implements I { internal function f() { return "C"; } }', 'echo M\call(new M\C);')), "\n";
 echo sub(I('public class C implements I { public function f() { return "C"; } }', 'echo M\call(new M\C), (new M\C)->f();')), "\n";
-// flagged: message says "must be public" although an internal implementation is accepted
 echo sub(I('public class C implements I { protected function f() {} }', 'class_exists("M\\\\C");')), "\n";
 
 echo "-- (ii) nested module --\n";
 echo sub(I('public module N { public class C implements \M\I { public function f() { return "N"; } } }', 'echo M\call(new M\N\C);')), "\n";
-// flagged: the nested internal implementation links, but M's own call through I is then denied
 echo sub(I('public module N { public class C implements \M\I { internal function f() { return "N"; } } }', 'echo "linked"; echo M\call(new M\N\C);')), "\n";
 
 echo "-- (iii) sibling / other module --\n";
@@ -75,21 +72,21 @@ declared
 -- (i) same module --
 C
 CC
-FATAL: Access level to M\C::f() must be public (as in class M\I)
+FATAL: Access level to M\C::f() must be internal (as in class M\I) or weaker
 -- (ii) nested module --
-N
-linked / FATAL: Cannot call internal method M\N\C::f() from outside its module
+FATAL: Only module M may make internal method M\I::f() public
+linkedN
 -- (iii) sibling / other module --
-FATAL: Cannot override internal method M\A\I::f() from outside its module
-FATAL: Cannot override internal method M\I::f() from outside its module
-FATAL: Cannot override internal method M\I::f() from outside its module
+FATAL: Cannot implement internal method M\A\I::f() from outside its module
+FATAL: Cannot implement internal method M\I::f() from outside its module
+FATAL: Cannot implement internal method M\I::f() from outside its module
 -- (iv) global --
-FATAL: Cannot override internal method M\I::f() from outside its module
+FATAL: Cannot implement internal method M\I::f() from outside its module
 FATAL: Class C contains 1 abstract method and must therefore be declared abstract or implement the remaining method (M\I::f)
 abstract ok
-FATAL: Cannot override internal method M\I::f() from outside its module
-FATAL: Cannot override internal method M\I::f() from outside its module
+FATAL: Cannot implement internal method M\I::f() from outside its module
+FATAL: Cannot implement internal method M\I::f() from outside its module
 -- internal hooked interface property --
 declared
 same ok
-FATAL: Cannot override internal property M\I::$p from outside its module
+FATAL: Cannot implement internal property M\I::$p from outside its module

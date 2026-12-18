@@ -3,14 +3,14 @@ Modules: method visibility override pairs involving internal (instance and stati
 --DESCRIPTION--
 Matrix of parent -> child visibility for methods: protected/private/public <-> internal, plus
 internal -> internal, with the subclass in the same module, a nested module, another module, or
-global code. Each row shows which f() the parent's own call reaches, or the error. Flagged
-rows:
-- protected -> internal is accepted anywhere, and the parent's own call then fails outside
-  the child's module. PHP rejects the analogous protected -> private.
-- internal -> protected/private reports "must be public", but internal -> internal is accepted.
-- internal -> internal in a nested module links, then the parent module's call is denied.
-- private -> internal (instance) outside the module denies the parent's own private call.
-  VM-only result; the optimizer disagrees (module_459).
+global code. Each row shows which f() the parent's own call reaches, or the error.
+- No narrowing: public/protected -> internal and internal -> protected/private are rejected
+  ("must be ... or weaker"); internal and protected grant different audiences.
+- Sealed: an internal method can't be overridden outside M (M and nested modules may).
+- Widening internal -> public: only by M itself, not by a nested module.
+- internal -> internal in a nested module stays internal to M: the parent's call reaches it.
+- private -> internal anywhere: the parent's own call reaches its private method (instance); a
+  static call resolves the child's, as in PHP, and is then gated.
 --FILE--
 <?php
 // Runs $code in a child process (link-time errors are fatal), forwarding the
@@ -67,52 +67,52 @@ foreach ([false, true] as $static) {
 ?>
 --EXPECT--
 == instance methods ==
-protected -> internal  same   : C
-protected -> internal  nested : FATAL: Cannot call internal method M\N\C::f() from outside its module
-protected -> internal  other  : FATAL: Cannot call internal method O\C::f() from outside its module
-internal  -> protected same   : FATAL: Access level to M\C::f() must be public (as in class M\P)
-internal  -> protected nested : FATAL: Access level to M\N\C::f() must be public (as in class M\P)
+protected -> internal  same   : FATAL: Access level to M\C::f() must be protected (as in class M\P) or weaker
+protected -> internal  nested : FATAL: Access level to M\N\C::f() must be protected (as in class M\P) or weaker
+protected -> internal  other  : FATAL: Access level to O\C::f() must be protected (as in class M\P) or weaker
+internal  -> protected same   : FATAL: Access level to M\C::f() must be internal (as in class M\P) or weaker
+internal  -> protected nested : FATAL: Access level to M\N\C::f() must be internal (as in class M\P) or weaker
 internal  -> protected other  : FATAL: Cannot override internal method M\P::f() from outside its module
 internal  -> protected global : FATAL: Cannot override internal method M\P::f() from outside its module
 private   -> internal  same   : P
-private   -> internal  nested : FATAL: Cannot call internal method M\N\C::f() from outside its module
-private   -> internal  other  : FATAL: Cannot call internal method O\C::f() from outside its module
-internal  -> private   same   : FATAL: Access level to M\C::f() must be public (as in class M\P)
-internal  -> private   nested : FATAL: Access level to M\N\C::f() must be public (as in class M\P)
+private   -> internal  nested : P
+private   -> internal  other  : P
+internal  -> private   same   : FATAL: Access level to M\C::f() must be internal (as in class M\P) or weaker
+internal  -> private   nested : FATAL: Access level to M\N\C::f() must be internal (as in class M\P) or weaker
 internal  -> private   other  : FATAL: Cannot override internal method M\P::f() from outside its module
 internal  -> private   global : FATAL: Cannot override internal method M\P::f() from outside its module
 internal  -> public    same   : C
-internal  -> public    nested : C
+internal  -> public    nested : FATAL: Only module M may make internal method M\P::f() public
 internal  -> public    other  : FATAL: Cannot override internal method M\P::f() from outside its module
 internal  -> public    global : FATAL: Cannot override internal method M\P::f() from outside its module
 public    -> internal  same   : FATAL: Access level to M\C::f() must be public (as in class M\P)
 public    -> internal  nested : FATAL: Access level to M\N\C::f() must be public (as in class M\P)
 public    -> internal  other  : FATAL: Access level to O\C::f() must be public (as in class M\P)
 internal  -> internal  same   : C
-internal  -> internal  nested : FATAL: Cannot call internal method M\N\C::f() from outside its module
+internal  -> internal  nested : C
 internal  -> internal  other  : FATAL: Cannot override internal method M\P::f() from outside its module
 == static methods ==
-protected -> internal  same   : C
-protected -> internal  nested : FATAL: Cannot call internal method M\N\C::f() from outside its module
-protected -> internal  other  : FATAL: Cannot call internal method O\C::f() from outside its module
-internal  -> protected same   : FATAL: Access level to M\C::f() must be public (as in class M\P)
-internal  -> protected nested : FATAL: Access level to M\N\C::f() must be public (as in class M\P)
+protected -> internal  same   : FATAL: Access level to M\C::f() must be protected (as in class M\P) or weaker
+protected -> internal  nested : FATAL: Access level to M\N\C::f() must be protected (as in class M\P) or weaker
+protected -> internal  other  : FATAL: Access level to O\C::f() must be protected (as in class M\P) or weaker
+internal  -> protected same   : FATAL: Access level to M\C::f() must be internal (as in class M\P) or weaker
+internal  -> protected nested : FATAL: Access level to M\N\C::f() must be internal (as in class M\P) or weaker
 internal  -> protected other  : FATAL: Cannot override internal method M\P::f() from outside its module
 internal  -> protected global : FATAL: Cannot override internal method M\P::f() from outside its module
 private   -> internal  same   : C
 private   -> internal  nested : FATAL: Cannot call internal method M\N\C::f() from outside its module
 private   -> internal  other  : FATAL: Cannot call internal method O\C::f() from outside its module
-internal  -> private   same   : FATAL: Access level to M\C::f() must be public (as in class M\P)
-internal  -> private   nested : FATAL: Access level to M\N\C::f() must be public (as in class M\P)
+internal  -> private   same   : FATAL: Access level to M\C::f() must be internal (as in class M\P) or weaker
+internal  -> private   nested : FATAL: Access level to M\N\C::f() must be internal (as in class M\P) or weaker
 internal  -> private   other  : FATAL: Cannot override internal method M\P::f() from outside its module
 internal  -> private   global : FATAL: Cannot override internal method M\P::f() from outside its module
 internal  -> public    same   : C
-internal  -> public    nested : C
+internal  -> public    nested : FATAL: Only module M may make internal method M\P::f() public
 internal  -> public    other  : FATAL: Cannot override internal method M\P::f() from outside its module
 internal  -> public    global : FATAL: Cannot override internal method M\P::f() from outside its module
 public    -> internal  same   : FATAL: Access level to M\C::f() must be public (as in class M\P)
 public    -> internal  nested : FATAL: Access level to M\N\C::f() must be public (as in class M\P)
 public    -> internal  other  : FATAL: Access level to O\C::f() must be public (as in class M\P)
 internal  -> internal  same   : C
-internal  -> internal  nested : FATAL: Cannot call internal method M\N\C::f() from outside its module
+internal  -> internal  nested : C
 internal  -> internal  other  : FATAL: Cannot override internal method M\P::f() from outside its module

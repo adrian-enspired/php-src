@@ -2,12 +2,10 @@
 Modules: property visibility override pairs involving internal (typed, promoted, static), by subclass location
 --DESCRIPTION--
 Matrix of parent -> child visibility for typed, promoted-constructor and static properties.
-Each row shows the parent's own read (P::get()), or the error. Flagged rows:
-- public -> internal is accepted (methods reject it; PHP rejects public -> protected).
-- protected -> internal is accepted; the parent's read then fails outside the child's module.
-- internal -> protected/private report "must be public".
-- internal -> internal in a nested module links, but the parent's read is denied.
-- private -> internal (instance) outside the module denies the parent's own private read.
+Each row shows the parent's own read (P::get()), or the error. Same rules as for methods
+(module_453): no narrowing to or from internal, sealed outside M, widened to public only by M,
+a nested internal redeclaration stays internal to M, and a private property of P shadowed by an
+internal one is still P's (instance; a static read resolves the child's, as in PHP).
 --FILE--
 <?php
 // Runs $code in a child process (link-time errors are fatal), forwarding the
@@ -66,77 +64,77 @@ foreach (['typed', 'promoted', 'static'] as $kind) {
 ?>
 --EXPECT--
 == typed ==
-protected -> internal  same   : 2
-protected -> internal  nested : FATAL: Cannot access internal module property M\N\C::$v from outside its module
-protected -> internal  other  : FATAL: Cannot access internal module property O\C::$v from outside its module
-internal  -> protected same   : FATAL: Access level to M\C::$v must be public (as in class M\P)
-internal  -> protected nested : FATAL: Access level to M\N\C::$v must be public (as in class M\P)
+protected -> internal  same   : FATAL: Access level to M\C::$v must be protected (as in class M\P) or weaker
+protected -> internal  nested : FATAL: Access level to M\N\C::$v must be protected (as in class M\P) or weaker
+protected -> internal  other  : FATAL: Access level to O\C::$v must be protected (as in class M\P) or weaker
+internal  -> protected same   : FATAL: Access level to M\C::$v must be internal (as in class M\P) or weaker
+internal  -> protected nested : FATAL: Access level to M\N\C::$v must be internal (as in class M\P) or weaker
 internal  -> protected other  : FATAL: Cannot override internal property M\P::$v from outside its module
 internal  -> protected global : FATAL: Cannot override internal property M\P::$v from outside its module
 private   -> internal  same   : 1
-private   -> internal  nested : FATAL: Cannot access internal module property M\N\C::$v from outside its module
-private   -> internal  other  : FATAL: Cannot access internal module property O\C::$v from outside its module
-internal  -> private   same   : FATAL: Access level to M\C::$v must be public (as in class M\P)
-internal  -> private   nested : FATAL: Access level to M\N\C::$v must be public (as in class M\P)
+private   -> internal  nested : 1
+private   -> internal  other  : 1
+internal  -> private   same   : FATAL: Access level to M\C::$v must be internal (as in class M\P) or weaker
+internal  -> private   nested : FATAL: Access level to M\N\C::$v must be internal (as in class M\P) or weaker
 internal  -> private   other  : FATAL: Cannot override internal property M\P::$v from outside its module
 internal  -> private   global : FATAL: Cannot override internal property M\P::$v from outside its module
 internal  -> public    same   : 2
-internal  -> public    nested : 2
+internal  -> public    nested : FATAL: Only module M may make internal property M\P::$v public
 internal  -> public    other  : FATAL: Cannot override internal property M\P::$v from outside its module
 internal  -> public    global : FATAL: Cannot override internal property M\P::$v from outside its module
-public    -> internal  same   : 2
-public    -> internal  nested : FATAL: Cannot access internal module property M\N\C::$v from outside its module
-public    -> internal  other  : FATAL: Cannot access internal module property O\C::$v from outside its module
+public    -> internal  same   : FATAL: Access level to M\C::$v must be public (as in class M\P)
+public    -> internal  nested : FATAL: Access level to M\N\C::$v must be public (as in class M\P)
+public    -> internal  other  : FATAL: Access level to O\C::$v must be public (as in class M\P)
 internal  -> internal  same   : 2
-internal  -> internal  nested : FATAL: Cannot access internal module property M\N\C::$v from outside its module
+internal  -> internal  nested : 2
 internal  -> internal  other  : FATAL: Cannot override internal property M\P::$v from outside its module
 == promoted ==
-protected -> internal  same   : 1
-protected -> internal  nested : FATAL: Cannot access internal module property M\N\C::$v from outside its module
-protected -> internal  other  : FATAL: Cannot access internal module property O\C::$v from outside its module
-internal  -> protected same   : FATAL: Access level to M\C::$v must be public (as in class M\P)
-internal  -> protected nested : FATAL: Access level to M\N\C::$v must be public (as in class M\P)
+protected -> internal  same   : FATAL: Access level to M\C::$v must be protected (as in class M\P) or weaker
+protected -> internal  nested : FATAL: Access level to M\N\C::$v must be protected (as in class M\P) or weaker
+protected -> internal  other  : FATAL: Access level to O\C::$v must be protected (as in class M\P) or weaker
+internal  -> protected same   : FATAL: Access level to M\C::$v must be internal (as in class M\P) or weaker
+internal  -> protected nested : FATAL: Access level to M\N\C::$v must be internal (as in class M\P) or weaker
 internal  -> protected other  : FATAL: Cannot override internal property M\P::$v from outside its module
 internal  -> protected global : FATAL: Cannot override internal property M\P::$v from outside its module
 private   -> internal  same   : 1
-private   -> internal  nested : FATAL: Cannot access internal module property M\N\C::$v from outside its module
-private   -> internal  other  : FATAL: Cannot access internal module property O\C::$v from outside its module
-internal  -> private   same   : FATAL: Access level to M\C::$v must be public (as in class M\P)
-internal  -> private   nested : FATAL: Access level to M\N\C::$v must be public (as in class M\P)
+private   -> internal  nested : 1
+private   -> internal  other  : 1
+internal  -> private   same   : FATAL: Access level to M\C::$v must be internal (as in class M\P) or weaker
+internal  -> private   nested : FATAL: Access level to M\N\C::$v must be internal (as in class M\P) or weaker
 internal  -> private   other  : FATAL: Cannot override internal property M\P::$v from outside its module
 internal  -> private   global : FATAL: Cannot override internal property M\P::$v from outside its module
 internal  -> public    same   : 1
-internal  -> public    nested : 1
+internal  -> public    nested : FATAL: Only module M may make internal property M\P::$v public
 internal  -> public    other  : FATAL: Cannot override internal property M\P::$v from outside its module
 internal  -> public    global : FATAL: Cannot override internal property M\P::$v from outside its module
-public    -> internal  same   : 1
-public    -> internal  nested : FATAL: Cannot access internal module property M\N\C::$v from outside its module
-public    -> internal  other  : FATAL: Cannot access internal module property O\C::$v from outside its module
+public    -> internal  same   : FATAL: Access level to M\C::$v must be public (as in class M\P)
+public    -> internal  nested : FATAL: Access level to M\N\C::$v must be public (as in class M\P)
+public    -> internal  other  : FATAL: Access level to O\C::$v must be public (as in class M\P)
 internal  -> internal  same   : 1
-internal  -> internal  nested : FATAL: Cannot access internal module property M\N\C::$v from outside its module
+internal  -> internal  nested : 1
 internal  -> internal  other  : FATAL: Cannot override internal property M\P::$v from outside its module
 == static ==
-protected -> internal  same   : 2
-protected -> internal  nested : FATAL: Cannot access internal module property M\N\C::$v from outside its module
-protected -> internal  other  : FATAL: Cannot access internal module property O\C::$v from outside its module
-internal  -> protected same   : FATAL: Access level to M\C::$v must be public (as in class M\P)
-internal  -> protected nested : FATAL: Access level to M\N\C::$v must be public (as in class M\P)
+protected -> internal  same   : FATAL: Access level to M\C::$v must be protected (as in class M\P) or weaker
+protected -> internal  nested : FATAL: Access level to M\N\C::$v must be protected (as in class M\P) or weaker
+protected -> internal  other  : FATAL: Access level to O\C::$v must be protected (as in class M\P) or weaker
+internal  -> protected same   : FATAL: Access level to M\C::$v must be internal (as in class M\P) or weaker
+internal  -> protected nested : FATAL: Access level to M\N\C::$v must be internal (as in class M\P) or weaker
 internal  -> protected other  : FATAL: Cannot override internal property M\P::$v from outside its module
 internal  -> protected global : FATAL: Cannot override internal property M\P::$v from outside its module
 private   -> internal  same   : 2
 private   -> internal  nested : FATAL: Cannot access internal module property M\N\C::$v from outside its module
 private   -> internal  other  : FATAL: Cannot access internal module property O\C::$v from outside its module
-internal  -> private   same   : FATAL: Access level to M\C::$v must be public (as in class M\P)
-internal  -> private   nested : FATAL: Access level to M\N\C::$v must be public (as in class M\P)
+internal  -> private   same   : FATAL: Access level to M\C::$v must be internal (as in class M\P) or weaker
+internal  -> private   nested : FATAL: Access level to M\N\C::$v must be internal (as in class M\P) or weaker
 internal  -> private   other  : FATAL: Cannot override internal property M\P::$v from outside its module
 internal  -> private   global : FATAL: Cannot override internal property M\P::$v from outside its module
 internal  -> public    same   : 2
-internal  -> public    nested : 2
+internal  -> public    nested : FATAL: Only module M may make internal property M\P::$v public
 internal  -> public    other  : FATAL: Cannot override internal property M\P::$v from outside its module
 internal  -> public    global : FATAL: Cannot override internal property M\P::$v from outside its module
-public    -> internal  same   : 2
-public    -> internal  nested : FATAL: Cannot access internal module property M\N\C::$v from outside its module
-public    -> internal  other  : FATAL: Cannot access internal module property O\C::$v from outside its module
+public    -> internal  same   : FATAL: Access level to M\C::$v must be public (as in class M\P)
+public    -> internal  nested : FATAL: Access level to M\N\C::$v must be public (as in class M\P)
+public    -> internal  other  : FATAL: Access level to O\C::$v must be public (as in class M\P)
 internal  -> internal  same   : 2
-internal  -> internal  nested : FATAL: Cannot access internal module property M\N\C::$v from outside its module
+internal  -> internal  nested : 2
 internal  -> internal  other  : FATAL: Cannot override internal property M\P::$v from outside its module
