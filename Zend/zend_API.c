@@ -4510,6 +4510,9 @@ ZEND_API zend_property_info *zend_declare_typed_property(zend_class_entry *ce, z
 				: "Property with asymmetric visibility %s::$%s must have type",
 			ZSTR_VAL(ce->name), ZSTR_VAL(name));
 	}
+	if (access_type & ZEND_ACC_MODULE_INTERNAL_MEMBER) {
+		ce->ce_flags2 |= ZEND_ACC2_HAS_INTERNAL_PROPS;
+	}
 	/* Add the protected(set) bit for public readonly properties with no set visibility. */
 	if ((access_type & (ZEND_ACC_PUBLIC|ZEND_ACC_READONLY|ZEND_ACC_PPP_SET_MASK)) == (ZEND_ACC_PUBLIC|ZEND_ACC_READONLY)) {
 		access_type |= ZEND_ACC_PROTECTED_SET;

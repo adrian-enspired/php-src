@@ -1964,6 +1964,7 @@ ZEND_API void zend_do_inheritance_ex(zend_class_entry *ce, zend_class_entry *par
 		}
 	}
 
+	ce->ce_flags2 |= parent_ce->ce_flags2 & ZEND_ACC2_HAS_INTERNAL_PROPS;
 	if (UNEXPECTED(parent_ce->ce_flags2 & ZEND_ACC2_PROPS_UNVERIFIED)) {
 		ce->ce_flags2 |= ZEND_ACC2_PROPS_UNVERIFIED;
 		ce->ce_flags &= ~ZEND_ACC_CONSTANTS_UPDATED;

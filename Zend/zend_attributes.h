@@ -29,10 +29,10 @@
 #define ZEND_ATTRIBUTE_TARGET_CLASS_CONST	(1<<4)
 #define ZEND_ATTRIBUTE_TARGET_PARAMETER		(1<<5)
 #define ZEND_ATTRIBUTE_TARGET_CONST			(1<<6)
-/* Takes IS_REPEATABLE's old bit; the flags above it shift up by one. */
-#define ZEND_ATTRIBUTE_TARGET_MODULE		(1<<7)
-#define ZEND_ATTRIBUTE_TARGET_ALL			((1<<8) - 1)
-#define ZEND_ATTRIBUTE_IS_REPEATABLE		(1<<8)
+#define ZEND_ATTRIBUTE_IS_REPEATABLE		(1<<7)
+/* Above IS_REPEATABLE, which keeps its value. */
+#define ZEND_ATTRIBUTE_TARGET_MODULE		(1<<8)
+#define ZEND_ATTRIBUTE_TARGET_ALL			(((1<<7) - 1) | ZEND_ATTRIBUTE_TARGET_MODULE)
 #define ZEND_ATTRIBUTE_FLAGS				((1<<9) - 1)
 
 /* Flags for zend_attribute.flags */

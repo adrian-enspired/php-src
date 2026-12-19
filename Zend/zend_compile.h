@@ -454,7 +454,7 @@ typedef struct _zend_oparray_context {
 /* Class cannot be serialized or unserialized             |     |     |     */
 #define ZEND_ACC_NOT_SERIALIZABLE        (1 << 29) /*  X  |     |     |     */
 /*                                                        |     |     |     */
-/* Class Flags 2 (ce_flags2) (unused: 4-31)               |     |     |     */
+/* Class Flags 2 (ce_flags2) (unused: 5-31)               |     |     |     */
 /* =========================                              |     |     |     */
 /*                                                        |     |     |     */
 /* Class is a module member or nested module              |     |     |     */
@@ -466,6 +466,8 @@ typedef struct _zend_oparray_context {
 #define ZEND_ACC2_MODULE                 (1 << 2) /*   X  |     |     |     */
 /* Public property types checked on first use             |     |     |     */
 #define ZEND_ACC2_PROPS_UNVERIFIED       (1 << 3) /*   X  |     |     |     */
+/* Class declares or inherits an internal property         |     |     |     */
+#define ZEND_ACC2_HAS_INTERNAL_PROPS     (1 << 4) /*   X  |     |     |     */
 #define ZEND_CLASS_DECL_MODULE 1
 
 #define ZEND_ACC2_MODULE_GATED ZEND_ACC2_MODULE_MEMBER

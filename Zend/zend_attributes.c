@@ -438,6 +438,7 @@ static const char *target_names[] = {
 	"class constant",
 	"parameter",
 	"constant",
+	NULL, /* IS_REPEATABLE */
 	"module"
 };
 
@@ -446,7 +447,7 @@ ZEND_API zend_string *zend_get_attribute_target_names(uint32_t flags)
 	smart_str str = { 0 };
 
 	for (uint32_t i = 0; i < (sizeof(target_names) / sizeof(char *)); i++) {
-		if (flags & (1 << i)) {
+		if ((flags & (1 << i)) && target_names[i]) {
 			if (smart_str_get_len(&str)) {
 				smart_str_appends(&str, ", ");
 			}

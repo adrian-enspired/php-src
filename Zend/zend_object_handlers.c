@@ -112,7 +112,7 @@ static zend_always_inline const zend_class_entry *get_fake_or_executed_scope(voi
  * escaped internal object may be serialized. */
 static HashTable *zend_module_filter_internal_properties(zend_class_entry *ce, HashTable *ht)
 {
-	if (EXPECTED(!(ce->ce_flags2 & ZEND_ACC2_MODULE_MEMBER))) {
+	if (EXPECTED(!(ce->ce_flags2 & ZEND_ACC2_HAS_INTERNAL_PROPS))) {
 		return NULL;
 	}
 	const zend_class_entry *scope = get_fake_or_executed_scope();

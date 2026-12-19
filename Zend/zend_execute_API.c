@@ -1287,6 +1287,20 @@ ZEND_API bool zend_is_valid_class_name(const zend_string *name) {
 }
 
 
+static bool zend_module_probe_missed(const char *lc, size_t len)
+{
+	return EG(module_probe_misses) && zend_hash_str_exists(EG(module_probe_misses), lc, len);
+}
+
+static void zend_module_probe_miss_add(const char *lc, size_t len)
+{
+	if (!EG(module_probe_misses)) {
+		EG(module_probe_misses) = emalloc(sizeof(HashTable));
+		zend_hash_init(EG(module_probe_misses), 8, NULL, NULL, 0);
+	}
+	zend_hash_str_add_empty_element(EG(module_probe_misses), lc, len);
+}
+
 ZEND_API zend_function *zend_module_function_autoload(zend_string *name)
 {
 	const char *v = ZSTR_VAL(name);
@@ -1300,7 +1314,15 @@ ZEND_API zend_function *zend_module_function_autoload(zend_string *name)
 		return NULL;
 	}
 	zend_string *mname = zend_string_init(v, (size_t) (sep - v), 0);
-	zend_class_entry *ce = zend_lookup_class(mname);
+	zend_string *lc_mname = zend_string_tolower(mname);
+	zend_class_entry *ce = zend_hash_find_ptr(EG(class_table), lc_mname);
+	if (!ce && !zend_module_probe_missed(ZSTR_VAL(lc_mname), ZSTR_LEN(lc_mname))) {
+		ce = zend_lookup_class(mname);
+		if (!ce && !EG(exception)) {
+			zend_module_probe_miss_add(ZSTR_VAL(lc_mname), ZSTR_LEN(lc_mname));
+		}
+	}
+	zend_string_release(lc_mname);
 	zend_string_release(mname);
 	if (!ce || !(ce->ce_flags2 & ZEND_ACC2_MODULE) || EG(exception)) {
 		return NULL;
@@ -1505,7 +1527,7 @@ static zend_class_entry *zend_module_autoload_miss(zend_string *name, zend_strin
 		size_t plen = (size_t) (bs - v);
 		zend_class_entry *pce = zend_hash_str_find_ptr(EG(class_table), v, plen);
 		if (!pce) {
-			if ((EG(module_probe_misses) && zend_hash_str_exists(EG(module_probe_misses), v, plen))
+			if (zend_module_probe_missed(v, plen)
 			 || zend_hash_str_exists(&EG(autoload_current_classnames), v, plen)) {
 				continue;
 			}
@@ -1516,11 +1538,7 @@ static zend_class_entry *zend_module_autoload_miss(zend_string *name, zend_strin
 				break;
 			}
 			if (!pce) {
-				if (!EG(module_probe_misses)) {
-					EG(module_probe_misses) = emalloc(sizeof(HashTable));
-					zend_hash_init(EG(module_probe_misses), 8, NULL, NULL, 0);
-				}
-				zend_hash_str_add_empty_element(EG(module_probe_misses), v, plen);
+				zend_module_probe_miss_add(v, plen);
 				continue;
 			}
 			zend_class_entry *ce = zend_hash_find_ptr(EG(class_table), lc_name);
