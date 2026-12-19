@@ -7,6 +7,8 @@ tried again on the next lookup. A class of the same name that isn't the member i
 whether it exists before the definition loads or is declared after.
 --FILE--
 <?php
+// opcache.preload declares inline members at startup; xor keeps one expectation for both modes.
+function lazy(bool $declared): bool { return $declared xor (bool) ini_get('opcache.preload'); }
 function sub(string $code): string {
     $f = tempnam(sys_get_temp_dir(), 'm371') . '.php';
     file_put_contents($f, "<?php\n" . $code);
@@ -20,12 +22,12 @@ module M {
     public class B extends \Later {}
     public interface I {}
 }
-var_dump(class_exists('M\A', false));
+var_dump(lazy(class_exists('M\A', false)));
 var_dump(class_exists('M\A'), class_exists('M\A', false));
 try { new M\B; } catch (Error $e) { echo $e->getMessage(), "\n"; }
 eval('class Later {}');
 echo get_parent_class(new M\B), "\n";
-var_dump(interface_exists('M\I', false));
+var_dump(lazy(interface_exists('M\I', false)));
 echo implode(',', (new ReflectionModule('M'))->getInterfaceNames()), "\n";
 var_dump(interface_exists('M\I', false));
 

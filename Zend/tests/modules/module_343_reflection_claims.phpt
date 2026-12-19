@@ -2,6 +2,8 @@
 Modules: ReflectionModule reports claimed members that are not loaded; isMemberLoaded() tells them apart
 --FILE--
 <?php
+// opcache.preload declares inline members at startup; xor keeps one expectation for both modes.
+function lazy(bool $declared): bool { return $declared xor (bool) ini_get('opcache.preload'); }
 module M {
     public Thing;
     internal Sub\Other;
@@ -12,7 +14,7 @@ $r = new ReflectionModule('M');
 foreach (['Thing', 'Sub\Other', 'Other', 'M\Other', 'Here', 'Nested', 'Nope'] as $n) {
     echo $n, ': ', var_export($r->hasMember($n), true);
     try {
-        echo ' ', $r->getSymbolVisibility($n), ' loaded=', var_export($r->isMemberLoaded($n), true);
+        echo ' ', $r->getSymbolVisibility($n), ' loaded=', var_export($n === 'Here' ? lazy($r->isMemberLoaded($n)) : $r->isMemberLoaded($n), true);
     } catch (ReflectionException $e) {
         echo ' ', $e->getMessage();
     }
