@@ -201,9 +201,6 @@ static void do_inherit_parent_constructor(zend_class_entry *ce) /* {{{ */
 
 const char *zend_function_visibility_string(const zend_function *fn)
 {
-	if (UNEXPECTED(fn->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)) {
-		return "internal";
-	}
 	return zend_visibility_string(fn->common.fn_flags);
 }
 
@@ -213,6 +210,8 @@ const char *zend_visibility_string(uint32_t fn_flags) /* {{{ */
 		return "public";
 	} else if (fn_flags & ZEND_ACC_PRIVATE) {
 		return "private";
+	} else if (fn_flags & ZEND_ACC_MODULE_INTERNAL) {
+		return "internal";
 	} else {
 		ZEND_ASSERT(fn_flags & ZEND_ACC_PROTECTED);
 		return "protected";
@@ -1179,7 +1178,7 @@ static inheritance_status do_inheritance_check_on_method(
 	/* Sealed outside its module: an outside override could hijack the module's own $this->m()
 	 * calls. */
 	if ((flags & ZEND_INHERITANCE_CHECK_PROTO)
-	 && UNEXPECTED(parent->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)) {
+	 && UNEXPECTED(parent->common.fn_flags & ZEND_ACC_MODULE_INTERNAL)) {
 		const zend_class_entry *home = ZEND_MODULE_FN_HOME(parent);
 		if (!zend_module_scope_allows(home, ce)) {
 			if (flags & ZEND_INHERITANCE_CHECK_SILENT) {
@@ -1191,7 +1190,7 @@ static inheritance_status do_inheritance_check_on_method(
 				ZEND_FN_SCOPE_NAME(parent), ZSTR_VAL(child->common.function_name));
 		}
 		if ((child->common.fn_flags & ZEND_ACC_PUBLIC)
-		 && !(child->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
+		 && !(child->common.fn_flags & ZEND_ACC_MODULE_INTERNAL)
 		 && !zend_module_scope_allows_exact(home, ce)) {
 			if (flags & ZEND_INHERITANCE_CHECK_SILENT) {
 				return INHERITANCE_ERROR;
@@ -1257,13 +1256,13 @@ static inheritance_status do_inheritance_check_on_method(
 
 	/* Prevent derived classes from restricting access that was available in parent classes (except deriving from non-abstract ctors) */
 	if ((flags & ZEND_INHERITANCE_CHECK_VISIBILITY)
-			&& ((child_flags & ZEND_ACC_PPP_MASK) > (parent_flags & ZEND_ACC_PPP_MASK)
-			 || ((child->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
-			  && !(parent->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)))) {
+			&& (zend_visibility_rank(child_flags) > zend_visibility_rank(parent_flags)
+			 || ((child->common.fn_flags & ZEND_ACC_MODULE_INTERNAL)
+			  && !(parent->common.fn_flags & ZEND_ACC_MODULE_INTERNAL)))) {
 		if (flags & ZEND_INHERITANCE_CHECK_SILENT) {
 			return INHERITANCE_ERROR;
 		}
-		bool parent_internal = (parent->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL) != 0;
+		bool parent_internal = (parent->common.fn_flags & ZEND_ACC_MODULE_INTERNAL) != 0;
 		zend_error_at_noreturn(E_COMPILE_ERROR, func_filename(child), func_lineno(child),
 			"Access level to %pS::%pS() must be %s (as in class %pS)%s",
 			child->common.scope->name, child->common.function_name,
@@ -1500,7 +1499,7 @@ static void do_inherit_property(zend_property_info *parent_info, zend_string *ke
 			zend_error_noreturn(E_COMPILE_ERROR, "Cannot override final property %pS::$%pS",
 				parent_info->ce->name, key);
 		}
-		if (UNEXPECTED(parent_info->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER)
+		if (UNEXPECTED(parent_info->flags & ZEND_ACC_MODULE_INTERNAL)
 		 && !(parent_info->flags & ZEND_ACC_PRIVATE)) {
 			const zend_class_entry *home = ZEND_MODULE_PROP_HOME(parent_info);
 			if (!zend_module_scope_allows(home, ce)) {
@@ -1510,13 +1509,13 @@ static void do_inherit_property(zend_property_info *parent_info, zend_string *ke
 					ZSTR_VAL(parent_info->ce->name), ZSTR_VAL(key));
 			}
 			if ((child_info->flags & ZEND_ACC_PUBLIC)
-			 && !(child_info->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER)
+			 && !(child_info->flags & ZEND_ACC_MODULE_INTERNAL)
 			 && !zend_module_scope_allows_exact(home, ce)) {
 				zend_module_widening_error(home, "internal property", key, "$", "public");
 			}
 		}
-		if (UNEXPECTED((child_info->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-		 && !(parent_info->flags & (ZEND_ACC_MODULE_INTERNAL_MEMBER | ZEND_ACC_PRIVATE)))) {
+		if (UNEXPECTED((child_info->flags & ZEND_ACC_MODULE_INTERNAL)
+		 && !(parent_info->flags & (ZEND_ACC_MODULE_INTERNAL | ZEND_ACC_PRIVATE)))) {
 			zend_error_noreturn(E_COMPILE_ERROR, "Access level to %pS::$%pS must be %s (as in class %pS)%s",
 				ce->name, key, zend_visibility_string(parent_info->flags), parent_info->ce->name,
 				(parent_info->flags & ZEND_ACC_PUBLIC) ? "" : " or weaker");
@@ -1558,7 +1557,7 @@ static void do_inherit_property(zend_property_info *parent_info, zend_string *ke
 					}
 				} else if (parent_internal_set
 				 && !(child_info->flags & (ZEND_ACC_PROTECTED_SET | ZEND_ACC_PRIVATE_SET
-					| ZEND_ACC_MODULE_INTERNAL_MEMBER | ZEND_ACC_PROTECTED | ZEND_ACC_PRIVATE))
+					| ZEND_ACC_MODULE_INTERNAL | ZEND_ACC_PROTECTED | ZEND_ACC_PRIVATE))
 				 && !zend_module_scope_allows_exact(ZEND_MODULE_PROP_HOME(parent_info), ce)) {
 					zend_module_widening_error(ZEND_MODULE_PROP_HOME(parent_info),
 						"internal(set) property", key, "$", "public(set)");
@@ -1577,7 +1576,7 @@ static void do_inherit_property(zend_property_info *parent_info, zend_string *ke
 				/* Adding set protection is fine if it's the same or weaker than
 				 * the parents full property visibility. */
 				if (!parent_set_visibility) {
-					parent_set_visibility = zend_visibility_to_set_visibility(parent_info->flags & ZEND_ACC_PPP_MASK);
+					parent_set_visibility = zend_visibility_to_set_visibility(zend_visibility_rank(parent_info->flags));
 				}
 				uint32_t child_set_visibility = child_info->flags & ZEND_ACC_PPP_SET_MASK;
 				if (child_set_visibility > parent_set_visibility) {
@@ -1590,8 +1589,8 @@ static void do_inherit_property(zend_property_info *parent_info, zend_string *ke
 				}
 			}
 
-			if (UNEXPECTED((child_info->flags & ZEND_ACC_PPP_MASK) > (parent_info->flags & ZEND_ACC_PPP_MASK))) {
-				bool parent_internal = (parent_info->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER) != 0;
+			if (UNEXPECTED(zend_visibility_rank(child_info->flags) > zend_visibility_rank(parent_info->flags))) {
+				bool parent_internal = (parent_info->flags & ZEND_ACC_MODULE_INTERNAL) != 0;
 				zend_error_noreturn(E_COMPILE_ERROR, "Access level to %pS::$%pS must be %s (as in class %pS)%s", ce->name, key,
 					parent_internal ? "internal" : zend_visibility_string(parent_info->flags), parent_info->ce->name,
 					(parent_info->flags & ZEND_ACC_PUBLIC) && !parent_internal ? "" : " or weaker");
@@ -1964,7 +1963,6 @@ ZEND_API void zend_do_inheritance_ex(zend_class_entry *ce, zend_class_entry *par
 		}
 	}
 
-	ce->ce_flags2 |= parent_ce->ce_flags2 & ZEND_ACC2_HAS_INTERNAL_PROPS;
 	if (UNEXPECTED(parent_ce->ce_flags2 & ZEND_ACC2_PROPS_UNVERIFIED)) {
 		ce->ce_flags2 |= ZEND_ACC2_PROPS_UNVERIFIED;
 		ce->ce_flags &= ~ZEND_ACC_CONSTANTS_UPDATED;
@@ -2219,7 +2217,7 @@ static bool do_inherit_constant_check(
 
 	uint32_t parent_cflags = ZEND_CLASS_CONST_FLAGS(parent_constant);
 	uint32_t child_cflags = ZEND_CLASS_CONST_FLAGS(child_constant);
-	bool parent_internal = (parent_cflags & ZEND_ACC_MODULE_INTERNAL_MEMBER) != 0;
+	bool parent_internal = (parent_cflags & ZEND_ACC_MODULE_INTERNAL) != 0;
 	if (UNEXPECTED(parent_internal) && child_constant->ce == ce && parent_constant->ce != ce) {
 		const zend_class_entry *home = zend_module_const_home(parent_constant, name);
 		if (!zend_module_scope_allows(home, ce)) {
@@ -2227,14 +2225,14 @@ static bool do_inherit_constant_check(
 				"Cannot override internal constant %s::%s from outside its module",
 				ZSTR_VAL(parent_constant->ce->name), ZSTR_VAL(name));
 		}
-		if ((child_cflags & ZEND_ACC_PUBLIC) && !(child_cflags & ZEND_ACC_MODULE_INTERNAL_MEMBER)
+		if ((child_cflags & ZEND_ACC_PUBLIC) && !(child_cflags & ZEND_ACC_MODULE_INTERNAL)
 		 && !zend_module_scope_allows_exact(home, ce)) {
 			zend_module_widening_error(home, "internal constant", name, "", "public");
 		}
 	}
 
-	if (UNEXPECTED((child_cflags & ZEND_ACC_PPP_MASK) > (parent_cflags & ZEND_ACC_PPP_MASK)
-	 || ((child_cflags & ZEND_ACC_MODULE_INTERNAL_MEMBER) && !parent_internal && !(parent_cflags & ZEND_ACC_PRIVATE)))) {
+	if (UNEXPECTED(zend_visibility_rank(child_cflags) > zend_visibility_rank(parent_cflags)
+	 || ((child_cflags & ZEND_ACC_MODULE_INTERNAL) && !parent_internal && !(parent_cflags & ZEND_ACC_PRIVATE)))) {
 		zend_error_noreturn(E_COMPILE_ERROR, "Access level to %pS::%pS must be %s (as in %s %pS)%s",
 			ce->name, name,
 			parent_internal ? "internal" : zend_visibility_string(parent_cflags),
@@ -2587,13 +2585,10 @@ static void zend_traits_check_private_final_inheritance(uint32_t original_fn_fla
 /* Apply a trait alias's modifiers to a copied method. A visibility also replaces `internal`. */
 static void zend_apply_trait_alias_modifiers(zend_function *fn_copy, const zend_function *fn, uint32_t modifiers)
 {
-	uint32_t mods = modifiers & ~ZEND_ACC_MODULE_INTERNAL_MEMBER;
 	if (modifiers & ZEND_ACC_PPP_MASK) {
-		fn_copy->common.fn_flags = mods | (fn->common.fn_flags & ~ZEND_ACC_PPP_MASK);
-		fn_copy->common.fn_flags2 = (fn->common.fn_flags2 & ~ZEND_ACC2_FN_MODULE_INTERNAL)
-			| ((modifiers & ZEND_ACC_MODULE_INTERNAL_MEMBER) ? ZEND_ACC2_FN_MODULE_INTERNAL : 0);
+		fn_copy->common.fn_flags = modifiers | (fn->common.fn_flags & ~ZEND_ACC_PPP_MASK);
 	} else {
-		fn_copy->common.fn_flags = mods | fn->common.fn_flags;
+		fn_copy->common.fn_flags = modifiers | fn->common.fn_flags;
 	}
 }
 
@@ -3683,7 +3678,7 @@ ZEND_API zend_string *zend_module_public_trait_error(const zend_class_entry *ce)
 	const zend_string *member = NULL;
 	zend_function *fn;
 	ZEND_HASH_MAP_FOREACH_PTR(&ce->function_table, fn) {
-		if (fn->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL) {
+		if (fn->common.fn_flags & ZEND_ACC_MODULE_INTERNAL) {
 			kind = "an internal method";
 			sep = "::";
 			parens = "()";
@@ -3692,19 +3687,20 @@ ZEND_API zend_string *zend_module_public_trait_error(const zend_class_entry *ce)
 		}
 	} ZEND_HASH_FOREACH_END();
 	zend_property_info *prop;
-	ZEND_HASH_MAP_FOREACH_PTR(&ce->properties_info, prop) {
-		if (prop->flags & (ZEND_ACC_MODULE_INTERNAL_MEMBER | ZEND_ACC_MODULE_INTERNAL_SET)) {
-			kind = (prop->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER)
+	zend_string *pname;
+	ZEND_HASH_MAP_FOREACH_STR_KEY_PTR(&ce->properties_info, pname, prop) {
+		if (prop->flags & (ZEND_ACC_MODULE_INTERNAL | ZEND_ACC_MODULE_INTERNAL_SET)) {
+			kind = (prop->flags & ZEND_ACC_MODULE_INTERNAL)
 				? "an internal property" : "an internal(set) property";
 			sep = "::$";
-			member = prop->name;
+			member = pname;
 			goto found;
 		}
 	} ZEND_HASH_FOREACH_END();
 	zend_string *cname;
 	zend_class_constant *c;
 	ZEND_HASH_MAP_FOREACH_STR_KEY_PTR(&ce->constants_table, cname, c) {
-		if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL_MEMBER) {
+		if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL) {
 			kind = "an internal constant";
 			sep = "::";
 			member = cname;

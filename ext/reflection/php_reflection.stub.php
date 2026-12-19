@@ -182,7 +182,7 @@ class ReflectionMethod extends ReflectionFunctionAbstract
     public const int IS_PROTECTED = UNKNOWN;
     /** @cvalue ZEND_ACC_PRIVATE */
     public const int IS_PRIVATE = UNKNOWN;
-    /** @cvalue ZEND_ACC_MODULE_INTERNAL_MEMBER */
+    /** @cvalue ZEND_ACC_MODULE_INTERNAL */
     public const int IS_MODULE_INTERNAL = UNKNOWN;
     /** @cvalue ZEND_ACC_ABSTRACT */
     public const int IS_ABSTRACT = UNKNOWN;
@@ -497,7 +497,7 @@ class ReflectionProperty implements Reflector
     public const int IS_PROTECTED_SET = UNKNOWN;
     /** @cvalue ZEND_ACC_PRIVATE_SET */
     public const int IS_PRIVATE_SET = UNKNOWN;
-    /** @cvalue ZEND_ACC_MODULE_INTERNAL_MEMBER */
+    /** @cvalue ZEND_ACC_MODULE_INTERNAL */
     public const int IS_MODULE_INTERNAL = UNKNOWN;
     /** @cvalue ZEND_ACC_MODULE_INTERNAL_SET */
     public const int IS_MODULE_INTERNAL_SET = UNKNOWN;
@@ -627,7 +627,7 @@ class ReflectionClassConstant implements Reflector
     public const int IS_PROTECTED = UNKNOWN;
     /** @cvalue ZEND_ACC_PRIVATE */
     public const int IS_PRIVATE = UNKNOWN;
-    /** @cvalue ZEND_ACC_MODULE_INTERNAL_MEMBER */
+    /** @cvalue ZEND_ACC_MODULE_INTERNAL */
     public const int IS_MODULE_INTERNAL = UNKNOWN;
     /** @cvalue ZEND_ACC_FINAL */
     public const int IS_FINAL = UNKNOWN;
@@ -1001,7 +1001,7 @@ final class ReflectionModule implements Reflector
 {
     /** @cvalue ZEND_ACC_PUBLIC */
     public const int IS_PUBLIC = UNKNOWN;
-    /** @cvalue ZEND_ACC_MODULE_INTERNAL_MEMBER */
+    /** @cvalue ZEND_ACC_MODULE_INTERNAL */
     public const int IS_MODULE_INTERNAL = UNKNOWN;
 
     public string $name;

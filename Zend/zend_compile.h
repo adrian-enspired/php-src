@@ -327,6 +327,8 @@ typedef struct _zend_oparray_context {
 #define ZEND_ACC_PUBLIC                  (1 <<  0) /*     |  X  |  X  |  X  */
 #define ZEND_ACC_PROTECTED               (1 <<  1) /*     |  X  |  X  |  X  */
 #define ZEND_ACC_PRIVATE                 (1 <<  2) /*     |  X  |  X  |  X  */
+/* Module visibility (`internal`): not public          |     |     |     */
+#define ZEND_ACC_MODULE_INTERNAL         (1 << 30) /*     |  X  |  X  |  X  */
 /*                                                        |     |     |     */
 /* Property or method overrides private one               |     |     |     */
 #define ZEND_ACC_CHANGED                 (1 <<  3) /*     |  X  |  X  |     */
@@ -368,7 +370,7 @@ typedef struct _zend_oparray_context {
 /* has #[\Override] attribute                             |     |     |     */
 #define ZEND_ACC_OVERRIDE                (1 << 28) /*     |  X  |  X  |     */
 /*                                                        |     |     |     */
-/* Property Flags (unused: 13-27,29...)                   |     |     |     */
+/* Property Flags (unused: 14-27,29,31)                   |     |     |     */
 /* ===========                                            |     |     |     */
 /*                                                        |     |     |     */
 /* Promoted property / parameter                          |     |     |     */
@@ -383,10 +385,6 @@ typedef struct _zend_oparray_context {
 #define ZEND_ACC_PRIVATE_SET             (1 << 12) /*     |     |  X  |     */
 /* Property is internal(set)                              |     |     |     */
 #define ZEND_ACC_MODULE_INTERNAL_SET     (1 << 13) /*     |     |  X  |     */
-/*                                                        |     |     |     */
-/* Property or class constant is internal                 |     |     |     */
-/* (also the `internal` modifier bit of a method)         |     |     |     */
-#define ZEND_ACC_MODULE_INTERNAL_MEMBER  (1 << 14) /*     |     |  X  |  X  */
 /*                                                        |     |     |     */
 /* Class Flags (unused: 31)                               |     |     |     */
 /* ===========                                            |     |     |     */
@@ -454,7 +452,7 @@ typedef struct _zend_oparray_context {
 /* Class cannot be serialized or unserialized             |     |     |     */
 #define ZEND_ACC_NOT_SERIALIZABLE        (1 << 29) /*  X  |     |     |     */
 /*                                                        |     |     |     */
-/* Class Flags 2 (ce_flags2) (unused: 5-31)               |     |     |     */
+/* Class Flags 2 (ce_flags2) (unused: 4-31)               |     |     |     */
 /* =========================                              |     |     |     */
 /*                                                        |     |     |     */
 /* Class is a module member or nested module              |     |     |     */
@@ -466,8 +464,6 @@ typedef struct _zend_oparray_context {
 #define ZEND_ACC2_MODULE                 (1 << 2) /*   X  |     |     |     */
 /* Public property types checked on first use             |     |     |     */
 #define ZEND_ACC2_PROPS_UNVERIFIED       (1 << 3) /*   X  |     |     |     */
-/* Class declares or inherits an internal property         |     |     |     */
-#define ZEND_ACC2_HAS_INTERNAL_PROPS     (1 << 4) /*   X  |     |     |     */
 #define ZEND_CLASS_DECL_MODULE 1
 
 #define ZEND_ACC2_MODULE_GATED ZEND_ACC2_MODULE_MEMBER
@@ -476,11 +472,11 @@ typedef struct _zend_oparray_context {
 #define ZEND_MODULE_PROP_HOME(pi) ((pi)->prototype ? (pi)->prototype->ce : (pi)->ce)
 #define ZEND_MODULE_FN_HOME(fn) \
 	(((fn)->common.prototype \
-	  && ((fn)->common.prototype->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)) \
+	  && ((fn)->common.prototype->common.fn_flags & ZEND_ACC_MODULE_INTERNAL)) \
 	 ? (fn)->common.prototype->common.scope : (fn)->common.scope)
 
 #define ZEND_MODULE_PROPERTY_HIDDEN(pi, scope) ( \
-	UNEXPECTED((pi)->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER) \
+	UNEXPECTED((pi)->flags & ZEND_ACC_MODULE_INTERNAL) \
 	&& !zend_module_scope_or_caller_allows(ZEND_MODULE_PROP_HOME(pi), (scope)))
 
 /* Class slots are shared per op_array and trusted without re-gating: an ungated fill must not
@@ -493,7 +489,7 @@ typedef struct _zend_oparray_context {
 	&& UNEXPECTED(zend_module_runtime_access_denied(ce)))
 
 /*                                                        |     |     |     */
-/* Function Flags (unused: 30)                            |     |     |     */
+/* Function Flags (unused: none)                          |     |     |     */
 /* ==============                                         |     |     |     */
 /*                                                        |     |     |     */
 /* Function returning by reference                        |     |     |     */
@@ -555,7 +551,7 @@ typedef struct _zend_oparray_context {
 /* op_array uses strict mode types                        |     |     |     */
 #define ZEND_ACC_STRICT_TYPES            (1U << 31) /*    |  X  |     |     */
 /*                                                        |     |     |     */
-/* Function Flags 2 (fn_flags2) (unused: 5-31)            |     |     |     */
+/* Function Flags 2 (fn_flags2) (unused: 3,5-31)          |     |     |     */
 /* ============================                           |     |     |     */
 /*                                                        |     |     |     */
 /* Function forbids dynamic calls                         |     |     |     */
@@ -565,19 +561,38 @@ typedef struct _zend_oparray_context {
 #define ZEND_ACC2_FN_MODULE_MEMBER       (1 << 1)  /*     |  X  |     |     */
 /* Return type visibility checked on entry                |     |     |     */
 #define ZEND_ACC2_FN_PUBLICATION_UNVERIFIED (1 << 2)  /*     |  X  |     |     */
-/* Internal method                                        |     |     |     */
-#define ZEND_ACC2_FN_MODULE_INTERNAL     (1 << 3)  /*     |  X  |     |     */
 /* Module function of a nested module (or may be)         |     |     |     */
 #define ZEND_ACC2_FN_MODULE_NESTED       (1 << 4)  /*     |  X  |     |     */
 
-#define ZEND_MEMBER_UNRESTRICTED(flags) \
-	(((flags) & (ZEND_ACC_PUBLIC | ZEND_ACC_MODULE_INTERNAL_MEMBER)) == ZEND_ACC_PUBLIC)
-#define ZEND_METHOD_UNRESTRICTED(fn) \
-	(((fn)->common.fn_flags & ZEND_ACC_PUBLIC) \
-	 && EXPECTED(!((fn)->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)))
-#define ZEND_ACC_PPP_MASK  (ZEND_ACC_PUBLIC | ZEND_ACC_PROTECTED | ZEND_ACC_PRIVATE)
+#define ZEND_MEMBER_UNRESTRICTED(flags) ((flags) & ZEND_ACC_PUBLIC)
+#define ZEND_METHOD_UNRESTRICTED(fn) ((fn)->common.fn_flags & ZEND_ACC_PUBLIC)
+/* Mangled internal property names: "\0~\0name" ("*" is protected's). */
+#define ZEND_MODULE_INTERNAL_MANGLE "~"
+#define ZEND_IS_MODULE_INTERNAL_MANGLE(class_name) ((class_name)[0] == '~' && !(class_name)[1])
+
+#define ZEND_ACC_PPP_MASK  (ZEND_ACC_PUBLIC | ZEND_ACC_PROTECTED | ZEND_ACC_PRIVATE | ZEND_ACC_MODULE_INTERNAL)
 #define ZEND_ACC_PPP_SET_MASK  (ZEND_ACC_PUBLIC_SET | ZEND_ACC_PROTECTED_SET | ZEND_ACC_PRIVATE_SET)
 #define ZEND_ACC_ALL_SET_MASK  (ZEND_ACC_PPP_SET_MASK | ZEND_ACC_MODULE_INTERNAL_SET)
+
+/* zend_ast.attr is 16 bits: member modifiers carry ZEND_ACC_MODULE_INTERNAL there as bit 14. */
+#define ZEND_AST_ACC_MODULE_INTERNAL (1 << 14)
+
+static zend_always_inline zend_ast_attr zend_member_flags_to_attr(uint32_t flags)
+{
+	ZEND_ASSERT(!(flags & ~(ZEND_ACC_MODULE_INTERNAL | 0xffff)) && !(flags & ZEND_AST_ACC_MODULE_INTERNAL));
+	return (zend_ast_attr) ((flags & 0xffff) | ((flags & ZEND_ACC_MODULE_INTERNAL) ? ZEND_AST_ACC_MODULE_INTERNAL : 0));
+}
+
+static zend_always_inline uint32_t zend_member_attr_to_flags(uint32_t attr)
+{
+	return (attr & ~ZEND_AST_ACC_MODULE_INTERNAL) | ((attr & ZEND_AST_ACC_MODULE_INTERNAL) ? ZEND_ACC_MODULE_INTERNAL : 0);
+}
+
+/* For inheritance ordering internal ranks as public; its module rules are checked separately. */
+static zend_always_inline uint32_t zend_visibility_rank(uint32_t flags)
+{
+	return (flags & ZEND_ACC_MODULE_INTERNAL) ? ZEND_ACC_PUBLIC : (flags & ZEND_ACC_PPP_MASK);
+}
 
 static zend_always_inline uint32_t zend_visibility_to_set_visibility(uint32_t visibility)
 {
@@ -588,6 +603,8 @@ static zend_always_inline uint32_t zend_visibility_to_set_visibility(uint32_t vi
 			return ZEND_ACC_PROTECTED_SET;
 		case ZEND_ACC_PRIVATE:
 			return ZEND_ACC_PRIVATE_SET;
+		case ZEND_ACC_MODULE_INTERNAL:
+			return ZEND_ACC_MODULE_INTERNAL_SET;
 		default: ZEND_UNREACHABLE();
 	}
 }

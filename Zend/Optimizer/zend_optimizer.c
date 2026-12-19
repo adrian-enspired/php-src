@@ -955,11 +955,12 @@ const zend_class_constant *zend_fetch_class_const_info(
 		return NULL;
 	}
 	if ((ZEND_CLASS_CONST_FLAGS(const_info) & ZEND_ACC_DEPRECATED)
-		|| ((ZEND_CLASS_CONST_FLAGS(const_info) & ZEND_ACC_PPP_MASK) != ZEND_ACC_PUBLIC && const_info->ce != op_array->scope)) {
+		|| (!(ZEND_CLASS_CONST_FLAGS(const_info) & (ZEND_ACC_PUBLIC | ZEND_ACC_MODULE_INTERNAL))
+			&& const_info->ce != op_array->scope)) {
 		return NULL;
 	}
 	/* Folding an internal constant outside its module would bypass the runtime gate. */
-	if ((ZEND_CLASS_CONST_FLAGS(const_info) & ZEND_ACC_MODULE_INTERNAL_MEMBER)
+	if ((ZEND_CLASS_CONST_FLAGS(const_info) & ZEND_ACC_MODULE_INTERNAL)
 		&& !zend_optimizer_module_member_reachable(const_info->ce, op_array)) {
 		return NULL;
 	}
@@ -1040,9 +1041,9 @@ zend_function *zend_optimizer_get_called_func(
 					zend_string *func_name = Z_STR_P(CRT_CONSTANT(opline->op2) + 1);
 					zend_function *fbc = zend_hash_find_ptr(&ce->function_table, func_name);
 					if (fbc && !(fbc->common.fn_flags & ZEND_ACC_ABSTRACT)) {
-						bool is_public = (fbc->common.fn_flags & ZEND_ACC_PUBLIC) != 0;
+						bool is_public = (fbc->common.fn_flags & (ZEND_ACC_PUBLIC | ZEND_ACC_MODULE_INTERNAL)) != 0;
 						bool same_scope = fbc->common.scope == op_array->scope;
-						bool module_ok = !(fbc->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
+						bool module_ok = !(fbc->common.fn_flags & ZEND_ACC_MODULE_INTERNAL)
 							|| (fbc->common.scope
 								&& zend_optimizer_module_member_reachable(
 										fbc->common.scope, op_array));

@@ -1,12 +1,11 @@
 --TEST--
-Modules: Reflection bypasses `internal` for construction, exactly as it does `private`
+Modules: Reflection constructs an `internal` class with a public constructor
 --DESCRIPTION--
 An internal class cannot be `new`'d from outside its module -- ordinary syntax, both
 literal and dynamic (`new $class`), is denied. ReflectionClass::newInstance() and
-newInstanceArgs() are unaffected by the module gate, matching how they already bypass
-a private/protected constructor. This is intended, not a gap: it is the one guaranteed
-seam a test runner can rely on to construct an internal type without cooperation from
-the module itself.
+newInstanceArgs() are unaffected by the module gate when the constructor is public: a
+test runner can construct an internal type without cooperation from the module. An
+`internal` constructor is nonpublic and is refused, as a private one is (module_201).
 --FILE--
 <?php
 module M {

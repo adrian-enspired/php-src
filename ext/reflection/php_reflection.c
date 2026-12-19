@@ -630,8 +630,7 @@ static void _class_const_string(smart_str *str, const zend_string *name, zend_cl
 		smart_str_append(str, c->doc_comment);
 		smart_str_appendc(str, '\n');
 	}
-	const char *visibility = (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-		? "internal" : zend_visibility_string(ZEND_CLASS_CONST_FLAGS(c));
+	const char *visibility = zend_visibility_string(ZEND_CLASS_CONST_FLAGS(c));
 	const char *final = ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_FINAL ? "final " : "";
 	zend_string *type_str = ZEND_TYPE_IS_SET(c->type) ? zend_type_to_string(c->type) : NULL;
 	const char *type = type_str ? ZSTR_VAL(type_str) : zend_zval_type_name(&c->value);
@@ -923,7 +922,10 @@ static void _function_string(smart_str *str, const zend_function *fptr, const ze
 		/* These are mutually exclusive */
 		switch (fptr->common.fn_flags & ZEND_ACC_PPP_MASK) {
 			case ZEND_ACC_PUBLIC:
-				smart_str_appends(str, (fptr->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL) ? "internal " : "public ");
+				smart_str_appends(str, "public ");
+				break;
+			case ZEND_ACC_MODULE_INTERNAL:
+				smart_str_appends(str, "internal ");
 				break;
 			case ZEND_ACC_PRIVATE:
 				smart_str_appends(str, "private ");
@@ -1012,7 +1014,10 @@ static void _property_string(smart_str *str, const zend_property_info *prop, con
 	/* These are mutually exclusive */
 	switch (prop->flags & ZEND_ACC_PPP_MASK) {
 		case ZEND_ACC_PUBLIC:
-			smart_str_appends(str, (prop->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER) ? "internal " : "public ");
+			smart_str_appends(str, "public ");
+			break;
+		case ZEND_ACC_MODULE_INTERNAL:
+			smart_str_appends(str, "internal ");
 			break;
 		case ZEND_ACC_PRIVATE:
 			smart_str_appends(str, "private ");
@@ -1684,7 +1689,7 @@ ZEND_METHOD(Reflection, getModifierNames)
 			break;
 	}
 
-	if (modifiers & ZEND_ACC_MODULE_INTERNAL_MEMBER) {
+	if (modifiers & ZEND_ACC_MODULE_INTERNAL) {
 		add_next_index_stringl(return_value, "internal", sizeof("internal")-1);
 	}
 	if (modifiers & ZEND_ACC_MODULE_INTERNAL_SET) {
@@ -3514,8 +3519,7 @@ ZEND_METHOD(ReflectionMethod, isPublic)
 
 	ZEND_PARSE_PARAMETERS_NONE();
 	GET_REFLECTION_OBJECT_PTR(mptr);
-	RETURN_BOOL((mptr->common.fn_flags & ZEND_ACC_PUBLIC)
-		&& !(mptr->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL));
+	RETURN_BOOL(mptr->common.fn_flags & ZEND_ACC_PUBLIC);
 }
 /* }}} */
 
@@ -3729,11 +3733,7 @@ ZEND_METHOD(ReflectionMethod, getModifiers)
 	ZEND_PARSE_PARAMETERS_NONE();
 	GET_REFLECTION_OBJECT_PTR(mptr);
 
-	uint32_t flags = mptr->common.fn_flags & keep_flags;
-	if (mptr->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL) {
-		flags = (flags & ~ZEND_ACC_PUBLIC) | ZEND_ACC_MODULE_INTERNAL_MEMBER;
-	}
-	RETURN_LONG(flags);
+	RETURN_LONG(mptr->common.fn_flags & keep_flags);
 }
 /* }}} */
 
@@ -3928,7 +3928,7 @@ ZEND_METHOD(ReflectionClassConstant, isPublic)
 
 	ZEND_PARSE_PARAMETERS_NONE();
 	GET_REFLECTION_OBJECT_PTR(ref);
-	RETURN_BOOL((ZEND_CLASS_CONST_FLAGS(ref) & (ZEND_ACC_PUBLIC | ZEND_ACC_MODULE_INTERNAL_MEMBER)) == ZEND_ACC_PUBLIC);
+	RETURN_BOOL(ZEND_CLASS_CONST_FLAGS(ref) & ZEND_ACC_PUBLIC);
 }
 /* }}} */
 
@@ -3957,16 +3957,12 @@ ZEND_METHOD(ReflectionClassConstant, getModifiers)
 {
 	const reflection_object *intern;
 	const zend_class_constant *ref;
-	uint32_t keep_flags = ZEND_ACC_FINAL | ZEND_ACC_PPP_MASK | ZEND_ACC_MODULE_INTERNAL_MEMBER;
+	uint32_t keep_flags = ZEND_ACC_FINAL | ZEND_ACC_PPP_MASK;
 
 	ZEND_PARSE_PARAMETERS_NONE();
 	GET_REFLECTION_OBJECT_PTR(ref);
 
-	uint32_t flags = ZEND_CLASS_CONST_FLAGS(ref) & keep_flags;
-	if (flags & ZEND_ACC_MODULE_INTERNAL_MEMBER) {
-		flags &= ~ZEND_ACC_PUBLIC;
-	}
-	RETURN_LONG(flags);
+	RETURN_LONG(ZEND_CLASS_CONST_FLAGS(ref) & keep_flags);
 }
 /* }}} */
 
@@ -5780,7 +5776,7 @@ ZEND_METHOD(ReflectionProperty, isPublic)
 
 	ZEND_PARSE_PARAMETERS_NONE();
 	GET_REFLECTION_OBJECT_PTR(ref);
-	RETURN_BOOL((prop_get_flags(ref) & (ZEND_ACC_PUBLIC | ZEND_ACC_MODULE_INTERNAL_MEMBER)) == ZEND_ACC_PUBLIC);
+	RETURN_BOOL(prop_get_flags(ref) & ZEND_ACC_PUBLIC);
 }
 /* }}} */
 
@@ -5873,16 +5869,12 @@ ZEND_METHOD(ReflectionProperty, getModifiers)
 	const reflection_object *intern;
 	const property_reference *ref;
 	uint32_t keep_flags = ZEND_ACC_PPP_MASK | ZEND_ACC_PPP_SET_MASK | ZEND_ACC_STATIC | ZEND_ACC_READONLY | ZEND_ACC_ABSTRACT | ZEND_ACC_VIRTUAL | ZEND_ACC_FINAL
-		| ZEND_ACC_MODULE_INTERNAL_MEMBER | ZEND_ACC_MODULE_INTERNAL_SET;
+		| ZEND_ACC_MODULE_INTERNAL_SET;
 
 	ZEND_PARSE_PARAMETERS_NONE();
 	GET_REFLECTION_OBJECT_PTR(ref);
 
-	uint32_t flags = prop_get_flags(ref) & keep_flags;
-	if (flags & ZEND_ACC_MODULE_INTERNAL_MEMBER) {
-		flags &= ~ZEND_ACC_PUBLIC;
-	}
-	RETURN_LONG(flags);
+	RETURN_LONG(prop_get_flags(ref) & keep_flags);
 }
 /* }}} */
 
@@ -6691,12 +6683,17 @@ static zend_always_inline uint32_t set_visibility_to_visibility(uint32_t set_vis
 			return ZEND_ACC_PROTECTED;
 		case ZEND_ACC_PRIVATE_SET:
 			return ZEND_ACC_PRIVATE;
+		case ZEND_ACC_MODULE_INTERNAL_SET:
+			return ZEND_ACC_MODULE_INTERNAL;
 		default: ZEND_UNREACHABLE();
 	}
 }
 
 static bool check_visibility(uint32_t visibility, const zend_class_entry *ce, const zend_class_entry *scope)
 {
+	if (visibility & ZEND_ACC_MODULE_INTERNAL) {
+		return scope && zend_module_scope_allows(ce, scope);
+	}
 	if (!(visibility & ZEND_ACC_PUBLIC) && (scope != ce)) {
 		if (!scope) {
 			return false;
@@ -6877,7 +6874,7 @@ handle_magic_set:
 		}
 		RETURN_FALSE;
 	}
-	uint32_t set_visibility = prop->flags & ZEND_ACC_PPP_SET_MASK;
+	uint32_t set_visibility = prop->flags & ZEND_ACC_ALL_SET_MASK;
 	if (!set_visibility) {
 		set_visibility = zend_visibility_to_set_visibility(prop->flags & ZEND_ACC_PPP_MASK);
 	}
@@ -8229,17 +8226,17 @@ ZEND_METHOD(ReflectionMethod, isModuleInternal)
 
 	ZEND_PARSE_PARAMETERS_NONE();
 	GET_REFLECTION_OBJECT_PTR(mptr);
-	RETURN_BOOL(mptr->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL);
+	RETURN_BOOL(mptr->common.fn_flags & ZEND_ACC_MODULE_INTERNAL);
 }
 
 ZEND_METHOD(ReflectionProperty, isModuleInternal)
 {
-	_property_check_flag(INTERNAL_FUNCTION_PARAM_PASSTHRU, ZEND_ACC_MODULE_INTERNAL_MEMBER);
+	_property_check_flag(INTERNAL_FUNCTION_PARAM_PASSTHRU, ZEND_ACC_MODULE_INTERNAL);
 }
 
 ZEND_METHOD(ReflectionClassConstant, isModuleInternal)
 {
-	_class_constant_check_flag(INTERNAL_FUNCTION_PARAM_PASSTHRU, ZEND_ACC_MODULE_INTERNAL_MEMBER);
+	_class_constant_check_flag(INTERNAL_FUNCTION_PARAM_PASSTHRU, ZEND_ACC_MODULE_INTERNAL);
 }
 
 /* {{{ Module reflection helpers */
@@ -8816,9 +8813,9 @@ static void reflection_module_member_names(INTERNAL_FUNCTION_PARAMETERS, uint32_
 			zend_string *ckey = zend_string_init(ZSTR_VAL(member_name) + ml, ZSTR_LEN(member_name) - ml, 0);
 			zend_class_constant *cc = zend_hash_find_ptr(&bce->constants_table, ckey);
 			zend_string_release(ckey);
-			internal = cc && (ZEND_CLASS_CONST_FLAGS(cc) & ZEND_ACC_MODULE_INTERNAL_MEMBER);
+			internal = cc && (ZEND_CLASS_CONST_FLAGS(cc) & ZEND_ACC_MODULE_INTERNAL);
 		}
-		if (filter & (internal ? ZEND_ACC_MODULE_INTERNAL_MEMBER : ZEND_ACC_PUBLIC)) {
+		if (filter & (internal ? ZEND_ACC_MODULE_INTERNAL : ZEND_ACC_PUBLIC)) {
 			add_next_index_str(return_value, zend_string_copy(member_name));
 		}
 	} ZEND_HASH_FOREACH_END();

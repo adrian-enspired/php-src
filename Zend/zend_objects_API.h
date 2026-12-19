@@ -150,14 +150,17 @@ static zend_always_inline zend_class_entry *zend_get_function_root_class(const z
 
 static zend_always_inline bool zend_check_method_accessible(const zend_function *fn, const zend_class_entry *scope)
 {
-	if (!(fn->common.fn_flags & ZEND_ACC_PUBLIC)
-		&& fn->common.scope != scope
-		&& (UNEXPECTED(fn->common.fn_flags & ZEND_ACC_PRIVATE)
-			|| UNEXPECTED(!zend_check_protected(zend_get_function_root_class(fn), scope)))) {
-		return false;
+	if (EXPECTED(fn->common.fn_flags & ZEND_ACC_PUBLIC)) {
+		return true;
 	}
-	if (UNEXPECTED(fn->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
-	 && !zend_module_scope_or_caller_allows(ZEND_MODULE_FN_HOME(fn), scope)) {
+	if (UNEXPECTED(fn->common.fn_flags & ZEND_ACC_MODULE_INTERNAL)) {
+		return zend_module_scope_or_caller_allows(ZEND_MODULE_FN_HOME(fn), scope);
+	}
+	if (fn->common.scope == scope) {
+		return true;
+	}
+	if (UNEXPECTED(fn->common.fn_flags & ZEND_ACC_PRIVATE)
+	 || UNEXPECTED(!zend_check_protected(zend_get_function_root_class(fn), scope))) {
 		return false;
 	}
 

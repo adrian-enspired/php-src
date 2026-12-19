@@ -1,5 +1,5 @@
 /* This is a generated file, edit php_reflection.stub.php instead.
- * Stub hash: e786f0ae658d8564c77c923f7803eb6880d12ccc
+ * Stub hash: 383842b68ef28e3628e7ecdfe77a9647ee675a37
  * Has decl header: yes */
 
 #include "zend_attributes.h"
@@ -1692,7 +1692,7 @@ static zend_class_entry *register_class_ReflectionMethod(zend_class_entry *class
 	zend_string_release_ex(const_IS_PRIVATE_name, true);
 
 	zval const_IS_MODULE_INTERNAL_value;
-	ZVAL_LONG(&const_IS_MODULE_INTERNAL_value, ZEND_ACC_MODULE_INTERNAL_MEMBER);
+	ZVAL_LONG(&const_IS_MODULE_INTERNAL_value, ZEND_ACC_MODULE_INTERNAL);
 	zend_string *const_IS_MODULE_INTERNAL_name = zend_string_init_interned("IS_MODULE_INTERNAL", sizeof("IS_MODULE_INTERNAL") - 1, true);
 	zend_declare_typed_class_constant(class_entry, const_IS_MODULE_INTERNAL_name, &const_IS_MODULE_INTERNAL_value, ZEND_ACC_PUBLIC, NULL, (zend_type) ZEND_TYPE_INIT_MASK(MAY_BE_LONG));
 	zend_string_release_ex(const_IS_MODULE_INTERNAL_name, true);
@@ -1872,7 +1872,7 @@ static zend_class_entry *register_class_ReflectionProperty(zend_class_entry *cla
 	zend_string_release_ex(const_IS_PRIVATE_SET_name, true);
 
 	zval const_IS_MODULE_INTERNAL_value;
-	ZVAL_LONG(&const_IS_MODULE_INTERNAL_value, ZEND_ACC_MODULE_INTERNAL_MEMBER);
+	ZVAL_LONG(&const_IS_MODULE_INTERNAL_value, ZEND_ACC_MODULE_INTERNAL);
 	zend_string *const_IS_MODULE_INTERNAL_name = zend_string_init_interned("IS_MODULE_INTERNAL", sizeof("IS_MODULE_INTERNAL") - 1, true);
 	zend_declare_typed_class_constant(class_entry, const_IS_MODULE_INTERNAL_name, &const_IS_MODULE_INTERNAL_value, ZEND_ACC_PUBLIC, NULL, (zend_type) ZEND_TYPE_INIT_MASK(MAY_BE_LONG));
 	zend_string_release_ex(const_IS_MODULE_INTERNAL_name, true);
@@ -1941,7 +1941,7 @@ static zend_class_entry *register_class_ReflectionClassConstant(zend_class_entry
 	zend_string_release_ex(const_IS_PRIVATE_name, true);
 
 	zval const_IS_MODULE_INTERNAL_value;
-	ZVAL_LONG(&const_IS_MODULE_INTERNAL_value, ZEND_ACC_MODULE_INTERNAL_MEMBER);
+	ZVAL_LONG(&const_IS_MODULE_INTERNAL_value, ZEND_ACC_MODULE_INTERNAL);
 	zend_string *const_IS_MODULE_INTERNAL_name = zend_string_init_interned("IS_MODULE_INTERNAL", sizeof("IS_MODULE_INTERNAL") - 1, true);
 	zend_declare_typed_class_constant(class_entry, const_IS_MODULE_INTERNAL_name, &const_IS_MODULE_INTERNAL_value, ZEND_ACC_PUBLIC, NULL, (zend_type) ZEND_TYPE_INIT_MASK(MAY_BE_LONG));
 	zend_string_release_ex(const_IS_MODULE_INTERNAL_name, true);
@@ -2170,7 +2170,7 @@ static zend_class_entry *register_class_ReflectionModule(zend_class_entry *class
 	zend_string_release_ex(const_IS_PUBLIC_name, true);
 
 	zval const_IS_MODULE_INTERNAL_value;
-	ZVAL_LONG(&const_IS_MODULE_INTERNAL_value, ZEND_ACC_MODULE_INTERNAL_MEMBER);
+	ZVAL_LONG(&const_IS_MODULE_INTERNAL_value, ZEND_ACC_MODULE_INTERNAL);
 	zend_string *const_IS_MODULE_INTERNAL_name = zend_string_init_interned("IS_MODULE_INTERNAL", sizeof("IS_MODULE_INTERNAL") - 1, true);
 	zend_declare_typed_class_constant(class_entry, const_IS_MODULE_INTERNAL_name, &const_IS_MODULE_INTERNAL_value, ZEND_ACC_PUBLIC, NULL, (zend_type) ZEND_TYPE_INIT_MASK(MAY_BE_LONG));
 	zend_string_release_ex(const_IS_MODULE_INTERNAL_name, true);

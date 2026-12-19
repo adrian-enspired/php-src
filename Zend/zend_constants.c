@@ -255,13 +255,13 @@ static const zend_class_constant *zend_module_const_redeclared(const zend_class_
 {
 	if (ce->parent) {
 		const zend_class_constant *pc = zend_hash_find_ptr(&ce->parent->constants_table, name);
-		if (pc && (ZEND_CLASS_CONST_FLAGS(pc) & ZEND_ACC_MODULE_INTERNAL_MEMBER)) {
+		if (pc && (ZEND_CLASS_CONST_FLAGS(pc) & ZEND_ACC_MODULE_INTERNAL)) {
 			return pc;
 		}
 	}
 	for (uint32_t i = 0; i < ce->num_interfaces; i++) {
 		const zend_class_constant *ic = zend_hash_find_ptr(&ce->interfaces[i]->constants_table, name);
-		if (ic && ic->ce != ce && (ZEND_CLASS_CONST_FLAGS(ic) & ZEND_ACC_MODULE_INTERNAL_MEMBER)) {
+		if (ic && ic->ce != ce && (ZEND_CLASS_CONST_FLAGS(ic) & ZEND_ACC_MODULE_INTERNAL)) {
 			return ic;
 		}
 	}
@@ -305,7 +305,7 @@ ZEND_API bool zend_verify_const_access(const zend_class_constant *c, const zend_
 {
 	if (EXPECTED(ZEND_MEMBER_UNRESTRICTED(ZEND_CLASS_CONST_FLAGS(c)))) {
 		return 1;
-	} else if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL_MEMBER) {
+	} else if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL) {
 		return zend_module_const_allows(c, scope);
 	} else if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_PRIVATE) {
 		return (c->ce == scope);
@@ -318,7 +318,7 @@ ZEND_API bool zend_verify_const_access(const zend_class_constant *c, const zend_
 
 ZEND_API ZEND_COLD void zend_bad_class_constant_access(const zend_class_constant *c, const zend_string *class_name, const zend_string *constant_name)
 {
-	if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL_MEMBER) {
+	if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL) {
 		zend_throw_error(NULL, "Cannot access internal module constant %pS::%pS from outside its module",
 			c->ce->name, constant_name);
 	} else {

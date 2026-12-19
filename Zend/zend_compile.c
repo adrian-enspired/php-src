@@ -948,7 +948,7 @@ uint32_t zend_modifier_token_to_flag(zend_modifier_target target, uint32_t token
 			if (target == ZEND_MODIFIER_TARGET_METHOD || target == ZEND_MODIFIER_TARGET_PROPERTY
 			 || target == ZEND_MODIFIER_TARGET_CONSTANT
 			 || target == ZEND_MODIFIER_TARGET_CPP) {
-				return ZEND_ACC_PUBLIC | ZEND_ACC_MODULE_INTERNAL_MEMBER;
+				return ZEND_ACC_MODULE_INTERNAL;
 			}
 			break;
 		case T_FINAL:
@@ -1059,7 +1059,7 @@ zend_ast *zend_member_head(zend_modifier_target target, zend_ast *modifiers, zen
 		}
 	}
 	zend_ast *head = zend_ast_create(ZEND_AST_PROP_GROUP, type, NULL, NULL);
-	head->attr = flags;
+	head->attr = zend_member_flags_to_attr(flags);
 	return head;
 }
 
@@ -1139,7 +1139,7 @@ uint32_t zend_add_member_modifier(uint32_t flags, uint32_t new_flag, zend_modifi
 					"internal(set) may only be combined with public read visibility", 0);
 				return 0;
 			}
-			if (new_flags & ZEND_ACC_MODULE_INTERNAL_MEMBER) {
+			if (new_flags & ZEND_ACC_MODULE_INTERNAL) {
 				zend_throw_exception(zend_ce_compile_error,
 					"Cannot combine internal and internal(set) on the same property", 0);
 				return 0;
@@ -1975,11 +1975,11 @@ static bool zend_verify_ct_const_access(const zend_class_constant *c, const zend
 		 * because the ce is replaced to the class entry of the composing class
 		 * on binding. */
 		return 0;
-	} else if ((ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL_MEMBER)
+	} else if ((ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL)
 			&& !zend_module_scope_allows(c->ce, scope)) {
 		/* Don't fold an internal constant outside its module: the runtime gate must apply. */
 		return 0;
-	} else if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_PUBLIC) {
+	} else if (ZEND_CLASS_CONST_FLAGS(c) & (ZEND_ACC_PUBLIC | ZEND_ACC_MODULE_INTERNAL)) {
 		return 1;
 	} else if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_PRIVATE) {
 		return c->ce == scope;
@@ -6136,7 +6136,7 @@ static bool is_func_accessible(const zend_function *fbc)
 		return true;
 	}
 
-	if (!(fbc->common.fn_flags & ZEND_ACC_PRIVATE)
+	if (!(fbc->common.fn_flags & (ZEND_ACC_PRIVATE | ZEND_ACC_MODULE_INTERNAL))
 		&& (fbc->common.scope->ce_flags & ZEND_ACC_LINKED)
 		&& (!CG(active_class_entry) || (CG(active_class_entry)->ce_flags & ZEND_ACC_LINKED))
 		&& zend_check_protected(zend_get_function_root_class(fbc), CG(active_class_entry))) {
@@ -8998,7 +8998,7 @@ static void zend_compile_params(zend_ast *ast, zend_ast *return_type_ast, uint32
 	}
 
 	const uint32_t promotion_flags = ZEND_ACC_PPP_MASK | ZEND_ACC_ALL_SET_MASK | ZEND_ACC_READONLY | ZEND_ACC_FINAL
-		| ZEND_ACC_MODULE_INTERNAL_MEMBER;
+		| ZEND_ACC_MODULE_INTERNAL;
 	for (i = 0; i < list->children; ++i) {
 		zend_ast *param_ast = list->child[i];
 		zend_ast *type_ast = param_ast->child[0];
@@ -9010,7 +9010,7 @@ static void zend_compile_params(zend_ast *ast, zend_ast *return_type_ast, uint32
 		zend_string *name = zval_make_interned_string(zend_ast_get_zval(var_ast));
 		bool is_ref = (param_ast->attr & ZEND_PARAM_REF) != 0;
 		bool is_variadic = (param_ast->attr & ZEND_PARAM_VARIADIC) != 0;
-		uint32_t property_flags = param_ast->attr & promotion_flags;
+		uint32_t property_flags = zend_member_attr_to_flags(param_ast->attr) & promotion_flags;
 		bool is_promoted = property_flags || hooks_ast;
 
 		CG(zend_lineno) = param_ast->lineno;
@@ -9172,7 +9172,7 @@ static void zend_compile_params(zend_ast *ast, zend_ast *return_type_ast, uint32
 				zend_error_noreturn(E_COMPILE_ERROR,
 					"internal(set) may only be used on a property of a module class");
 			}
-			if ((property_flags & ZEND_ACC_MODULE_INTERNAL_MEMBER) && !FC(current_module)) {
+			if ((property_flags & ZEND_ACC_MODULE_INTERNAL) && !FC(current_module)) {
 				zend_error_noreturn(E_COMPILE_ERROR,
 					"internal may only be used on a member of a module class");
 			}
@@ -9247,7 +9247,7 @@ static void zend_compile_params(zend_ast *ast, zend_ast *return_type_ast, uint32
 		zend_ast *param_ast = list->child[i];
 		zend_ast *hooks_ast = param_ast->child[5];
 		bool is_ref = (param_ast->attr & ZEND_PARAM_REF) != 0;
-		uint32_t flags = param_ast->attr & promotion_flags;
+		uint32_t flags = zend_member_attr_to_flags(param_ast->attr) & promotion_flags;
 		bool is_promoted = flags || hooks_ast;
 		if (!is_promoted) {
 			continue;
@@ -9506,7 +9506,7 @@ static zend_string *zend_begin_method_decl(zend_op_array *op_array, zend_string 
 		zend_error(E_COMPILE_ERROR, "Cannot use 'readonly' as method modifier");
 	}
 
-	if ((op_array->fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL) && !FC(current_module)) {
+	if ((op_array->fn_flags & ZEND_ACC_MODULE_INTERNAL) && !FC(current_module)) {
 		zend_error_noreturn(E_COMPILE_ERROR,
 			"internal may only be used on a member of a module class");
 	}
@@ -9532,7 +9532,7 @@ static zend_string *zend_begin_method_decl(zend_op_array *op_array, zend_string 
 	}
 
 	if (in_interface) {
-		if (!(fn_flags & ZEND_ACC_PUBLIC)) {
+		if (!(fn_flags & (ZEND_ACC_PUBLIC | ZEND_ACC_MODULE_INTERNAL))) {
 			zend_error_noreturn(E_COMPILE_ERROR, "Access type for interface method "
 				"%pS::%pS() must be public", ce->name, name);
 		}
@@ -9775,10 +9775,6 @@ static zend_op_array *zend_compile_func_decl_ex(
 
 	op_array->fn_flags |= (orig_op_array->fn_flags & ZEND_ACC_STRICT_TYPES);
 	op_array->fn_flags |= decl->flags;
-	if (op_array->fn_flags & ZEND_ACC_MODULE_INTERNAL_MEMBER) {
-		op_array->fn_flags &= ~ZEND_ACC_MODULE_INTERNAL_MEMBER;
-		op_array->fn_flags2 |= ZEND_ACC2_FN_MODULE_INTERNAL;
-	}
 	op_array->line_start = decl->start_lineno;
 	op_array->line_end = decl->end_lineno;
 	if (decl->doc_comment) {
@@ -10222,7 +10218,7 @@ static void zend_compile_prop_decl(zend_ast *ast, zend_ast *type_ast, uint32_t f
 				"internal(set) may only be used on a property of a module class");
 		}
 	}
-	if ((flags & ZEND_ACC_MODULE_INTERNAL_MEMBER) && !FC(current_module)) {
+	if ((flags & ZEND_ACC_MODULE_INTERNAL) && !FC(current_module)) {
 		zend_error_noreturn(E_COMPILE_ERROR,
 			"internal may only be used on a member of a module class");
 	}
@@ -10362,7 +10358,7 @@ static void zend_compile_prop_group(const zend_ast *ast) /* {{{ */
 	zend_ast *prop_ast = ast->child[1];
 	zend_ast *attr_ast = ast->child[2];
 
-	zend_compile_prop_decl(prop_ast, type_ast, ast->attr, attr_ast);
+	zend_compile_prop_decl(prop_ast, type_ast, zend_member_attr_to_flags(ast->attr), attr_ast);
 }
 /* }}} */
 
@@ -10372,7 +10368,7 @@ static void zend_check_trait_alias_modifiers(uint32_t attr) /* {{{ */
 		zend_error_noreturn(E_COMPILE_ERROR, "Cannot use \"static\" as method modifier in trait alias");
 	} else if (attr & ZEND_ACC_ABSTRACT) {
 		zend_error_noreturn(E_COMPILE_ERROR, "Cannot use \"abstract\" as method modifier in trait alias");
-	} else if ((attr & ZEND_ACC_MODULE_INTERNAL_MEMBER) && !FC(current_module)) {
+	} else if ((attr & ZEND_ACC_MODULE_INTERNAL) && !FC(current_module)) {
 		zend_error_noreturn(E_COMPILE_ERROR, "internal may only be used on a member of a module class");
 	}
 }
@@ -10384,7 +10380,7 @@ static void zend_compile_class_const_decl(zend_ast *ast, uint32_t flags, zend_as
 	zend_class_entry *ce = CG(active_class_entry);
 	uint32_t i, children = list->children;
 
-	if ((flags & ZEND_ACC_MODULE_INTERNAL_MEMBER) && !FC(current_module)) {
+	if ((flags & ZEND_ACC_MODULE_INTERNAL) && !FC(current_module)) {
 		zend_error_noreturn(E_COMPILE_ERROR,
 			"internal may only be used on a member of a module class");
 	}
@@ -10463,7 +10459,7 @@ static void zend_compile_class_const_group(const zend_ast *ast) /* {{{ */
 	zend_ast *attr_ast = ast->child[1];
 	zend_ast *type_ast = ast->child[2];
 
-	zend_compile_class_const_decl(const_ast, ast->attr, attr_ast, type_ast);
+	zend_compile_class_const_decl(const_ast, zend_member_attr_to_flags(ast->attr), attr_ast, type_ast);
 }
 /* }}} */
 
@@ -10507,7 +10503,7 @@ static void zend_compile_trait_alias(const zend_ast *ast) /* {{{ */
 {
 	const zend_ast *method_ref_ast = ast->child[0];
 	zend_ast *alias_ast = ast->child[1];
-	uint32_t modifiers = ast->attr;
+	uint32_t modifiers = zend_member_attr_to_flags(ast->attr);
 
 	zend_trait_alias *alias;
 
@@ -10817,7 +10813,7 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 		zend_function *_sfn;
 		ZEND_HASH_FOREACH_PTR(&ce->function_table, _sfn) {
 			if (!(_sfn->common.fn_flags & (ZEND_ACC_PRIVATE | ZEND_ACC_PROTECTED))
-			 && !(_sfn->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)
+			 && !(_sfn->common.fn_flags & ZEND_ACC_MODULE_INTERNAL)
 			 && (_sfn->common.fn_flags & ZEND_ACC_HAS_RETURN_TYPE)
 			 && _sfn->common.arg_info) {
 				zend_string *w = zend_strpprintf(0, "the return type of %s::%s()",
@@ -10837,7 +10833,7 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 		} ZEND_HASH_FOREACH_END();
 		zend_property_info *_sprop;
 		ZEND_HASH_FOREACH_PTR(&ce->properties_info, _sprop) {
-			if (!(_sprop->flags & (ZEND_ACC_PRIVATE | ZEND_ACC_PROTECTED | ZEND_ACC_MODULE_INTERNAL_MEMBER))
+			if (!(_sprop->flags & (ZEND_ACC_PRIVATE | ZEND_ACC_PROTECTED | ZEND_ACC_MODULE_INTERNAL))
 			 && ZEND_TYPE_IS_SET(_sprop->type)) {
 				zend_string *w = zend_strpprintf(0, "the type of property %s::$%s",
 					ZSTR_VAL(ce->name), ZSTR_VAL(_sprop->name));

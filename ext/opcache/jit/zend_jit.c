@@ -655,13 +655,12 @@ static zend_property_info* zend_get_known_property_info(const zend_op_array *op_
 		return NULL;
 	}
 
-	/* Internal properties are PUBLIC: bind statically only where access is allowed. */
-	if ((info->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER)
+	if ((info->flags & ZEND_ACC_MODULE_INTERNAL)
 	 && (!op_array->scope || !zend_module_scope_allows(info->ce, op_array->scope))) {
 		return NULL;
 	}
 
-	if (info->flags & ZEND_ACC_PUBLIC) {
+	if (info->flags & (ZEND_ACC_PUBLIC | ZEND_ACC_MODULE_INTERNAL)) {
 		if ((info->flags & ZEND_ACC_CHANGED)
 		 && op_array->scope
 		 && op_array->scope != ce) {
@@ -708,7 +707,7 @@ static bool zend_may_be_dynamic_property(zend_class_entry *ce, zend_string *memb
 		return 1;
 	}
 
-	if (!(info->flags & ZEND_ACC_PUBLIC) &&
+	if (!(info->flags & (ZEND_ACC_PUBLIC | ZEND_ACC_MODULE_INTERNAL)) &&
 	    (!on_this || info->ce != ce)) {
 		return 1;
 	}

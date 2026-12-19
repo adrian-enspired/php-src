@@ -1039,13 +1039,13 @@ attributed_class_statement:
 			{ $$ = $1; $$->child[1] = zend_ast_create_list(1, ZEND_AST_PROP_DECL, $2); }
 	|	class_const_modifiers T_CONST class_const_list ';'
 			{ $$ = zend_ast_create(ZEND_AST_CLASS_CONST_GROUP, $3, NULL, NULL);
-			  $$->attr = $1; }
+			  $$->attr = zend_member_flags_to_attr($1); }
 	|	class_const_modifiers T_CONST type_expr class_const_list ';'
 			{ $$ = zend_ast_create(ZEND_AST_CLASS_CONST_GROUP, $4, NULL, $3);
-			  $$->attr = $1; }
+			  $$->attr = zend_member_flags_to_attr($1); }
 	|	class_const_modifiers T_CONST keyword_as_type_name class_const_list ';'
 			{ $$ = zend_ast_create(ZEND_AST_CLASS_CONST_GROUP, $4, NULL, $3);
-			  $$->attr = $1; }
+			  $$->attr = zend_member_flags_to_attr($1); }
 	|	method_modifiers function returns_ref identifier backup_doc_comment '(' parameter_list ')'
 		return_type backup_fn_flags method_body backup_fn_flags
 			{ $$ = zend_ast_create_decl(ZEND_AST_METHOD, $3 | $1 | $12, $2, $5,
@@ -1096,7 +1096,7 @@ trait_alias:
 			{ if (zend_string_equals_literal_ci(zend_ast_get_str($3), "internal")) {
 			      zend_ast_destroy($3);
 			      $$ = zend_ast_create_ex(ZEND_AST_TRAIT_ALIAS,
-			          zend_modifier_token_to_flag(ZEND_MODIFIER_TARGET_METHOD, T_INTERNAL), $1, NULL);
+			          zend_member_flags_to_attr(zend_modifier_token_to_flag(ZEND_MODIFIER_TARGET_METHOD, T_INTERNAL)), $1, NULL);
 			  } else {
 			      $$ = zend_ast_create(ZEND_AST_TRAIT_ALIAS, $1, $3);
 			  } }
@@ -1106,12 +1106,12 @@ trait_alias:
 			  $$ = zend_ast_create(ZEND_AST_TRAIT_ALIAS, $1, zend_ast_create_zval(&zv)); }
 	|	trait_method_reference T_AS member_modifier identifier
 			{ uint32_t modifiers = zend_modifier_token_to_flag(ZEND_MODIFIER_TARGET_METHOD, $3);
-			  $$ = zend_ast_create_ex(ZEND_AST_TRAIT_ALIAS, modifiers, $1, $4);
+			  $$ = zend_ast_create_ex(ZEND_AST_TRAIT_ALIAS, zend_member_flags_to_attr(modifiers), $1, $4);
 			  /* identifier nonterminal can cause allocations, so we need to free the node */
 			  if (!modifiers) { zend_ast_destroy($$); YYERROR; } }
 	|	trait_method_reference T_AS member_modifier
 			{ uint32_t modifiers = zend_modifier_token_to_flag(ZEND_MODIFIER_TARGET_METHOD, $3);
-			  $$ = zend_ast_create_ex(ZEND_AST_TRAIT_ALIAS, modifiers, $1, NULL);
+			  $$ = zend_ast_create_ex(ZEND_AST_TRAIT_ALIAS, zend_member_flags_to_attr(modifiers), $1, NULL);
 			  /* identifier nonterminal can cause allocations, so we need to free the node */
 			  if (!modifiers) { zend_ast_destroy($$); YYERROR; } }
 ;

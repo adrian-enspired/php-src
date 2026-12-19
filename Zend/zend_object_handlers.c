@@ -106,54 +106,6 @@ ZEND_API HashTable *rebuild_object_properties_internal(zend_object *zobj) /* {{{
 /* }}} */
 
 /* Implements the fast path for array cast */
-static zend_always_inline const zend_class_entry *get_fake_or_executed_scope(void);
-
-/* Hide internal properties from json_encode/(array) outside their module. Not serialize: an
- * escaped internal object may be serialized. */
-static HashTable *zend_module_filter_internal_properties(zend_class_entry *ce, HashTable *ht)
-{
-	if (EXPECTED(!(ce->ce_flags2 & ZEND_ACC2_HAS_INTERNAL_PROPS))) {
-		return NULL;
-	}
-	const zend_class_entry *scope = get_fake_or_executed_scope();
-	zend_string *key;
-	zval *val;
-	bool any_hidden = false;
-	ZEND_HASH_MAP_FOREACH_STR_KEY_VAL(ht, key, val) {
-		if (key) {
-			zend_property_info *pi = zend_hash_find_ptr(&ce->properties_info, key);
-			if (pi && ZEND_MODULE_PROPERTY_HIDDEN(pi, scope)) { any_hidden = true; break; }
-		}
-	} ZEND_HASH_FOREACH_END();
-	if (!any_hidden) {
-		return NULL;
-	}
-	HashTable *out = zend_new_array(zend_hash_num_elements(ht));
-	zend_ulong idx;
-	ZEND_HASH_MAP_FOREACH_KEY_VAL(ht, idx, key, val) {
-		if (key) {
-			zend_property_info *pi = zend_hash_find_ptr(&ce->properties_info, key);
-			if (pi && ZEND_MODULE_PROPERTY_HIDDEN(pi, scope)) {
-				continue;
-			}
-			zval tmp;
-			ZVAL_COPY_VALUE(&tmp, val);
-			if (Z_TYPE(tmp) != IS_INDIRECT && Z_TYPE(tmp) != IS_PTR) {
-				Z_TRY_ADDREF(tmp);
-			}
-			zend_hash_add_new(out, key, &tmp);
-		} else {
-			zval tmp;
-			ZVAL_COPY_VALUE(&tmp, val);
-			if (Z_TYPE(tmp) != IS_INDIRECT && Z_TYPE(tmp) != IS_PTR) {
-				Z_TRY_ADDREF(tmp);
-			}
-			zend_hash_index_add_new(out, idx, &tmp);
-		}
-	} ZEND_HASH_FOREACH_END();
-	return out;
-}
-
 ZEND_API HashTable *zend_std_build_object_properties_array(zend_object *zobj) /* {{{ */
 {
 	const zend_class_entry *ce = zobj->ce;
@@ -170,11 +122,6 @@ ZEND_API HashTable *zend_std_build_object_properties_array(zend_object *zobj) /*
 			const zend_property_info *prop_info = ce->properties_info_table[i];
 
 			if (!prop_info) {
-				continue;
-			}
-
-			if (UNEXPECTED(prop_info->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER)
-					&& ZEND_MODULE_PROPERTY_HIDDEN(prop_info, get_fake_or_executed_scope())) {
 				continue;
 			}
 
@@ -370,7 +317,7 @@ static zend_never_inline zend_property_info *zend_get_parent_private_property(co
 
 static ZEND_COLD zend_never_inline void zend_bad_property_access(const zend_property_info *property_info, const zend_class_entry *ce, const zend_string *member) /* {{{ */
 {
-	if (property_info->flags & ZEND_ACC_MODULE_INTERNAL_MEMBER) {
+	if (property_info->flags & ZEND_ACC_MODULE_INTERNAL) {
 		zend_throw_error(NULL, "Cannot access internal module property %pS::$%pS from outside its module",
 			property_info->ce->name, member);
 		return;
@@ -453,7 +400,7 @@ dynamic:
 
 	flags = property_info->flags;
 
-	if (flags & (ZEND_ACC_CHANGED|ZEND_ACC_PRIVATE|ZEND_ACC_PROTECTED|ZEND_ACC_MODULE_INTERNAL_MEMBER)) {
+	if (flags & (ZEND_ACC_CHANGED|ZEND_ACC_PRIVATE|ZEND_ACC_PROTECTED|ZEND_ACC_MODULE_INTERNAL)) {
 		const zend_class_entry *scope = get_fake_or_executed_scope();
 
 		/* A private property of the calling scope that this shadows wins first (ZEND_ACC_CHANGED). */
@@ -557,7 +504,7 @@ dynamic:
 
 	flags = property_info->flags;
 
-	if (flags & (ZEND_ACC_CHANGED|ZEND_ACC_PRIVATE|ZEND_ACC_PROTECTED|ZEND_ACC_MODULE_INTERNAL_MEMBER)) {
+	if (flags & (ZEND_ACC_CHANGED|ZEND_ACC_PRIVATE|ZEND_ACC_PROTECTED|ZEND_ACC_MODULE_INTERNAL)) {
 		const zend_class_entry *scope = get_fake_or_executed_scope();
 		bool hidden = ZEND_MODULE_PROPERTY_HIDDEN(property_info, scope);
 		if (UNEXPECTED(hidden) && !(flags & ZEND_ACC_CHANGED)) {
@@ -627,6 +574,9 @@ ZEND_API zend_result zend_check_property_access(const zend_object *zobj, zend_st
 			return FAILURE;
 		}
 
+		if (class_name[0] == ZEND_MODULE_INTERNAL_MANGLE[0] && !class_name[1]) {
+			return (property_info->flags & ZEND_ACC_MODULE_INTERNAL) ? SUCCESS : FAILURE;
+		}
 		if (class_name[0] != '*') {
 			if (!(property_info->flags & ZEND_ACC_PRIVATE)) {
 				/* we we're looking for a private prop but found a non private one of the same name */
@@ -2039,7 +1989,7 @@ ZEND_API zend_function *zend_get_property_hook_trampoline(
 
 ZEND_API ZEND_COLD zend_never_inline void zend_bad_method_call(const zend_function *fbc, const zend_string *method_name, const zend_class_entry *scope) /* {{{ */
 {
-	if (fbc->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL) {
+	if (fbc->common.fn_flags & ZEND_ACC_MODULE_INTERNAL) {
 		zend_throw_error(NULL, "Cannot call internal method %pS::%pS() from outside its module",
 			fbc->common.scope->name, fbc->common.function_name);
 		return;
@@ -2260,7 +2210,7 @@ ZEND_API zend_function *zend_std_get_method(zend_object **obj_ptr, zend_string *
 	}
 
 	/* A private method of the calling scope that this shadows wins first. */
-	if (UNEXPECTED(fbc->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)) {
+	if (UNEXPECTED(fbc->common.fn_flags & ZEND_ACC_MODULE_INTERNAL)) {
 		const zend_class_entry *scope = zend_get_executed_scope();
 		if (!zend_module_scope_or_caller_allows(ZEND_MODULE_FN_HOME(fbc), scope)) {
 			if ((fbc->common.fn_flags & ZEND_ACC_CHANGED) && scope && fbc->common.scope != scope) {
@@ -2291,12 +2241,13 @@ ZEND_API zend_function *zend_std_get_method(zend_object **obj_ptr, zend_string *
 				if (EXPECTED(updated_fbc != NULL)) {
 					fbc = updated_fbc;
 					goto exit;
-				} else if (fbc->op_array.fn_flags & ZEND_ACC_PUBLIC) {
+				} else if (fbc->op_array.fn_flags & (ZEND_ACC_PUBLIC | ZEND_ACC_MODULE_INTERNAL)) {
 					goto exit;
 				}
 			}
 			if (UNEXPECTED(fbc->op_array.fn_flags & ZEND_ACC_PRIVATE)
-			 || UNEXPECTED(!zend_check_protected(zend_get_function_root_class(fbc), scope))) {
+			 || ((fbc->op_array.fn_flags & ZEND_ACC_PROTECTED)
+			  && UNEXPECTED(!zend_check_protected(zend_get_function_root_class(fbc), scope)))) {
 				if (zobj->ce->__call) {
 					fbc = zend_get_call_trampoline_func(zobj->ce->__call, method_name);
 				} else {
@@ -2425,9 +2376,10 @@ ZEND_API zval *zend_std_get_static_property_with_info(zend_class_entry *ce, zend
 	if (!ZEND_MEMBER_UNRESTRICTED(property_info->flags)) {
 		const zend_class_entry *scope = get_fake_or_executed_scope();
 		if (UNEXPECTED(ZEND_MODULE_PROPERTY_HIDDEN(property_info, scope))
-		 || (property_info->ce != scope && !(property_info->flags & ZEND_ACC_PUBLIC)
+		 || (property_info->ce != scope
 		  && (UNEXPECTED(property_info->flags & ZEND_ACC_PRIVATE)
-		   || UNEXPECTED(!is_protected_compatible_scope(property_info->prototype->ce, scope))))) {
+		   || ((property_info->flags & ZEND_ACC_PROTECTED)
+		    && UNEXPECTED(!is_protected_compatible_scope(property_info->prototype->ce, scope)))))) {
 			if (type != BP_VAR_IS) {
 				zend_bad_property_access(property_info, ce, property_name);
 			}
@@ -2935,22 +2887,12 @@ ZEND_API HashTable *zend_std_get_properties_for(zend_object *obj, zend_prop_purp
 			}
 			ht = obj->handlers->get_properties(obj);
 			if (ht) {
-				if (purpose == ZEND_PROP_PURPOSE_JSON) {
-					HashTable *filtered = zend_module_filter_internal_properties(obj->ce, ht);
-					if (filtered) {
-						return filtered;
-					}
-				}
 				GC_TRY_ADDREF(ht);
 			}
 			return ht;
 		case ZEND_PROP_PURPOSE_ARRAY_CAST:
 			ht = zend_get_properties_no_lazy_init(obj);
 			if (ht) {
-				HashTable *filtered = zend_module_filter_internal_properties(obj->ce, ht);
-				if (filtered) {
-					return filtered;
-				}
 				GC_TRY_ADDREF(ht);
 			}
 			return ht;

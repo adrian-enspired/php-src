@@ -2770,8 +2770,7 @@ static void zend_check_magic_method_public(
 		const zend_class_entry *ce, const zend_function *fptr)
 {
 	// TODO: Remove this warning after adding proper visibility handling.
-	if (!(fptr->common.fn_flags & ZEND_ACC_PUBLIC)
-	 || (fptr->common.fn_flags2 & ZEND_ACC2_FN_MODULE_INTERNAL)) {
+	if (!(fptr->common.fn_flags & ZEND_ACC_PUBLIC)) {
 		zend_error(E_WARNING, "The magic method %pS::%pS() must have public visibility",
 			ce->name, fptr->common.function_name);
 	}
@@ -4502,19 +4501,17 @@ ZEND_API zend_property_info *zend_declare_typed_property(zend_class_entry *ce, z
 		access_type |= ZEND_ACC_PUBLIC;
 	}
 	/* Module visibility requires a type: `internal $x` would be ambiguous with type Internal. */
-	if (UNEXPECTED(access_type & (ZEND_ACC_MODULE_INTERNAL_MEMBER | ZEND_ACC_MODULE_INTERNAL_SET))
+	if (UNEXPECTED(access_type & (ZEND_ACC_MODULE_INTERNAL | ZEND_ACC_MODULE_INTERNAL_SET))
 	 && !ZEND_TYPE_IS_SET(type)) {
 		zend_error_noreturn(ce->type == ZEND_INTERNAL_CLASS ? E_CORE_ERROR : E_COMPILE_ERROR,
-			(access_type & ZEND_ACC_MODULE_INTERNAL_MEMBER)
+			(access_type & ZEND_ACC_MODULE_INTERNAL)
 				? "Internal property %s::$%s must have type"
 				: "Property with asymmetric visibility %s::$%s must have type",
 			ZSTR_VAL(ce->name), ZSTR_VAL(name));
 	}
-	if (access_type & ZEND_ACC_MODULE_INTERNAL_MEMBER) {
-		ce->ce_flags2 |= ZEND_ACC2_HAS_INTERNAL_PROPS;
-	}
 	/* Add the protected(set) bit for public readonly properties with no set visibility. */
-	if ((access_type & (ZEND_ACC_PUBLIC|ZEND_ACC_READONLY|ZEND_ACC_PPP_SET_MASK)) == (ZEND_ACC_PUBLIC|ZEND_ACC_READONLY)) {
+	if ((access_type & (ZEND_ACC_PUBLIC|ZEND_ACC_MODULE_INTERNAL))
+	 && (access_type & (ZEND_ACC_READONLY|ZEND_ACC_PPP_SET_MASK)) == ZEND_ACC_READONLY) {
 		access_type |= ZEND_ACC_PROTECTED_SET;
 	} else if (UNEXPECTED(access_type & ZEND_ACC_PPP_SET_MASK)) {
 		if (!ZEND_TYPE_IS_SET(type)) {
@@ -4522,7 +4519,9 @@ ZEND_API zend_property_info *zend_declare_typed_property(zend_class_entry *ce, z
 				"Property with asymmetric visibility %pS::$%pS must have type",
 				ce->name, name);
 		}
-		uint32_t get_visibility = zend_visibility_to_set_visibility(access_type & ZEND_ACC_PPP_MASK);
+		/* internal ranks as public here: no PPP set visibility is weaker than it. */
+		uint32_t get_visibility = (access_type & ZEND_ACC_MODULE_INTERNAL)
+			? ZEND_ACC_PUBLIC_SET : zend_visibility_to_set_visibility(access_type & ZEND_ACC_PPP_MASK);
 		uint32_t set_visibility = access_type & ZEND_ACC_PPP_SET_MASK;
 		if (get_visibility > set_visibility) {
 			zend_error_noreturn(ce->type == ZEND_INTERNAL_CLASS ? E_CORE_ERROR : E_COMPILE_ERROR,
@@ -4615,6 +4614,8 @@ skip_property_storage:
 		property_info->name = zend_string_copy(name);
 	} else if (access_type & ZEND_ACC_PRIVATE) {
 		property_info->name = zend_mangle_property_name(ZSTR_VAL(ce->name), ZSTR_LEN(ce->name), ZSTR_VAL(name), ZSTR_LEN(name), is_persistent_class(ce));
+	} else if (access_type & ZEND_ACC_MODULE_INTERNAL) {
+		property_info->name = zend_mangle_property_name(ZEND_MODULE_INTERNAL_MANGLE, 1, ZSTR_VAL(name), ZSTR_LEN(name), is_persistent_class(ce));
 	} else {
 		ZEND_ASSERT(access_type & ZEND_ACC_PROTECTED);
 		property_info->name = zend_mangle_property_name("*", 1, ZSTR_VAL(name), ZSTR_LEN(name), is_persistent_class(ce));
@@ -4838,7 +4839,7 @@ ZEND_API zend_class_constant *zend_declare_typed_class_constant(zend_class_entry
 	zend_class_constant *c;
 
 	if (ce->ce_flags & ZEND_ACC_INTERFACE) {
-		if (!(flags & ZEND_ACC_PUBLIC)) {
+		if (!(flags & (ZEND_ACC_PUBLIC | ZEND_ACC_MODULE_INTERNAL))) {
 			zend_error_noreturn(E_COMPILE_ERROR, "Access type for interface constant %pS::%pS must be public", ce->name, name);
 		}
 	}

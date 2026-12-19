@@ -2219,6 +2219,8 @@ static ZEND_COLD void zend_ast_export_visibility(smart_str *str, uint32_t flags,
 		smart_str_appends(str, "protected ");
 	} else if (flags & ZEND_ACC_PRIVATE) {
 		smart_str_appends(str, "private ");
+	} else if (flags & ZEND_ACC_MODULE_INTERNAL) {
+		smart_str_appends(str, "internal ");
 	}
 
 	if (target == ZEND_MODIFIER_TARGET_PROPERTY || target == ZEND_MODIFIER_TARGET_CPP) {
@@ -2525,7 +2527,7 @@ simple_list:
 				zend_ast_export_attributes(str, ast->child[2], indent, true);
 			}
 
-			zend_ast_export_visibility(str, ast->attr, ZEND_MODIFIER_TARGET_PROPERTY);
+			zend_ast_export_visibility(str, zend_member_attr_to_flags(ast->attr), ZEND_MODIFIER_TARGET_PROPERTY);
 
 			if (ast->attr & ZEND_ACC_STATIC) {
 				smart_str_appends(str, "static ");
@@ -2574,7 +2576,7 @@ simple_list:
 				zend_ast_export_attributes(str, ast->child[1], indent, true);
 			}
 
-			zend_ast_export_visibility(str, ast->attr, ZEND_MODIFIER_TARGET_CONSTANT);
+			zend_ast_export_visibility(str, zend_member_attr_to_flags(ast->attr), ZEND_MODIFIER_TARGET_CONSTANT);
 			if (ast->attr & ZEND_ACC_FINAL) {
 				smart_str_appends(str, "final ");
 			}
@@ -3064,12 +3066,14 @@ simple_list:
 			break;
 		case ZEND_AST_TRAIT_ALIAS:
 			zend_ast_export_name(str, ast->child[0], 0, indent);
-			if (ast->attr & ZEND_ACC_PUBLIC) {
+			if (zend_member_attr_to_flags(ast->attr) & ZEND_ACC_PUBLIC) {
 				smart_str_appends(str, " as public");
 			} else if (ast->attr & ZEND_ACC_PROTECTED) {
 				smart_str_appends(str, " as protected");
 			} else if (ast->attr & ZEND_ACC_PRIVATE) {
 				smart_str_appends(str, " as private");
+			} else if (ast->attr & ZEND_AST_ACC_MODULE_INTERNAL) {
+				smart_str_appends(str, " as internal");
 			} else if (ast->child[1]) {
 				smart_str_appends(str, " as");
 			}
@@ -3160,7 +3164,7 @@ simple_list:
 			if (ast->child[3]) {
 				zend_ast_export_attributes(str, ast->child[3], indent, false);
 			}
-			zend_ast_export_visibility(str, ast->attr, ZEND_MODIFIER_TARGET_CPP);
+			zend_ast_export_visibility(str, zend_member_attr_to_flags(ast->attr), ZEND_MODIFIER_TARGET_CPP);
 			if (ast->attr & ZEND_ACC_FINAL) {
 				smart_str_appends(str, "final ");
 			}

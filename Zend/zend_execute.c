@@ -976,17 +976,18 @@ ZEND_API zend_never_inline ZEND_COLD void ZEND_FASTCALL zend_asymmetric_visibili
 			scope = func->common.scope;
 		} else if (func && !func->common.scope && func->common.function_name
 		 && (func->common.fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER)) {
-			zend_throw_error(NULL, "Cannot %s %s property %pS::$%pS from function %pS()",
-				operation, visibility, prop_info->ce->name, prop_info->name, func->common.function_name);
+			zend_throw_error(NULL, "Cannot %s %s property %pS::$%s from function %pS()",
+				operation, visibility, prop_info->ce->name,
+				zend_get_unmangled_property_name(prop_info->name), func->common.function_name);
 			return;
 		}
 	}
 
-	zend_throw_error(NULL, "Cannot %s %s property %pS::$%pS from %s%pS",
+	zend_throw_error(NULL, "Cannot %s %s property %pS::$%s from %s%pS",
 		operation,
 		visibility,
 		prop_info->ce->name,
-		prop_info->name,
+		zend_get_unmangled_property_name(prop_info->name),
 		scope ? "scope " : "global scope", scope ? scope->name : ZSTR_EMPTY_ALLOC());
 }
 

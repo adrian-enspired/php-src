@@ -409,6 +409,8 @@ static void print_hash(smart_str *buf, HashTable *ht, int indent, bool is_object
 				if (class_name && mangled == SUCCESS) {
 					if (class_name[0] == '*') {
 						smart_str_appends(buf, ":protected");
+					} else if (ZEND_IS_MODULE_INTERNAL_MANGLE(class_name)) {
+						smart_str_appends(buf, ":internal");
 					} else {
 						smart_str_appends(buf, ":");
 						smart_str_appends(buf, class_name);

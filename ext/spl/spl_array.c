@@ -110,20 +110,6 @@ static inline bool spl_array_is_object(spl_array_object *intern) /* {{{ */
 
 static zend_result spl_array_skip_protected(spl_array_object *intern, HashTable *aht);
 
-static bool spl_array_property_hidden(spl_array_object *intern, zend_string *key) /* {{{ */
-{
-	while (intern->ar_flags & SPL_ARRAY_USE_OTHER) {
-		intern = Z_SPLARRAY_P(&intern->array);
-	}
-	const zend_object *obj = (intern->ar_flags & SPL_ARRAY_IS_SELF) ? &intern->std : Z_OBJ(intern->array);
-	if (EXPECTED(!(obj->ce->ce_flags2 & ZEND_ACC2_HAS_INTERNAL_PROPS))) {
-		return false;
-	}
-	const zend_property_info *pi = zend_hash_find_ptr(&obj->ce->properties_info, key);
-	return pi && ZEND_MODULE_PROPERTY_HIDDEN(pi, zend_get_executed_scope());
-}
-/* }}} */
-
 static zend_never_inline void spl_array_create_ht_iter(HashTable *ht, spl_array_object* intern) /* {{{ */
 {
 	intern->ht_iter = zend_hash_iterator_add(ht, zend_hash_get_current_pos(ht));
@@ -917,8 +903,7 @@ static zend_result spl_array_skip_protected(spl_array_object *intern, HashTable 
 				if (data && Z_TYPE_P(data) == IS_INDIRECT &&
 				    Z_TYPE_P(data = Z_INDIRECT_P(data)) == IS_UNDEF) {
 					/* skip */
-				} else if ((!ZSTR_LEN(string_key) || ZSTR_VAL(string_key)[0])
-						&& !spl_array_property_hidden(intern, string_key)) {
+				} else if (!ZSTR_LEN(string_key) || ZSTR_VAL(string_key)[0]) {
 					return SUCCESS;
 				}
 			} else {
@@ -1134,7 +1119,6 @@ static zend_long spl_array_object_count_elements_helper(spl_array_object *intern
 			if (Z_TYPE_P(val) == IS_INDIRECT) {
 				if (Z_TYPE_P(Z_INDIRECT_P(val)) == IS_UNDEF) continue;
 				if (key && ZSTR_VAL(key)[0] == '\0') continue;
-				if (key && spl_array_property_hidden(intern, key)) continue;
 			}
 			count++;
 		} ZEND_HASH_FOREACH_END();

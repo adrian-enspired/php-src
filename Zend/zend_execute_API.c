@@ -2400,7 +2400,7 @@ ZEND_API ZEND_COLD zend_result zend_module_verify_declared_properties(zend_class
 	}
 	zend_property_info *prop;
 	ZEND_HASH_MAP_FOREACH_PTR(&ce->properties_info, prop) {
-		if ((prop->flags & (ZEND_ACC_PRIVATE | ZEND_ACC_PROTECTED | ZEND_ACC_MODULE_INTERNAL_MEMBER))
+		if ((prop->flags & (ZEND_ACC_PRIVATE | ZEND_ACC_PROTECTED | ZEND_ACC_MODULE_INTERNAL))
 		 || !ZEND_TYPE_IS_SET(prop->type)) {
 			continue;
 		}
