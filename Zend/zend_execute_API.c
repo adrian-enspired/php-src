@@ -1404,18 +1404,89 @@ ZEND_API zend_class_entry *zend_module_bind_pending_class(zend_string *lc_name)
 	return ce;
 }
 
-ZEND_API void zend_module_check_pending_class_clash(zend_string *lc_name, const zend_string *name)
+#define ZEND_MODULE_CLAIM_ERROR \
+	"Cannot declare \"%s%s\": module \"%s\" claims it, and this declaration is not a module member"
+#define ZEND_MODULE_CLAIMED_EXISTS_ERROR "Claimed symbol \"%s%s\" exists, but is not a module member"
+
+/* The module claiming a registry key (zend_module_member_key()): the nearest namespace prefix whose
+ * module claims it. Claims never overlap, so at most one module does. */
+static zend_php_module *zend_module_claimant(zend_string *key)
 {
-	zval *pending = EG(module_pending_classes)
-		? zend_hash_find(EG(module_pending_classes), lc_name) : NULL;
-	if (!pending) {
+	const char *v = ZSTR_VAL(key);
+	for (const char *bs = zend_memrchr(v, '\\', ZSTR_LEN(key)); bs;
+			bs = zend_memrchr(v, '\\', (size_t) (bs - v))) {
+		zend_php_module *mod = zend_hash_str_find_ptr(EG(module_registry), v, (size_t) (bs - v));
+		if (mod && zend_hash_exists(&mod->members, key)) {
+			return mod;
+		}
+	}
+	return NULL;
+}
+
+static bool zend_module_is(const zend_php_module *mod, const char *name, size_t module_len)
+{
+	return module_len == ZSTR_LEN(mod->lc_name)
+		&& zend_binary_strncasecmp(name, module_len, ZSTR_VAL(mod->lc_name), module_len, module_len) == 0;
+}
+
+static bool zend_module_owns_class(const zend_php_module *mod, const zend_class_entry *ce)
+{
+	return (ce->ce_flags2 & ZEND_ACC2_MODULE_MEMBER) && zend_module_is(mod, ZSTR_VAL(ce->name), ce->module_len);
+}
+
+static bool zend_module_owns_function(const zend_php_module *mod, const zend_function *fn)
+{
+	return fn->type == ZEND_USER_FUNCTION && (fn->op_array.fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER)
+		&& zend_module_is(mod, ZSTR_VAL(fn->common.function_name), fn->op_array.module_len);
+}
+
+static bool zend_module_owns_const(const zend_php_module *mod, const zend_constant *c)
+{
+	void *owner_len = (ZEND_CONSTANT_FLAGS(c) & CONST_MODULE_ANY) && EG(module_const_owners)
+		? zend_hash_find_ptr(EG(module_const_owners), c->name) : NULL;
+	return owner_len && zend_module_is(mod, ZSTR_VAL(c->name), (size_t) (uintptr_t) owner_len);
+}
+
+/* Every class-like name, alias or binding, whoever declares it: a claimed name is its module's. A
+ * module's own name is checked when it registers (zend_module_check_top_level_name_free()). */
+ZEND_API void zend_module_check_class_claim(zend_string *lc_name, const zend_string *name, const zend_class_entry *ce)
+{
+	if (ce && (ce->ce_flags2 & ZEND_ACC2_MODULE)) {
 		return;
 	}
-	zval *slot = zend_hash_find(EG(class_table), Z_STR_P(pending));
-	zend_string *module = slot ? zend_module_owner_name(Z_PTR_P(slot)) : NULL;
-	zend_error_noreturn(E_COMPILE_ERROR,
-		"Cannot declare \"%s\": module \"%s\" claims it, and this declaration is not a module member",
-		ZSTR_VAL(name), module ? ZSTR_VAL(module) : "?");
+	zval *pending = EG(module_pending_classes)
+		? zend_hash_find(EG(module_pending_classes), lc_name) : NULL;
+	if (pending) {
+		zval *slot = zend_hash_find(EG(class_table), Z_STR_P(pending));
+		zend_string *module = slot ? zend_module_owner_name(Z_PTR_P(slot)) : NULL;
+		zend_error_noreturn(E_COMPILE_ERROR, ZEND_MODULE_CLAIM_ERROR,
+			ZSTR_VAL(name), "", module ? ZSTR_VAL(module) : "?");
+	}
+	const zend_php_module *mod = zend_module_claimant(lc_name);
+	if (mod && !(ce && zend_module_owns_class(mod, ce))) {
+		zend_error_noreturn(E_COMPILE_ERROR, ZEND_MODULE_CLAIM_ERROR, ZSTR_VAL(name), "", ZSTR_VAL(mod->name));
+	}
+}
+
+/* Also a module's own function whose claimed name another function took first: inline module
+ * functions are declared with the definition, before it registers its claims. */
+ZEND_API void zend_module_check_function_claim(zend_string *lc_name, const zend_function *fn)
+{
+	zend_string *key = zend_string_concat2(ZSTR_VAL(lc_name), ZSTR_LEN(lc_name), "()", 2);
+	const zend_php_module *mod = zend_module_claimant(key);
+	zend_string_release(key);
+	if (!mod) {
+		return;
+	}
+	if (!zend_module_owns_function(mod, fn)) {
+		zend_error_noreturn(E_COMPILE_ERROR, ZEND_MODULE_CLAIM_ERROR,
+			ZSTR_VAL(fn->common.function_name), "()", ZSTR_VAL(mod->name));
+	}
+	const zend_function *existing = zend_hash_find_ptr(EG(function_table), lc_name);
+	if (existing && existing != fn && !zend_module_owns_function(mod, existing)) {
+		zend_error_noreturn(E_COMPILE_ERROR, ZEND_MODULE_CLAIMED_EXISTS_ERROR,
+			ZSTR_VAL(existing->common.function_name), "()");
+	}
 }
 
 /* preload_link() can link a class left unlinked, but not load what it needs. */
@@ -1438,18 +1509,10 @@ ZEND_API void zend_module_preload_bind_pending_classes(void)
 /* An attributed module constant is registered plain, then adopted by the next op: not a clash. */
 ZEND_API void zend_module_check_const_clash(zend_string *key, const zend_string *name)
 {
-	const char *bs = zend_memrchr(ZSTR_VAL(key), '\\', ZSTR_LEN(key));
-	if (!bs) {
-		return;
-	}
-	zend_php_module *mod = zend_hash_str_find_ptr(EG(module_registry), ZSTR_VAL(key), bs - ZSTR_VAL(key));
-	if (!mod) {
-		return;
-	}
 	zend_string *ckey = zend_string_concat2(ZSTR_VAL(key), ZSTR_LEN(key), "=", 1);
-	bool claimed = zend_hash_exists(&mod->members, ckey);
+	const zend_php_module *mod = zend_module_claimant(ckey);
 	zend_string_release(ckey);
-	if (!claimed) {
+	if (!mod) {
 		return;
 	}
 	const zend_execute_data *ex = EG(current_execute_data);
@@ -1460,22 +1523,109 @@ ZEND_API void zend_module_check_const_clash(zend_string *key, const zend_string 
 	 && (ex->opline + 1)->op2_type == IS_UNUSED) {
 		return;
 	}
-	zend_error_noreturn(E_COMPILE_ERROR,
-		"Cannot declare \"%s\": module \"%s\" claims it, and this declaration is not a module member",
-		ZSTR_VAL(name), ZSTR_VAL(mod->name));
+	zend_error_noreturn(E_COMPILE_ERROR, ZEND_MODULE_CLAIM_ERROR, ZSTR_VAL(name), "", ZSTR_VAL(mod->name));
 }
 
-static void zend_module_check_claimed_consts_free(const zend_php_module *mod)
+/* The claimed name as written, for messages: the registry keeps keys lowercased. */
+static zend_string *zend_module_claim_display(const zend_php_module *mod, zend_string *key)
+{
+	char last = ZSTR_VAL(key)[ZSTR_LEN(key) - 1];
+	uint32_t kind = last == ')' ? ZEND_MODULE_KIND_FUNCTION : last == '=' ? ZEND_MODULE_KIND_CONST : ZEND_MODULE_KIND_CLASS;
+	zend_string *shown = zend_hash_find_ptr(&mod->claim_names, key);
+	if (!shown) {
+		zend_string *canonical;
+		ZEND_HASH_MAP_FOREACH_PTR(&mod->member_names, canonical) {
+			zend_string *ck = zend_module_member_key_str(canonical, kind);
+			bool match = zend_string_equals(ck, key);
+			zend_string_release(ck);
+			if (match) {
+				shown = canonical;
+				break;
+			}
+		} ZEND_HASH_FOREACH_END();
+	}
+	if (shown) {
+		return kind == ZEND_MODULE_KIND_FUNCTION
+			? zend_string_concat2(ZSTR_VAL(shown), ZSTR_LEN(shown), "()", 2) : zend_string_copy(shown);
+	}
+	return zend_string_init(ZSTR_VAL(key), ZSTR_LEN(key) - (kind == ZEND_MODULE_KIND_CONST), 0);
+}
+
+static bool zend_module_is_class_claim_key(const zend_string *key)
+{
+	char last = ZSTR_LEN(key) ? ZSTR_VAL(key)[ZSTR_LEN(key) - 1] : 0;
+	return last != ')' && last != '=';
+}
+
+/* A top-level module (e.g. `namespace Vendor; module Shop {}`) may not take a name that the module
+ * owning that prefix claims as its member: the claim would otherwise be bypassed. */
+static void zend_module_check_top_level_name_free(const zend_php_module *mod)
+{
+	if (mod->container_len == 0) {
+		const char *v = ZSTR_VAL(mod->lc_name);
+		for (const char *bs = zend_memrchr(v, '\\', ZSTR_LEN(mod->lc_name)); bs;
+				bs = zend_memrchr(v, '\\', (size_t) (bs - v))) {
+			const zend_php_module *owner = zend_hash_str_find_ptr(EG(module_registry), v, (size_t) (bs - v));
+			if (owner && zend_hash_exists(&owner->members, mod->lc_name)) {
+				zend_error_noreturn(E_COMPILE_ERROR,
+					"Cannot declare module \"%s\": module \"%s\" claims that name as its member",
+					ZSTR_VAL(mod->name), ZSTR_VAL(owner->name));
+			}
+		}
+	}
+	zend_string *mkey;
+	ZEND_HASH_MAP_FOREACH_STR_KEY(&mod->members, mkey) {
+		if (!mkey || !zend_module_is_class_claim_key(mkey)) {
+			continue;
+		}
+		const zend_php_module *other = zend_hash_find_ptr(EG(module_registry), mkey);
+		if (other && other != mod && other->container_len == 0) {
+			zend_error_noreturn(E_COMPILE_ERROR,
+				"Module \"%s\" cannot claim \"%s\": a top-level module with that name already exists",
+				ZSTR_VAL(mod->name), ZSTR_VAL(other->name));
+		}
+	} ZEND_HASH_FOREACH_END();
+}
+
+/* The first to claim or declare a name wins: a module's claims may not take a name another module
+ * claims, nor one a class, function or constant outside the module already has. */
+static void zend_module_check_claimed_names_free(const zend_php_module *mod)
 {
 	zend_string *mkey;
 	ZEND_HASH_MAP_FOREACH_STR_KEY(&mod->members, mkey) {
-		if (!mkey || ZSTR_LEN(mkey) < 2 || ZSTR_VAL(mkey)[ZSTR_LEN(mkey) - 1] != '=') {
+		if (!mkey || ZSTR_LEN(mkey) < 2) {
 			continue;
 		}
-		zend_constant *c = zend_hash_str_find_ptr(EG(zend_constants), ZSTR_VAL(mkey), ZSTR_LEN(mkey) - 1);
-		if (c && !(ZEND_CONSTANT_FLAGS(c) & CONST_MODULE_ANY)) {
-			zend_error_noreturn(E_COMPILE_ERROR,
-				"Claimed symbol \"%s\" exists, but is not a module member", ZSTR_VAL(c->name));
+		const char *v = ZSTR_VAL(mkey);
+		for (const char *bs = zend_memrchr(v, '\\', ZSTR_LEN(mkey)); bs;
+				bs = zend_memrchr(v, '\\', (size_t) (bs - v))) {
+			const zend_php_module *other = zend_hash_str_find_ptr(EG(module_registry), v, (size_t) (bs - v));
+			if (other && other != mod && zend_hash_exists(&other->members, mkey)) {
+				zend_string *shown = zend_module_claim_display(mod, mkey);
+				zend_error_noreturn(E_COMPILE_ERROR, "Module \"%s\" cannot claim \"%s\": module \"%s\" claims it",
+					ZSTR_VAL(mod->name), ZSTR_VAL(shown), ZSTR_VAL(other->name));
+			}
+		}
+		char last = v[ZSTR_LEN(mkey) - 1];
+		if (last == '=') {
+			const zend_constant *c = zend_hash_str_find_ptr(EG(zend_constants), v, ZSTR_LEN(mkey) - 1);
+			if (c && !zend_module_owns_const(mod, c)) {
+				zend_error_noreturn(E_COMPILE_ERROR, ZEND_MODULE_CLAIMED_EXISTS_ERROR, ZSTR_VAL(c->name), "");
+			}
+		} else if (last == ')') {
+			const zend_function *fn = zend_hash_str_find_ptr(EG(function_table), v, ZSTR_LEN(mkey) - 2);
+			if (fn && !zend_module_owns_function(mod, fn)) {
+				zend_error_noreturn(E_COMPILE_ERROR, ZEND_MODULE_CLAIMED_EXISTS_ERROR,
+					ZSTR_VAL(fn->common.function_name), "()");
+			}
+		} else {
+			const zend_class_entry *ce = zend_hash_find_ptr(EG(class_table), mkey);
+			if (ce && !(ce->ce_flags2 & ZEND_ACC2_MODULE) && !zend_module_owns_class(mod, ce)) {
+				/* A class_alias() is listed under the alias, not the class's name */
+				zend_string *shown = zend_string_equals_ci(ce->name, mkey)
+					? zend_string_copy(ce->name) : zend_module_claim_display(mod, mkey);
+				zend_error_noreturn(E_COMPILE_ERROR, ZEND_MODULE_CLAIMED_EXISTS_ERROR, ZSTR_VAL(shown), "");
+			}
 		}
 	} ZEND_HASH_FOREACH_END();
 }
@@ -1484,7 +1634,8 @@ ZEND_API void zend_module_check_claims_free(zend_string *lc_module)
 {
 	const zend_php_module *mod = EG(module_registry) ? zend_hash_find_ptr(EG(module_registry), lc_module) : NULL;
 	if (mod) {
-		zend_module_check_claimed_consts_free(mod);
+		zend_module_check_top_level_name_free(mod);
+		zend_module_check_claimed_names_free(mod);
 	}
 }
 
@@ -2629,6 +2780,13 @@ ZEND_API bool zend_module_runtime_access_denied(const zend_class_entry *ce)
 
 	zend_module_accessor acc = zend_get_executed_module();
 	return zend_module_access_denied_from(ce, acc.val, acc.len, acc.scope, false, NULL);
+}
+
+/* Unknown containers deny: one not yet loaded may turn out internal, and a slot is never re-gated. */
+ZEND_API bool zend_module_class_slot_cacheable(const zend_class_entry *ce)
+{
+	zend_module_accessor acc = zend_get_executed_module();
+	return !zend_module_access_denied_from(ce, acc.val, acc.len, acc.scope, true, NULL);
 }
 
 ZEND_API bool zend_module_function_owner_prefix(const zend_function *fn, const char **prefix, size_t *prefix_len)

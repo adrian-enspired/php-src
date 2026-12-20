@@ -3650,9 +3650,9 @@ ZEND_API zend_result zend_register_class_alias_ex(const char *name, size_t name_
 	 */
 	ZVAL_ALIAS_PTR(&zv, ce);
 
-	if (UNEXPECTED(EG(module_pending_classes))) {
+	if (UNEXPECTED(EG(module_registry))) {
 		zend_string *alias = zend_string_init(name, name_len, 0);
-		zend_module_check_pending_class_clash(lcname, alias);
+		zend_module_check_class_claim(lcname, alias, ce);
 		zend_string_release(alias);
 	}
 

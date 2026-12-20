@@ -142,6 +142,9 @@ static zend_always_inline void _zend_accel_function_hash_copy(HashTable *target,
 	for (; p != end; p++) {
 		ZEND_ASSERT(Z_TYPE(p->val) != IS_UNDEF);
 		ZEND_ASSERT(p->key);
+		if (UNEXPECTED(EG(module_registry)) && *ZSTR_VAL(p->key)) {
+			zend_module_check_function_claim(p->key, Z_PTR(p->val));
+		}
 		t = zend_hash_find_known_hash(target, p->key);
 		if (UNEXPECTED(t != NULL)) {
 			goto failure;
@@ -193,6 +196,9 @@ static zend_always_inline void _zend_accel_class_hash_copy(HashTable *target, co
 	for (; p != end; p++) {
 		ZEND_ASSERT(Z_TYPE(p->val) != IS_UNDEF);
 		ZEND_ASSERT(p->key);
+		if (UNEXPECTED(EG(module_registry)) && ZSTR_VAL(p->key)[0]) {
+			zend_module_check_class_claim(p->key, ((zend_class_entry *) Z_PTR(p->val))->name, Z_PTR(p->val));
+		}
 		t = zend_hash_find_known_hash(target, p->key);
 		if (UNEXPECTED(t != NULL)) {
 			if (EXPECTED(ZSTR_LEN(p->key) > 0) && EXPECTED(ZSTR_VAL(p->key)[0] == 0)) {
@@ -219,9 +225,6 @@ static zend_always_inline void _zend_accel_class_hash_copy(HashTable *target, co
 			}
 		} else {
 			zend_class_entry *ce = Z_PTR(p->val);
-			if (UNEXPECTED(EG(module_pending_classes)) && ZSTR_VAL(p->key)[0]) {
-				zend_module_check_pending_class_clash(p->key, ce->name);
-			}
 			_zend_hash_append_ptr_ex(target, p->key, Z_PTR(p->val), 1);
 			if ((ce->ce_flags & ZEND_ACC_LINKED) && ZSTR_VAL(p->key)[0]) {
 				if (ZSTR_HAS_CE_CACHE(ce->name)) {

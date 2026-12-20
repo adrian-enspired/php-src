@@ -180,7 +180,8 @@ ZEND_API void zend_declare_module_runtime(zend_string *name, HashTable *members)
 ZEND_API void zend_module_autoload_probe_reset(void);
 ZEND_API void zend_module_pend_class(zend_string *lc_name, zend_string *rtd_key);
 ZEND_API zend_class_entry *zend_module_bind_pending_class(zend_string *lc_name);
-ZEND_API void zend_module_check_pending_class_clash(zend_string *lc_name, const zend_string *name);
+ZEND_API void zend_module_check_class_claim(zend_string *lc_name, const zend_string *name, const zend_class_entry *ce);
+ZEND_API void zend_module_check_function_claim(zend_string *lc_name, const zend_function *fn);
 ZEND_API void zend_module_bind_pending_classes_of(const zend_class_entry *bce);
 ZEND_API void zend_module_preload_bind_pending_classes(void);
 ZEND_API void zend_module_check_const_clash(zend_string *key, const zend_string *name);
@@ -479,10 +480,11 @@ typedef struct _zend_oparray_context {
 	UNEXPECTED((pi)->flags & ZEND_ACC_MODULE_INTERNAL) \
 	&& !zend_module_scope_or_caller_allows(ZEND_MODULE_PROP_HOME(pi), (scope)))
 
-/* Class slots are shared per op_array and trusted without re-gating: an ungated fill must not
- * cache a deniable class. */
-#define ZEND_MODULE_UNGATED_CACHEABLE(ce) \
-	(!(ce) || EXPECTED(!((ce)->ce_flags2 & ZEND_ACC2_MODULE_GATED)))
+/* Class slots are shared per op_array and trusted without re-gating: an ungated fill caches
+ * only a class this op_array may use, and cannot lose access to later. */
+ZEND_API bool zend_module_class_slot_cacheable(const zend_class_entry *ce);
+#define ZEND_MODULE_CLASS_SLOT_CACHEABLE(ce) \
+	(!(ce) || EXPECTED(!((ce)->ce_flags2 & ZEND_ACC2_MODULE_GATED)) || zend_module_class_slot_cacheable(ce))
 
 #define ZEND_MODULE_CE_DENIED(ce) ( \
 	UNEXPECTED((ce)->ce_flags2 & ZEND_ACC2_MODULE_GATED) \
@@ -1111,6 +1113,7 @@ uint32_t zend_add_member_modifier(uint32_t flags, uint32_t new_flag, zend_modifi
 uint32_t zend_modifier_token_to_flag(zend_modifier_target target, uint32_t flags);
 uint32_t zend_modifier_list_to_flags(zend_modifier_target target, zend_ast *modifiers);
 zend_ast *zend_member_head(zend_modifier_target target, zend_ast *modifiers, zend_ast *type);
+bool zend_property_head_complete(const zend_ast *head);
 
 bool zend_handle_encoding_declaration(zend_ast *ast);
 

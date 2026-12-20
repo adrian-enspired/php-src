@@ -43,7 +43,9 @@ PHP);
 foreach (['def first' => ['def', 'mem'], 'member file first (cold)' => ['mem', 'def']] as $order => $files) {
     echo "-- $order\n";
     if ($order !== 'def first') {
-        file_put_contents("$dir/cold.php", "<?php\nrequire __DIR__ . '/mem.php';\nrequire __DIR__ . '/def.php';\n"
+        /* The member file compiles before its definition loads; its directive autoloads it */
+        file_put_contents("$dir/cold.php", "<?php\nspl_autoload_register(function (\$c) { if (\$c === 'Mf') require __DIR__ . '/def.php'; });\n"
+            . "require __DIR__ . '/mem.php';\n"
             . "try { Mf\\s(); } catch (Error \$e) { echo 'function: ', \$e->getMessage(), \"\\n\"; }\n"
             . "echo 'class: ', get_class(new Mf\\S), \"\\nconst: \", Mf\\S, \"\\n\";\n");
         echo shell_exec(escapeshellarg(PHP_BINARY) . ' -n ' . escapeshellarg("$dir/cold.php") . ' 2>&1');

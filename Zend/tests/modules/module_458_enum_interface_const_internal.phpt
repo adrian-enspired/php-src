@@ -6,7 +6,7 @@ constants. An implementing class may not narrow a public interface constant to i
 outside implementer may not override an internal one (sealed, like methods and properties).
 Enums may have internal methods, static methods and constants. An enum implements an interface's
 internal method like a class does: same module ok, outside rejected, and a nested-module enum's
-internal implementation is reachable from M. `internal case` is rejected: "Enum cases cannot be internal".
+internal implementation is reachable from M. `internal case` is rejected with the same syntax error as `public case`.
 --FILE--
 <?php
 module M {
@@ -112,6 +112,6 @@ other module implementer overrides internal iface const: FATAL: Cannot override 
 other-module enum implements iface with internal method: FATAL: Cannot implement internal method M\F::f() from outside its module
 global enum implements iface with internal method: FATAL: Cannot implement internal method M\F::f() from outside its module
 global enum implements internal interface: FATAL: Cannot access internal module member "M\I" from outside its module
-internal enum case: FATAL: Enum cases cannot be internal
+internal enum case: Parse error: syntax error, unexpected token "case", expecting variable
 internal __invoke on enum: Warning: The magic method M\E::__invoke() must have public visibility
 declared

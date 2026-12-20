@@ -3578,7 +3578,7 @@ ZEND_VM_HANDLER(109, ZEND_FETCH_CLASS, UNUSED|CLASS_FETCH, CONST|TMP|UNUSED|CV, 
 		if (UNEXPECTED(ce == NULL)) {
 			class_name = GET_OP2_ZVAL_PTR_UNDEF(BP_VAR_R);
 			ce = zend_fetch_class_by_name(Z_STR_P(class_name), Z_STR_P(class_name + 1), opline->op1.num);
-			if (!(opline->op1.num & ZEND_FETCH_CLASS_SILENT) || ZEND_MODULE_UNGATED_CACHEABLE(ce)) {
+			if (!(opline->op1.num & ZEND_FETCH_CLASS_SILENT) || ZEND_MODULE_CLASS_SLOT_CACHEABLE(ce)) {
 				CACHE_PTR(opline->extended_value, ce);
 			}
 		}
@@ -4896,7 +4896,7 @@ ZEND_VM_HANDLER(107, ZEND_CATCH, CONST, JMP_ADDR, LAST_CATCH|CACHE_SLOT)
 	if (UNEXPECTED(catch_ce == NULL)) {
 		catch_ce = zend_fetch_class_by_name(Z_STR_P(RT_CONSTANT(opline, opline->op1)), Z_STR_P(RT_CONSTANT(opline, opline->op1) + 1), ZEND_FETCH_CLASS_NO_AUTOLOAD | ZEND_FETCH_CLASS_SILENT);
 
-		if (ZEND_MODULE_UNGATED_CACHEABLE(catch_ce)) {
+		if (ZEND_MODULE_CLASS_SLOT_CACHEABLE(catch_ce)) {
 			CACHE_PTR(opline->extended_value & ~ZEND_LAST_CATCH, catch_ce);
 		}
 	}
@@ -8182,7 +8182,7 @@ ZEND_VM_C_LABEL(try_instanceof):
 			ce = CACHED_PTR(opline->extended_value);
 			if (UNEXPECTED(ce == NULL)) {
 				ce = zend_lookup_class_ex(Z_STR_P(RT_CONSTANT(opline, opline->op2)), Z_STR_P(RT_CONSTANT(opline, opline->op2) + 1), ZEND_FETCH_CLASS_NO_AUTOLOAD);
-				if (EXPECTED(ce) && ZEND_MODULE_UNGATED_CACHEABLE(ce)) {
+				if (EXPECTED(ce) && ZEND_MODULE_CLASS_SLOT_CACHEABLE(ce)) {
 					CACHE_PTR(opline->extended_value, ce);
 				}
 			}

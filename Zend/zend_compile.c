@@ -1027,7 +1027,9 @@ uint32_t zend_modifier_list_to_flags(zend_modifier_target target, zend_ast *modi
 	return flags;
 }
 
-/* `internal` directly before the variable is the type Internal: module visibility requires a type. */
+/* `internal` directly before the variable is the type Internal: module visibility requires a type.
+ * A property head left with no modifiers (attr 0) is reported by zend_property_head_complete(),
+ * once the variable is parsed: `internal case` then gets the same syntax error as `public case`. */
 zend_ast *zend_member_head(zend_modifier_target target, zend_ast *modifiers, zend_ast *type)
 {
 	zend_ast_list *list = zend_ast_get_list(modifiers);
@@ -1037,15 +1039,6 @@ zend_ast *zend_member_head(zend_modifier_target target, zend_ast *modifiers, zen
 		if (zend_lex_tstring(&zv, CG(last_internal_modifier)) == SUCCESS) {
 			zend_ast_destroy(list->child[--list->children]);
 			type = zend_ast_create_zval_ex(&zv, ZEND_NAME_NOT_FQ);
-			if (target == ZEND_MODIFIER_TARGET_PROPERTY && list->children == 0) {
-				CG(last_internal_modifier) = NULL;
-				zend_throw_exception(zend_ce_compile_error,
-					"An internal property must have a type: before a variable, \"internal\" is the "
-					"type Internal (write \"internal mixed $x\" for an untyped internal property, or "
-					"\"public Internal $x\")", 0);
-				zend_ast_destroy(type);
-				return NULL;
-			}
 		}
 	}
 	CG(last_internal_modifier) = NULL;
@@ -1061,6 +1054,18 @@ zend_ast *zend_member_head(zend_modifier_target target, zend_ast *modifiers, zen
 	zend_ast *head = zend_ast_create(ZEND_AST_PROP_GROUP, type, NULL, NULL);
 	head->attr = zend_member_flags_to_attr(flags);
 	return head;
+}
+
+bool zend_property_head_complete(const zend_ast *head)
+{
+	if (head->attr) {
+		return true;
+	}
+	zend_throw_exception(zend_ce_compile_error,
+		"An internal property must have a type: before a variable, \"internal\" is the "
+		"type Internal (write \"internal mixed $x\" for an untyped internal property, or "
+		"\"public Internal $x\")", 0);
+	return false;
 }
 
 uint32_t zend_add_class_modifier(uint32_t flags, uint32_t new_flag) /* {{{ */
@@ -1411,6 +1416,9 @@ ZEND_NORETURN static zend_never_inline ZEND_COLD void do_bind_function_error(con
 
 ZEND_API zend_result do_bind_function(zend_function *func, const zval *lcname) /* {{{ */
 {
+	if (UNEXPECTED(EG(module_registry))) {
+		zend_module_check_function_claim(Z_STR_P(lcname), func);
+	}
 	zend_function *added_func = zend_hash_add_ptr(EG(function_table), Z_STR_P(lcname), func);
 	if (UNEXPECTED(!added_func)) {
 		do_bind_function_error(Z_STR_P(lcname), &func->op_array, false);
@@ -1443,8 +1451,8 @@ ZEND_API zend_class_entry *zend_bind_class_in_slot(
 		zval *class_table_slot, const zval *lcname, zend_string *lc_parent_name)
 {
 	zend_class_entry *ce = Z_PTR_P(class_table_slot);
-	if (UNEXPECTED(EG(module_pending_classes))) {
-		zend_module_check_pending_class_clash(Z_STR_P(lcname), ce->name);
+	if (UNEXPECTED(EG(module_registry))) {
+		zend_module_check_class_claim(Z_STR_P(lcname), ce->name, ce);
 	}
 	bool is_preloaded =
 		(ce->ce_flags & ZEND_ACC_PRELOADED) && !(CG(compiler_options) & ZEND_COMPILE_PRELOAD);
@@ -9967,6 +9975,10 @@ static zend_op_array *zend_compile_func_decl_ex(
 			CG(active_class_entry), (zend_function *) op_array, lcname, E_COMPILE_ERROR);
 	} else if (level == FUNC_DECL_LEVEL_TOPLEVEL) {
 		/* Only register the function after a successful compile */
+		if (UNEXPECTED(EG(module_registry))) {
+			CG(zend_lineno) = decl->start_lineno;
+			zend_module_check_function_claim(lcname, (zend_function *) op_array);
+		}
 		if (UNEXPECTED(zend_hash_add_ptr(CG(function_table), lcname, op_array) == NULL)) {
 			CG(zend_lineno) = decl->start_lineno;
 			do_bind_function_error(lcname, op_array, true);
@@ -10879,8 +10891,8 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 		return;
 	}
 
-	if (toplevel && !(decl->flags & ZEND_ACC_ANON_CLASS) && UNEXPECTED(EG(module_pending_classes))) {
-		zend_module_check_pending_class_clash(lcname, name);
+	if (toplevel && !(decl->flags & ZEND_ACC_ANON_CLASS) && UNEXPECTED(EG(module_registry))) {
+		zend_module_check_class_claim(lcname, name, ce);
 	}
 
 	/* We currently don't early-bind classes that implement interfaces or use traits */
@@ -11571,12 +11583,25 @@ static void zend_module_ensure_loaded(zend_string *name, zend_string *lc_name)
 }
 
 ZEND_API void zend_declare_module_runtime(zend_string *name, HashTable *members) {
-	/* Cold path: a member file reached by autoload loads its module's definition first, so claims
-	 * are registered before its members bind. */
+	/* A member file loads its module's definition before anything else in it runs, so claims are
+	 * registered before its members bind. The module must exist: loaded already, or autoloadable. */
 	zend_string *lc_ensure = zend_string_tolower(name);
 	zend_class_entry *bce = zend_hash_find_ptr(EG(class_table), lc_ensure);
 	if (!bce || !(bce->ce_flags2 & ZEND_ACC2_MODULE)) {
 		zend_module_ensure_loaded(name, lc_ensure);
+		if (EG(exception)) {
+			zend_string_release(lc_ensure);
+			return;
+		}
+		bce = zend_hash_find_ptr(EG(class_table), lc_ensure);
+		if (!bce) {
+			zend_string_release(lc_ensure);
+			zend_error_noreturn(E_ERROR, "Module \"%s\" not found", ZSTR_VAL(name));
+		}
+		if (!(bce->ce_flags2 & ZEND_ACC2_MODULE)) {
+			zend_string_release(lc_ensure);
+			zend_module_name_clash_error(name, bce);
+		}
 	}
 	zend_php_module *mod = zend_register_module(name);
 	if (mod->container_len == ZEND_MODULE_CONTAINER_UNKNOWN) {

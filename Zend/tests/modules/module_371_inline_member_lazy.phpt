@@ -50,4 +50,4 @@ bool(true)
 FATAL: Claimed symbol "K\C" exists, but is not a module member
 FATAL: Cannot declare "K\C": module "K" claims it, and this declaration is not a module member
 FATAL: Cannot declare "K\C": module "K" claims it, and this declaration is not a module member
-FATAL: Cannot redeclare class K\C (previously declared
+FATAL: Cannot declare "K\C": module "K" claims it, and this declaration is not a module member

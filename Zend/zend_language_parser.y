@@ -1034,9 +1034,11 @@ class_statement_list:
 
 attributed_class_statement:
 		property_head property_list ';'
-			{ $$ = $1; $$->child[1] = $2; }
+			{ if (!zend_property_head_complete($1)) { zend_ast_destroy($1); zend_ast_destroy($2); YYERROR; }
+			  $$ = $1; $$->child[1] = $2; }
 	|	property_head hooked_property
-			{ $$ = $1; $$->child[1] = zend_ast_create_list(1, ZEND_AST_PROP_DECL, $2); }
+			{ if (!zend_property_head_complete($1)) { zend_ast_destroy($1); zend_ast_destroy($2); YYERROR; }
+			  $$ = $1; $$->child[1] = zend_ast_create_list(1, ZEND_AST_PROP_DECL, $2); }
 	|	class_const_modifiers T_CONST class_const_list ';'
 			{ $$ = zend_ast_create(ZEND_AST_CLASS_CONST_GROUP, $3, NULL, NULL);
 			  $$->attr = zend_member_flags_to_attr($1); }
@@ -1136,14 +1138,7 @@ method_body:
 
 property_head:
 		non_empty_member_modifiers optional_type_without_static
-			{
-			  if (!$2 && yychar == T_CASE && CG(last_internal_modifier)) {
-				CG(last_internal_modifier) = NULL;
-				zend_ast_destroy($1);
-				zend_throw_exception(zend_ce_compile_error, "Enum cases cannot be internal", 0);
-				YYERROR;
-			  }
-			  $$ = zend_member_head(ZEND_MODIFIER_TARGET_PROPERTY, $1, $2);
+			{ $$ = zend_member_head(ZEND_MODIFIER_TARGET_PROPERTY, $1, $2);
 			  if (!$$) { YYERROR; } }
 	|	T_VAR optional_type_without_static
 			{ $$ = zend_ast_create(ZEND_AST_PROP_GROUP, $2, NULL, NULL);

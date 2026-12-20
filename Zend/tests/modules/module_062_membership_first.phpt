@@ -14,9 +14,10 @@ valid.
 function compiles(string $code): bool {
     $f = tempnam(sys_get_temp_dir(), 'memfirst') . '.php';
     file_put_contents($f, "<?php\n" . $code);
-    $out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -n ' . escapeshellarg($f) . ' 2>&1');
+    /* Lint only: running a member file needs its module's definition */
+    $out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -n -l ' . escapeshellarg($f) . ' 2>&1');
     @unlink($f);
-    return stripos($out, 'error') === false;
+    return str_contains($out, 'No syntax errors detected');
 }
 
 echo "-- rejected: membership may not follow a block / code / namespace --\n";
