@@ -1402,6 +1402,9 @@ ZEND_NORETURN static zend_never_inline ZEND_COLD void do_bind_function_error(con
 
 	ZEND_ASSERT(zv != NULL);
 	old_function = Z_PTR_P(zv);
+	if (op_array) {
+		zend_module_check_inline_function_clash((const zend_function *) op_array, old_function);
+	}
 	if (old_function->type == ZEND_USER_FUNCTION
 		&& old_function->op_array.last > 0) {
 		zend_error_noreturn(error_level, "Cannot redeclare function %pS() (previously declared in %pS:%d)",
@@ -9688,6 +9691,9 @@ static zend_string *zend_begin_func_decl(znode *result, zend_op_array *op_array,
 			if (FC(current_module_maybe_nested)) {
 				op_array->fn_flags2 |= ZEND_ACC2_FN_MODULE_NESTED;
 			}
+			if (FC(in_module_block)) {
+				op_array->fn_flags2 |= ZEND_ACC2_FN_MODULE_INLINE;
+			}
 		} else {
 			name = zend_prefix_with_ns(unqualified_name);
 		}
@@ -11550,6 +11556,7 @@ static zend_php_module *zend_register_module(zend_string *name) {
 	mod = emalloc(sizeof(zend_php_module));
 	mod->name = zend_string_copy(name);
 	mod->lc_name = lc_name;
+	mod->declared = false;
 	zend_hash_init(&mod->members, 8, NULL, NULL, 0);
 	zend_hash_init(&mod->member_handles, 8, NULL, zend_module_alias_dtor, 0);
 	zend_hash_init(&mod->member_names, 8, NULL, zend_module_alias_dtor, 0);
@@ -11590,8 +11597,10 @@ ZEND_API void zend_declare_module_runtime(zend_string *name, HashTable *members)
 	if (!bce || !(bce->ce_flags2 & ZEND_ACC2_MODULE)) {
 		zend_module_ensure_loaded(name, lc_ensure);
 		if (EG(exception)) {
+			/* Fatal, not catchable: the file's classes and functions are declared already, and
+			 * must not be used without their module. */
 			zend_string_release(lc_ensure);
-			return;
+			zend_exception_uncaught_error("While loading module %pS", name);
 		}
 		bce = zend_hash_find_ptr(EG(class_table), lc_ensure);
 		if (!bce) {

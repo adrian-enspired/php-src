@@ -151,6 +151,10 @@ typedef struct _zend_php_module {
 	HashTable member_handles;
 	HashTable member_names;
 	uint32_t container_len;
+	/* Its definition or a member's directive has run this request, and its claims were checked
+	 * against existing names and other modules' claims. Only then do its claims take names:
+	 * compiling registers them early, for visibility, but a cache hit doesn't compile. */
+	bool declared;
 	HashTable claim_names;
 } zend_php_module;
 
@@ -181,6 +185,7 @@ ZEND_API void zend_module_autoload_probe_reset(void);
 ZEND_API void zend_module_pend_class(zend_string *lc_name, zend_string *rtd_key);
 ZEND_API zend_class_entry *zend_module_bind_pending_class(zend_string *lc_name);
 ZEND_API void zend_module_check_class_claim(zend_string *lc_name, const zend_string *name, const zend_class_entry *ce);
+ZEND_API void zend_module_check_inline_function_clash(const zend_function *fn, const zend_function *existing);
 ZEND_API void zend_module_check_function_claim(zend_string *lc_name, const zend_function *fn);
 ZEND_API void zend_module_bind_pending_classes_of(const zend_class_entry *bce);
 ZEND_API void zend_module_preload_bind_pending_classes(void);
@@ -553,7 +558,7 @@ ZEND_API bool zend_module_class_slot_cacheable(const zend_class_entry *ce);
 /* op_array uses strict mode types                        |     |     |     */
 #define ZEND_ACC_STRICT_TYPES            (1U << 31) /*    |  X  |     |     */
 /*                                                        |     |     |     */
-/* Function Flags 2 (fn_flags2) (unused: 3,5-31)          |     |     |     */
+/* Function Flags 2 (fn_flags2) (unused: 5-31)                |     |     |     */
 /* ============================                           |     |     |     */
 /*                                                        |     |     |     */
 /* Function forbids dynamic calls                         |     |     |     */
@@ -563,6 +568,8 @@ ZEND_API bool zend_module_class_slot_cacheable(const zend_class_entry *ce);
 #define ZEND_ACC2_FN_MODULE_MEMBER       (1 << 1)  /*     |  X  |     |     */
 /* Return type visibility checked on entry                |     |     |     */
 #define ZEND_ACC2_FN_PUBLICATION_UNVERIFIED (1 << 2)  /*     |  X  |     |     */
+/* Module function defined in its module's block: claimed |     |     |     */
+#define ZEND_ACC2_FN_MODULE_INLINE       (1 << 3)  /*     |  X  |     |     */
 /* Module function of a nested module (or may be)         |     |     |     */
 #define ZEND_ACC2_FN_MODULE_NESTED       (1 << 4)  /*     |  X  |     |     */
 
