@@ -1236,7 +1236,11 @@ ZEND_FUNCTION(class_alias)
 		if (zend_register_class_alias_ex(ZSTR_VAL(alias_name), ZSTR_LEN(alias_name), ce, false) == SUCCESS) {
 			RETURN_TRUE;
 		} else {
-			zend_class_redeclaration_error_ex(E_WARNING, alias_name, ce);
+			/* Otherwise a module's claim on the name has warned */
+			bool fq = ZSTR_LEN(alias_name) && ZSTR_VAL(alias_name)[0] == '\\';
+			if (zend_hash_str_find_ptr_lc(EG(class_table), ZSTR_VAL(alias_name) + fq, ZSTR_LEN(alias_name) - fq)) {
+				zend_class_redeclaration_error_ex(E_WARNING, alias_name, ce);
+			}
 			RETURN_FALSE;
 		}
 	} else {

@@ -637,9 +637,8 @@ ZEND_API zend_constant *zend_register_constant(zend_constant *c)
 
 	c->attributes = NULL;
 
-	if (UNEXPECTED(EG(module_registry)) && slash && !(ZEND_CONSTANT_FLAGS(c) & CONST_MODULE_ANY)) {
-		zend_module_check_const_clash(name, c->name);
-	}
+	bool claimed = UNEXPECTED(EG(module_registry)) && slash && !(ZEND_CONSTANT_FLAGS(c) & CONST_MODULE_ANY)
+		&& !zend_module_const_claim_allows(name, c->name);
 
 	if (zend_string_equals(name, ZSTR_CHAR('_')) || zend_string_ends_with_literal(name, "\\_")) {
 		zend_error(E_DEPRECATED, "Calling a constant \"_\" is deprecated since 8.6");
@@ -650,11 +649,14 @@ ZEND_API zend_constant *zend_register_constant(zend_constant *c)
 	}
 
 	/* Check if the user is trying to define any special constant */
-	if (zend_string_equals_literal(name, "__COMPILER_HALT_OFFSET__")
+	if (claimed
+		|| zend_string_equals_literal(name, "__COMPILER_HALT_OFFSET__")
 		|| (!persistent && zend_get_special_const(ZSTR_VAL(name), ZSTR_LEN(name)))
 		|| (ret = zend_hash_add_constant(EG(zend_constants), name, c)) == NULL
 	) {
-		zend_error(E_WARNING, "Constant %pS already defined, this will be an error in PHP 9", name);
+		if (!claimed) {
+			zend_error(E_WARNING, "Constant %pS already defined, this will be an error in PHP 9", name);
+		}
 		zend_string_release(c->name);
 		if (c->filename) {
 			zend_string_release(c->filename);
@@ -671,25 +673,14 @@ ZEND_API zend_constant *zend_register_constant(zend_constant *c)
 }
 
 
+/* The constants table key: the namespace lowercased, the constant's own name as declared. */
 ZEND_API zend_string *zend_module_const_key(const zend_string *name)
 {
-	const char *val = ZSTR_VAL(name);
-	const char *end = val + ZSTR_LEN(name);
-	const char *tail = val;
-	const char *bs = zend_memrchr(val, '\\', ZSTR_LEN(name));
+	const char *bs = zend_memrchr(ZSTR_VAL(name), '\\', ZSTR_LEN(name));
+	zend_string *key = zend_string_init(ZSTR_VAL(name), ZSTR_LEN(name), 0);
 	if (bs) {
-		tail = bs + 1;
+		zend_str_tolower(ZSTR_VAL(key), (size_t) (bs - ZSTR_VAL(name)));
 	}
-	const char *last_cc = NULL;
-	for (const char *p = zend_memnstr(val, "::", 2, end); p;
-			p = zend_memnstr(p + 2, "::", 2, end)) {
-		last_cc = p;
-	}
-	if (last_cc && last_cc + 2 > tail) {
-		tail = last_cc + 2;
-	}
-	zend_string *key = zend_string_init(val, ZSTR_LEN(name), 0);
-	zend_str_tolower(ZSTR_VAL(key), (size_t) (tail - val));
 	return key;
 }
 

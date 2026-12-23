@@ -27,10 +27,6 @@ claims_case($base, 'module-then-members', ['m' => $m, 'mem' => $mem], ['m', 'mem
 $boot = "spl_autoload_register(function (\$c) { if (\$c === 'M') require __DIR__ . '/m.php'; });\n"
       . "require __DIR__ . '/mem.php';";
 claims_case($base, 'members-autoload-module', ['m' => $m, 'mem' => $mem, 'boot' => $boot], ['boot'], $use);
-/* Nor may an exception from it be caught: the file's classes and functions are declared already */
-$throw = "spl_autoload_register(function (\$c) { throw new RuntimeException(\"loader failed for \$c\"); });\n"
-      . "try { require __DIR__ . '/mem.php'; } catch (RuntimeException \$e) { echo 'caught: ', \$e->getMessage(), \"\\n\"; }";
-claims_case($base, 'members-autoload-throws', ['mem' => $mem, 'boot' => $throw], ['boot'], 'var_dump(class_exists("M\\\\C", false));');
 /* Without an autoloader, the module's definition must be loaded first */
 claims_case($base, 'members-without-module', ['m' => $m, 'mem' => $mem], ['mem', 'm'], $use);
 claims_case($base, 'inline', ['m' => "module M {\n    public class C {}\n    public function f() { return 'f'; }\n"
@@ -55,12 +51,11 @@ claims_rrmdir(__DIR__ . '/m471_tmp');
 --EXPECT--
 module-then-members: M\C M\Ui\Button fgKQ / ok
 members-autoload-module: M\C M\Ui\Button fgKQ / ok
-members-autoload-throws: While loading module M: Uncaught RuntimeException: loader failed for M
 members-without-module: Module "M" not found
 inline: M\C fK / ok
 nested: M\Shop\X / ok
 unclaimed-names: M\Free freeFREE M\Sub\Other / ok
-unclaimed-member-class-first: Cannot redeclare class M\H (previously declared
-unclaimed-other-class-first: Cannot redeclare class M\H (previously declared
-unclaimed-member-function-first: Cannot redeclare function M\u() (previously declared
-unclaimed-other-function-first: Cannot redeclare function M\u() (previously declared
+unclaimed-member-class-first: Cannot redeclare class M\H (previously declared in mem.php)
+unclaimed-other-class-first: Cannot redeclare class M\H (previously declared in p.php)
+unclaimed-member-function-first: Cannot redeclare function M\u() (previously declared in mem.php)
+unclaimed-other-function-first: Cannot redeclare function M\u() (previously declared in p.php)

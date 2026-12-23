@@ -37,5 +37,5 @@ $dir = __DIR__ . '/mod360_tmp';
 ?>
 --EXPECT--
 o
-Cannot access internal module member "Tr\Hidden" from outside its module
+Only module Tr may use internal trait Tr\Hidden
 Trait Tr\Leaky declares an internal method Tr\Leaky::secret() but is not itself internal; a trait with internal members must be declared `internal` so it can only be used within its own module

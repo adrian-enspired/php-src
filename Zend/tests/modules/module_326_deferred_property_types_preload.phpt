@@ -35,9 +35,9 @@ foreach (['def', 'mem', 'other', 'preload', 'run'] as $f) { @unlink("$dir/$f.php
 @rmdir($dir);
 ?>
 --EXPECT--
-the type of property W\Api::$p references "W\Impl", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
-the type of property W\Api::$p references "W\Impl", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
+The type of property W\Api::$p references "W\Impl", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
+The type of property W\Api::$p references "W\Impl", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
 W\Fine
-the type of property W\Api::$p references "W\Impl", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
-the type of property W\Api::$p references "W\Impl", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
+The type of property W\Api::$p references "W\Impl", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
+The type of property W\Api::$p references "W\Impl", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
 W\Fine

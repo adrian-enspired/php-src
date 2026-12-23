@@ -8439,6 +8439,9 @@ ZEND_VM_HANDLER(214, ZEND_DECLARE_MODULE, CONST, CONST)
 	name   = GET_OP1_ZVAL_PTR(BP_VAR_R);
 	roster = GET_OP2_ZVAL_PTR(BP_VAR_R);
 	zend_declare_module_runtime(Z_STR_P(name), Z_ARRVAL_P(roster));
+	if (!EG(exception)) {
+		zend_declare_module_members_runtime(&EX(func)->op_array, Z_ARRVAL_P(roster));
+	}
 	FREE_OP1();
 	FREE_OP2();
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
@@ -8459,30 +8462,35 @@ ZEND_VM_HANDLER(215, ZEND_DECLARE_MODULE_MEMBER_ALIAS, CONST, CONST)
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
 }
 
-ZEND_VM_HANDLER(217, ZEND_DECLARE_MODULE_CONST, CONST, CONST|UNUSED, NUM)
+ZEND_VM_HANDLER(217, ZEND_DECLARE_MODULE_CONST, CONST, CONST, NUM)
 {
 	USE_OPLINE
 	zval *name;
+	zval *val;
+	zval value;
 
 	SAVE_OPLINE();
-	name  = GET_OP1_ZVAL_PTR(BP_VAR_R);
-	if (OP2_TYPE == IS_UNUSED) {
-		zend_declare_module_const_runtime(Z_STR_P(name), NULL, opline->extended_value);
-	} else {
-		zval *val = GET_OP2_ZVAL_PTR(BP_VAR_R);
-		zval value;
-		ZVAL_COPY(&value, val);
-		if (Z_OPT_TYPE(value) == IS_CONSTANT_AST) {
-			if (UNEXPECTED(zval_update_constant_ex(&value, EX(func)->op_array.scope) != SUCCESS)) {
-				zval_ptr_dtor_nogc(&value);
-				FREE_OP1();
-				FREE_OP2();
-				HANDLE_EXCEPTION();
-			}
+	name = GET_OP1_ZVAL_PTR(BP_VAR_R);
+	val  = GET_OP2_ZVAL_PTR(BP_VAR_R);
+	ZVAL_COPY(&value, val);
+	if (Z_OPT_TYPE(value) == IS_CONSTANT_AST) {
+		if (UNEXPECTED(zval_update_constant_ex(&value, EX(func)->op_array.scope) != SUCCESS)) {
+			zval_ptr_dtor_nogc(&value);
+			FREE_OP1();
+			FREE_OP2();
+			HANDLE_EXCEPTION();
 		}
-		zend_declare_module_const_runtime(Z_STR_P(name), &value, opline->extended_value);
-		zval_ptr_dtor_nogc(&value);
 	}
+	if (opline->extended_value & ZEND_MODULE_CONST_ATTRIBUTED) {
+		/* The attributes are stored in the main op_array, see zend_compile_const_decl() */
+		zend_declare_module_const_runtime(Z_STR_P(name), &value,
+			opline->extended_value & ZEND_MODULE_CONST_LEN_MASK, EX(func)->op_array.attributes,
+			opline->result.num);
+	} else {
+		zend_declare_module_const_runtime(Z_STR_P(name), &value,
+			opline->extended_value & ZEND_MODULE_CONST_LEN_MASK, NULL, 0);
+	}
+	zval_ptr_dtor_nogc(&value);
 	FREE_OP1();
 	FREE_OP2();
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();

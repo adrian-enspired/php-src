@@ -36,7 +36,7 @@ string(3) "pub"
 string(3) "pub"
 string(3) "pub"
 bool(false)
-Cannot call internal module function Pkg\priv() from outside its module
+call_user_func(): Argument #1 ($callback) must be a valid callback, cannot call internal module function Pkg\priv() from outside its module
 Cannot call internal module function Pkg\priv() from outside its module
 TypeError
 string(4) "priv"

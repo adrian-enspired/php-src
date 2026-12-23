@@ -8461,13 +8461,10 @@ static reflection_module_visibility reflection_module_member_visibility_ex(zend_
 	if (sl > ml + 1 && sv[ml] == '\\'
 	 && zend_binary_strncasecmp(sv, ml, ZSTR_VAL(bce->name), ml, ml) == 0) {
 		tail = zend_string_init(sv + ml + 1, sl - ml - 1, 0);
-	} else if (sl > ml + 2 && sv[ml] == ':' && sv[ml + 1] == ':'
-	 && zend_binary_strncasecmp(sv, ml, ZSTR_VAL(bce->name), ml, ml) == 0) {
-		tail = zend_string_init(sv + ml + 2, sl - ml - 2, 0);
 	} else {
 		tail = zend_string_init(sv, sl, 0);
 	}
-	if (ZSTR_LEN(tail) == 0 || zend_memnstr(ZSTR_VAL(tail), "::", 2, ZSTR_VAL(tail) + ZSTR_LEN(tail))) {
+	if (ZSTR_LEN(tail) == 0) {
 		zend_string_release(tail);
 		return RMV_NONE;
 	}

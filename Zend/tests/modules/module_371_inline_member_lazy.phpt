@@ -14,7 +14,11 @@ function sub(string $code): string {
     file_put_contents($f, "<?php\n" . $code);
     $out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -n ' . escapeshellarg($f) . ' 2>&1');
     @unlink($f);
-    return preg_match('/Fatal error: (?:Uncaught Error: )?([^\n]*?)(?: in \/| in [A-Z]:)/', $out, $m) ? "FATAL: $m[1]" : trim($out);
+    if (preg_match('/Fatal error: (?:Uncaught Error: )?([^\n]*?)(?: in \/| in [A-Z]:)/', $out, $m)) {
+        return "FATAL: $m[1]";
+    }
+    $out = preg_replace('/Warning: ([^\n]*?) in (?:\/|[A-Z]:)[^\n]* on line \d+/', 'WARNING: $1', $out);
+    return preg_replace('/\n+/', ' / ', trim($out));
 }
 
 module M {
@@ -34,7 +38,7 @@ var_dump(interface_exists('M\I', false));
 echo "-- collisions --\n";
 echo sub('namespace K { class C {} } namespace { module K { public class C {} } echo "LEAK"; }'), "\n";
 echo sub('module K { public class C {} } eval("namespace K; class C {}"); echo "LEAK";'), "\n";
-echo sub('module K { public class C {} } class X {} class_alias("X", "K\\\\C"); echo "LEAK";'), "\n";
+echo sub('module K { public class C {} } class X {} var_dump(class_alias("X", "K\\\\C")); echo get_class(new K\\C);'), "\n";
 echo sub('module K { public class C {} } class_exists("K\\\\C"); eval("namespace K; class C {}"); echo "LEAK";'), "\n";
 ?>
 --EXPECT--
@@ -49,5 +53,5 @@ bool(true)
 -- collisions --
 FATAL: Claimed symbol "K\C" exists, but is not a module member
 FATAL: Cannot declare "K\C": module "K" claims it, and this declaration is not a module member
-FATAL: Cannot declare "K\C": module "K" claims it, and this declaration is not a module member
+WARNING: Cannot declare "K\C": module "K" claims it, and this declaration is not a module member / bool(false) / K\C
 FATAL: Cannot declare "K\C": module "K" claims it, and this declaration is not a module member

@@ -164,7 +164,6 @@ failure:
 	CG(in_compilation) = 1;
 	zend_set_compiled_filename(function1->op_array.filename);
 	CG(zend_lineno) = function1->op_array.line_start;
-	zend_module_check_inline_function_clash(function1, function2);
 	if (function2->type == ZEND_USER_FUNCTION
 		&& function2->op_array.last > 0) {
 		zend_error_noreturn(E_ERROR, "Cannot redeclare function %s() (previously declared in %s:%d)",

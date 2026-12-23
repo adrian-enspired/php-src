@@ -20,6 +20,8 @@ function claims_rrmdir(string $dir): void
 
 function claims_result(string $out): string
 {
+    /* Which declaration won matters: keep the earlier declaration's file name */
+    $out = preg_replace('/\(previously declared in \/\S*\/([^\/:\s]+):\d+\)/', '(previously declared in $1)', $out);
     if (preg_match('/(?:Fatal error|Warning): (?:Uncaught \w+: )?(.*?) in \/\S+(?: on line \d+|:\d+)/', $out, $m)) {
         return $m[1];
     }

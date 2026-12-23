@@ -57,13 +57,13 @@ $dir = __DIR__ . '/m318_tmp';
 @rmdir($dir);
 ?>
 --EXPECT--
-bare: the return type of F\Api::bare() references "F\Impl", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
-self_: the return type of F\Api::self_() references "F\Impl", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
-canon: the return type of F\Api::canon() references "F\Impl", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
-proj: the return type of F\Api::proj() references "F\Impl", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
-nested: the return type of F\Api::nested() references "F\In\G", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
+bare: The return type of F\Api::bare() references "F\Impl", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
+self_: The return type of F\Api::self_() references "F\Impl", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
+canon: The return type of F\Api::canon() references "F\Impl", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
+proj: The return type of F\Api::proj() references "F\Impl", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
+nested: The return type of F\Api::nested() references "F\In\G", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
 ok: F\PubImpl
 okCanon: F\PubImpl
 viaHidden: F\Impl
 viaInternalFn: F\Impl
-pf: the return type of F\pf() references "F\Impl", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
+pf: The return type of F\pf() references "F\Impl", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)

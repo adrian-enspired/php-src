@@ -99,9 +99,9 @@ function: Cannot call internal module function Mf\s() from outside its module
 class: Mf\S
 const: 1
 module D1 { public A; public function A; public const A; }: ok
-module D2 { function f; function f; }: Duplicate module member name "D2\f" in module "D2"; two members resolve to it — disambiguate one with `as`
-module D3 { const K; const K; }: Duplicate module member name "D3\K" in module "D3"; two members resolve to it — disambiguate one with `as`
-module D4 { function a\x; function b\x; }: Duplicate module member name "D4\x" in module "D4"; two members resolve to it — disambiguate one with `as`
+module D2 { function f; function f; }: Duplicate module member name "D2\f" in module "D2"; two members resolve to it - disambiguate one with `as`
+module D3 { const K; const K; }: Duplicate module member name "D3\K" in module "D3"; two members resolve to it - disambiguate one with `as`
+module D4 { function a\x; function b\x; }: Duplicate module member name "D4\x" in module "D4"; two members resolve to it - disambiguate one with `as`
 module D5 { function &f; }: A function claim cannot be by-reference; place "&" on the function's definition
 module D6 { const a\J; const b\J; }: ok
 module D7 { const Sub\K as K2; }: ok

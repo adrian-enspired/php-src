@@ -65,13 +65,13 @@ foreach (['def', 'mem', 'ext', 'wdef', 'wmem', 'wother'] as $f) { @unlink("$dir/
 @rmdir($dir);
 ?>
 --EXPECT--
-cold internal type: the type of property F\Api::$bare references "F\Impl", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
-again (still checked): the type of property F\Api::$bare references "F\Impl", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
+cold internal type: The type of property F\Api::$bare references "F\Impl", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
+again (still checked): The type of property F\Api::$bare references "F\Impl", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
 public types + ordinary class: F\Ok
 internal class skipped: 'F\\Hidden'
-static property: the type of property F\Statics::$s references "F\Impl", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
-public member of internal nested module: the type of property F\Ext::$g references "F\In\G", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
+static property: The type of property F\Statics::$s references "F\Impl", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
+public member of internal nested module: The type of property F\Ext::$g references "F\In\G", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
 subclass of passing class: SubOk
-subclass of failing class: the type of property F\Api::$bare references "F\Impl", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
-warm unclaimed bare name: the type of property W\Api::$p references "W\Impl", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
+subclass of failing class: The type of property F\Api::$bare references "F\Impl", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
+warm unclaimed bare name: The type of property W\Api::$p references "W\Impl", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
 warm ordinary class in namespace: W\Fine

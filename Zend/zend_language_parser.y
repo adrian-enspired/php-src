@@ -1667,7 +1667,7 @@ module_member_inner:
 /* Own rule, with and without visibility: an omitted visibility must not need a reduction before
  * `module`. */
 nested_module:
-		T_MODULE namespace_declaration_name { RESET_DOC_COMMENT(); } '{' module_member_list '}'
+		T_MODULE identifier { RESET_DOC_COMMENT(); } '{' module_member_list '}'
 			{ $$ = zend_ast_create(ZEND_AST_MODULE, $2, $5, NULL); }
 	|	T_MODULE namespace_declaration_name ';'
 			{ $$ = zend_ast_create(ZEND_AST_MODULE, $2, NULL, NULL); }

@@ -36,5 +36,5 @@ echo shell_exec(escapeshellarg($php) . ' -n -l ' . escapeshellarg($f) . ' 2>&1')
 --EXPECTF--
 public chain compiles: Ok\Pub\C
 
-Fatal error: the return type of Bad\Facade::leak() references "Bad\Hidden\C", which is not reachable from outside the module: "Bad\Hidden" is not a public member of module "Bad"; a module's public surface may not expose internal or unclaimed types (declare a public supertype instead) in %s on line %d
+Fatal error: The return type of Bad\Facade::leak() references "Bad\Hidden\C", which is not reachable from outside the module: "Bad\Hidden" is not a public member of module "Bad"; a module's public surface may not expose internal or unclaimed types (declare a public supertype instead) in %s on line %d
 %A

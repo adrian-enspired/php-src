@@ -46,4 +46,4 @@ nested depth 2:   X\H
 nested, file:     X\H
 top-level X\Z:    Cannot access internal module member "X\H" from outside its module
 NULL
-the return type of R\Api::get() references "R\Late", which is not reachable from outside the module: %s
+The return type of R\Api::get() references "R\Late", which is not reachable from outside the module: %s

@@ -14,4 +14,4 @@ module M {
 }
 ?>
 --EXPECTF--
-Fatal error: the return type of M\N\F::f() references "M\A\H", which is less visible than M\N\F: "M\A\H" is not a public member of module "M\A" (declare a public supertype instead) in %s on line %d
+Fatal error: The return type of M\N\F::f() references "M\A\H", which is less visible than M\N\F: "M\A\H" is not a public member of module "M\A" (declare a public supertype instead) in %s on line %d

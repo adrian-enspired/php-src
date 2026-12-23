@@ -80,6 +80,6 @@ module::g() inside: 'g'
 relative head: 'N\\M\\Inner2\\X'
 getModule: 'N\\M'
 dyn string call: 'f'
-deferred return (cold): the return type of N\M\Late::leak() references "N\M\H", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
+deferred return (cold): The return type of N\M\Late::leak() references "N\M\H", which is not reachable from outside the module: a module's public surface may not expose internal or unclaimed types (declare a public supertype instead)
 file cache hit identical: true
 preload identical: true

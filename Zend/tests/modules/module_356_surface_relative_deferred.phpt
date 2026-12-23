@@ -31,4 +31,4 @@ rmdir($dir);
 ?>
 --EXPECT--
 own: M\N\F
-unclaimed: the return type of M\N\F::unclaimed() references "M\N\U", which is less visible than M\N\F (declare a public supertype instead)
+unclaimed: The return type of M\N\F::unclaimed() references "M\N\U", which is less visible than M\N\F (declare a public supertype instead)

@@ -3779,12 +3779,15 @@ ZEND_API zend_class_entry *zend_do_link_class(zend_class_entry *ce, zend_string 
 			}
 			/* Checked against the using class: trait binding runs in whatever scope declares the
 			 * class. */
-			if (UNEXPECTED(trait->ce_flags2 & ZEND_ACC2_MODULE_GATED)) {
+			if (UNEXPECTED(trait->ce_flags2 & ZEND_ACC2_MODULE_MEMBER)) {
 				bool internal = zend_module_member_is_internal(trait);
 				if (internal && !zend_module_scope_allows_exact(trait, ce)) {
-					zend_throw_error(NULL,
-						"Cannot access internal module member \"%s\" from outside its module",
-						ZSTR_VAL(trait->name));
+					/* Not nested modules either: named like the widening rule */
+					const char *mval = "";
+					size_t mlen = 0;
+					zend_module_owner_path_of(trait, &mval, &mlen);
+					zend_throw_error(NULL, "Only module %.*s may use internal trait %s",
+						(int) mlen, mval, ZSTR_VAL(trait->name));
 					free_alloca(traits_and_interfaces, use_heap);
 					return NULL;
 				}

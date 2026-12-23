@@ -507,8 +507,8 @@ ZEND_API ZEND_COLD void zend_argument_must_not_be_empty_error(uint32_t arg_num)
 ZEND_API ZEND_COLD void zend_class_redeclaration_error_ex(int type, zend_string *new_name, const zend_class_entry *old_ce)
 {
 	if (old_ce->ce_flags2 & ZEND_ACC2_MODULE) {
-		zend_error(type, "Cannot declare %s: the name is already in use by module %s (declared in %s:%d)",
-			ZSTR_VAL(new_name), ZSTR_VAL(old_ce->name),
+		zend_error(type, "Cannot declare \"%s\": a module with that name already exists (declared in %s:%d)",
+			ZSTR_VAL(new_name),
 			ZSTR_VAL(old_ce->info.user.filename), old_ce->info.user.line_start);
 		return;
 	}
@@ -3652,8 +3652,12 @@ ZEND_API zend_result zend_register_class_alias_ex(const char *name, size_t name_
 
 	if (UNEXPECTED(EG(module_registry))) {
 		zend_string *alias = zend_string_init(name, name_len, 0);
-		zend_module_check_class_claim(lcname, alias, ce);
+		bool allowed = zend_module_class_claim_allows(lcname, alias, ce, E_WARNING);
 		zend_string_release(alias);
+		if (!allowed) {
+			zend_string_release_ex(lcname, 0);
+			return FAILURE;
+		}
 	}
 
 	ret = zend_hash_add(CG(class_table), lcname, &zv);

@@ -4452,16 +4452,26 @@ static void preload_error_cb(int type, zend_string *error_filename, const uint32
 	}
 }
 
+/* A ZEND_DECLARE_MODULE roster's "&" list: pairs of lowercased name, then RTD key or
+ * dynamic_func_defs index. */
+static HashTable *preload_module_members(const zend_op *opline)
+{
+	zval *list = zend_hash_str_find(Z_ARRVAL_P(RT_CONSTANT(opline, opline->op2)), "&", 1);
+	return list ? Z_ARRVAL_P(list) : NULL;
+}
+
 /* Remove DECLARE opcodes and dynamic defs. */
 static void preload_remove_declares(zend_op_array *op_array)
 {
-	zend_op *opline = op_array->opcodes;
-	const zend_op *end = opline + op_array->last;
-	uint32_t skip_dynamic_func_count = 0;
+	zend_op *opline;
+	const zend_op *end = op_array->opcodes + op_array->last;
+	uint32_t num_defs = op_array->num_dynamic_func_defs;
+	bool *dropped = num_defs ? ecalloc(num_defs, sizeof(bool)) : NULL;
+	uint32_t num_dropped = 0;
 	zend_string *key;
 	zend_op_array *func;
 
-	while (opline != end) {
+	for (opline = op_array->opcodes; opline != end; opline++) {
 		switch (opline->opcode) {
 			case ZEND_DECLARE_CLASS:
 			case ZEND_DECLARE_CLASS_DELAYED:
@@ -4471,41 +4481,90 @@ static void preload_remove_declares(zend_op_array *op_array)
 				}
 				break;
 			case ZEND_DECLARE_FUNCTION:
-				opline->op2.num -= skip_dynamic_func_count;
 				key = Z_STR_P(RT_CONSTANT(opline, opline->op1));
 				func = zend_hash_find_ptr(EG(function_table), key);
 				if (func && func == op_array->dynamic_func_defs[opline->op2.num]) {
-					zend_op_array **dynamic_func_defs;
-
-					op_array->num_dynamic_func_defs--;
-					if (op_array->num_dynamic_func_defs == 0) {
-						dynamic_func_defs = NULL;
-					} else {
-						dynamic_func_defs = emalloc(sizeof(zend_op_array*) * op_array->num_dynamic_func_defs);
-						if (opline->op2.num > 0) {
-							memcpy(
-								dynamic_func_defs,
-								op_array->dynamic_func_defs,
-								sizeof(zend_op_array*) * opline->op2.num);
-						}
-						if (op_array->num_dynamic_func_defs - opline->op2.num > 0) {
-							memcpy(
-								dynamic_func_defs + opline->op2.num,
-								op_array->dynamic_func_defs + (opline->op2.num + 1),
-								sizeof(zend_op_array*) * (op_array->num_dynamic_func_defs - opline->op2.num));
-						}
-					}
-					efree(op_array->dynamic_func_defs);
-					op_array->dynamic_func_defs = dynamic_func_defs;
-					skip_dynamic_func_count++;
+					dropped[opline->op2.num] = true;
+					num_dropped++;
 					MAKE_NOP(opline);
 				}
 				break;
-			case ZEND_DECLARE_LAMBDA_FUNCTION:
-				opline->op2.num -= skip_dynamic_func_count;
+			case ZEND_DECLARE_MODULE: {
+				const HashTable *members = preload_module_members(opline);
+				zval *v;
+				for (uint32_t i = 0; members && i + 1 < members->nNumUsed; i += 2) {
+					v = members->arPacked;
+					if (Z_TYPE(v[i + 1]) == IS_LONG
+					 && zend_hash_find_ptr(EG(function_table), Z_STR(v[i])) == op_array->dynamic_func_defs[Z_LVAL(v[i + 1])]) {
+						dropped[Z_LVAL(v[i + 1])] = true;
+						num_dropped++;
+					}
+				}
 				break;
+			}
 		}
-		opline++;
+	}
+	if (!num_dropped) {
+		if (dropped) {
+			efree(dropped);
+		}
+		return;
+	}
+
+	/* Renumber the defs that stay */
+	uint32_t *renumber = safe_emalloc(num_defs, sizeof(uint32_t), 0);
+	uint32_t kept = 0;
+	for (uint32_t i = 0; i < num_defs; i++) {
+		renumber[i] = kept;
+		if (!dropped[i]) {
+			op_array->dynamic_func_defs[kept++] = op_array->dynamic_func_defs[i];
+		}
+	}
+	for (opline = op_array->opcodes; opline != end; opline++) {
+		switch (opline->opcode) {
+			case ZEND_DECLARE_FUNCTION:
+			case ZEND_DECLARE_LAMBDA_FUNCTION:
+				opline->op2.num = renumber[opline->op2.num];
+				break;
+			case ZEND_DECLARE_MODULE: {
+				const HashTable *members = preload_module_members(opline);
+				if (!members) {
+					break;
+				}
+				zend_array *list = zend_new_array(members->nNumUsed);
+				const zval *v = members->arPacked;
+				for (uint32_t i = 0; i + 1 < members->nNumUsed; i += 2) {
+					zval name, ref;
+					if (Z_TYPE(v[i + 1]) == IS_LONG) {
+						if (dropped[Z_LVAL(v[i + 1])]) {
+							continue;
+						}
+						ZVAL_LONG(&ref, renumber[Z_LVAL(v[i + 1])]);
+					} else {
+						ZVAL_COPY(&ref, &v[i + 1]);
+					}
+					ZVAL_COPY(&name, &v[i]);
+					zend_hash_next_index_insert_new(list, &name);
+					zend_hash_next_index_insert_new(list, &ref);
+				}
+				zval *roster = RT_CONSTANT(opline, opline->op2);
+				zend_array *copy = zend_array_dup(Z_ARRVAL_P(roster));
+				zval lz;
+				ZVAL_ARR(&lz, list);
+				zend_hash_str_update(copy, "&", 1, &lz);
+				zval_ptr_dtor(roster);
+				ZVAL_ARR(roster, copy);
+				break;
+			}
+		}
+	}
+	efree(renumber);
+	efree(dropped);
+
+	op_array->num_dynamic_func_defs = kept;
+	if (!kept) {
+		efree(op_array->dynamic_func_defs);
+		op_array->dynamic_func_defs = NULL;
 	}
 }
 

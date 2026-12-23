@@ -50,8 +50,8 @@ pub
 sec
 Cannot call internal method M\InUser::sec() from outside its module
 --
-%aCannot access internal module member "M\T" from outside its module%a
-%aCannot access internal module member "M\T" from outside its module%a
+%aOnly module M may use internal trait M\T%a
+%aOnly module M may use internal trait M\T%a
 %aTrait M\T declares an internal method M\T::b() but is not itself internal; a trait with internal members must be declared `internal` so it can only be used within its own module%a
 %aTrait M\T declares an internal property M\T::$y but is not itself internal; a trait with internal members must be declared `internal` so it can only be used within its own module%a
 %aTrait M\T declares an internal method M\T::b() but is not itself internal; a trait with internal members must be declared `internal` so it can only be used within its own module%a

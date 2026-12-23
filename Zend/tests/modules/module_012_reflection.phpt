@@ -28,10 +28,13 @@ try {
 }
 
 try {
-    $r->getSymbolVisibility('Vendor\Shop::Nope');
+    $r->getSymbolVisibility('Vendor\Shop\Nope');
 } catch (\ReflectionException $e) {
     echo $e->getMessage(), "\n";
 }
+
+// "::" is not a member separator
+var_dump($r->hasMember('Vendor\Shop::Cart'), $r->hasMember('Vendor\Shop\Cart'));
 ?>
 --EXPECT--
 Vendor\Shop
@@ -47,4 +50,6 @@ array(3) {
 public
 internal
 Module "Does\NotExist" does not exist
-Symbol "Vendor\Shop::Nope" is not a member of module "Vendor\Shop"
+Symbol "Vendor\Shop\Nope" is not a member of module "Vendor\Shop"
+bool(false)
+bool(true)

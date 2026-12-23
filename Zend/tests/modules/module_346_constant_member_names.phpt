@@ -27,10 +27,10 @@ $r = new ReflectionModule('M');
 echo 'getConstants: ', implode(',', array_keys($r->getConstants())), "\n";
 echo 'CC: ', $r->getSymbolVisibility('CC'), ', K2: ', $r->getSymbolVisibility('K2'), "\n";
 
-file_put_contents("$dir/n.php", "<?php\nmodule N { public const C as D; }\ndefine('N\\\\D', 9);\nrequire __DIR__ . '/nm.php';\n");
+file_put_contents("$dir/n.php", "<?php\nmodule N { public const C as D; }\ndefine('N\\\\D', 9);\nrequire __DIR__ . '/nm.php';\nvar_dump(N\\D);\n");
 file_put_contents("$dir/nm.php", "<?php\nmodule N;\nconst C = 1;\n");
 $out = shell_exec(escapeshellarg(PHP_BINARY) . ' -n ' . escapeshellarg("$dir/n.php") . ' 2>&1');
-echo preg_match('/Fatal error: (.*) in \//', $out, $m) ? $m[1] : $out, "\n";
+echo preg_replace('/\s*(?:Warning|Fatal error): (.*) in \/\S+ on line \d+\s*/', "$1\n", $out);
 ?>
 --CLEAN--
 <?php
@@ -49,3 +49,4 @@ inside: [2,2]
 getConstants: C,Sub\K,Sub\J
 CC: public, K2: internal
 Cannot declare "N\D": module "N" claims it, and this declaration is not a module member
+int(1)

@@ -38,6 +38,6 @@ array_map('unlink', glob("$dir/*.php"));
 rmdir($dir);
 ?>
 --EXPECT--
-throws: Error: the return type of M\N\F::throws() references "M\N\U", which is less visible than M\N\F (declare a public supertype instead)
-elided: Error: the return type of M\N\F::elided() references "M\N\U", which is less visible than M\N\F (declare a public supertype instead)
-elided: Error: the return type of M\N\F::elided() references "M\N\U", which is less visible than M\N\F (declare a public supertype instead)
+throws: Error: The return type of M\N\F::throws() references "M\N\U", which is less visible than M\N\F (declare a public supertype instead)
+elided: Error: The return type of M\N\F::elided() references "M\N\U", which is less visible than M\N\F (declare a public supertype instead)
+elided: Error: The return type of M\N\F::elided() references "M\N\U", which is less visible than M\N\F (declare a public supertype instead)
