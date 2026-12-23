@@ -13,9 +13,11 @@ module M {
     public class R { static function k() { return [module::K2, \M\K2]; } }
 }
 PHP);
-file_put_contents("$dir/mem.php", "<?php\nmodule M;\nconst C = 1;\nnamespace Sub;\nconst K = 2;\nconst J = [3];\n");
+file_put_contents("$dir/mem.php", "<?php\nmodule M;\nconst C = 1;\n");
+file_put_contents("$dir/sub.php", "<?php\nmodule M;\nnamespace Sub;\nconst K = 2;\nconst J = [3];\n");
 spl_autoload_register(function ($c) use ($dir) { if ($c === 'M') require "$dir/def.php"; });
 require "$dir/mem.php";
+require "$dir/sub.php";
 
 foreach (['M\C', 'M\CC', 'M\K2', 'M\Sub\J', 'M\JJ'] as $n) {
     try { $v = json_encode(constant($n)); echo "$n: $v\n"; }

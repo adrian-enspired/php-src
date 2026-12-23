@@ -21,6 +21,10 @@ file_put_contents($dir . '/consts.php', <<<'PHP'
 module Cfg;
 const RATE = 0.15;      // claimed public
 const SECRET = "s";     // unclaimed -> internal
+PHP);
+file_put_contents($dir . '/sub.php', <<<'PHP'
+<?php
+module Cfg;
 namespace Sub;
 const J = "j";          // claimed public, member name Cfg\L
 PHP);
@@ -29,6 +33,7 @@ spl_autoload_register(function ($n) use ($dir) {
     if (strcasecmp($n, 'Cfg') === 0) { require $dir . '/manifest.php'; }
 });
 require $dir . '/consts.php';
+require $dir . '/sub.php';
 
 file_put_contents($dir . '/plain.php', "<?php\nnamespace Cfg;\nconst NOT_A_MEMBER = 5;\n");
 require $dir . '/plain.php';
@@ -46,6 +51,7 @@ foreach (['Cfg\RATE', 'Cfg\SECRET', 'Cfg\Sub\J', 'Cfg\L', 'Cfg\INLINE', 'Cfg\HID
 $dir = __DIR__ . '/mod348_tmp';
 @unlink($dir . '/manifest.php');
 @unlink($dir . '/consts.php');
+@unlink($dir . '/sub.php');
 @unlink($dir . '/plain.php');
 @rmdir($dir);
 ?>

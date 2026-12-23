@@ -19,8 +19,11 @@ $base = __DIR__ . '/m472_tmp';
 
 $m = "module M {\n    public C;\n    public Ui\\Button;\n    public function f;\n    public function Sub\\g as h;\n"
    . "    public const K;\n    public const Sub\\Q as L;\n}";
-$mem = "module M;\nclass C {}\nfunction f() { return 'f'; }\nconst K = 'K';\n"
-     . "namespace Ui;\nclass Button {}\nnamespace Sub;\nfunction g() { return 'g'; }\nconst Q = 'Q';";
+/* One member file per namespace: a member file's `namespace` follows its `module M;` */
+$mems = ['mem' => "module M;\nclass C {}\nfunction f() { return 'f'; }\nconst K = 'K';",
+    'ui' => "module M;\nnamespace Ui;\nclass Button {}",
+    'sub' => "module M;\nnamespace Sub;\nfunction g() { return 'g'; }\nconst Q = 'Q';"];
+$reqMems = "require __DIR__ . '/mem.php';\nrequire __DIR__ . '/ui.php';\nrequire __DIR__ . '/sub.php';";
 $use = 'echo get_class(new M\C), " ", get_class(new M\Button), " ", M\f(), M\h(), M\K, M\L, "\n";';
 $loader = fn(string $before) => "spl_autoload_register(function (\$c) {\n"
     . "    if (\$c === 'M') { $before require __DIR__ . '/m.php'; }\n});\n";
@@ -31,8 +34,8 @@ $probe = 'echo "while loading:";'
     . ' foreach (["M\\\\f", "M\\\\h"] as $n) echo " ", var_export(function_exists($n), true);'
     . ' foreach (["M\\\\K", "M\\\\L"] as $n) echo " ", var_export(defined($n), true);'
     . ' echo "\n";';
-claims_case($base, 'not-before-module', ['m' => $m, 'mem' => $mem,
-    'boot' => $loader($probe) . "require __DIR__ . '/mem.php';"], ['boot'], $use);
+claims_case($base, 'not-before-module', ['m' => $m,
+    'boot' => $loader($probe) . $reqMems] + $mems, ['boot'], $use);
 
 /* Declared together, in dependency order: a class may come before its parent */
 claims_case($base, 'child-before-parent', ['m' => "module M { public B; internal A; }",
@@ -66,14 +69,14 @@ $throw = "\$fail = true;\nspl_autoload_register(function (\$c) use (&\$fail) {\n
     . "    require __DIR__ . '/m.php';\n});\n"
     . "try { require __DIR__ . '/mem.php'; } catch (RuntimeException \$e) { echo 'caught: ', \$e->getMessage(), \"\\n\"; }\n"
     . "var_dump(class_exists('M\\\\C', false), function_exists('M\\\\f'));\n"
-    . "\$fail = false;\nrequire __DIR__ . '/mem.php';";
-claims_case($base, 'module-load-throws', ['m' => $m, 'mem' => $mem, 'boot' => $throw], ['boot'], $use);
+    . "\$fail = false;\n" . $reqMems;
+claims_case($base, 'module-load-throws', ['m' => $m, 'boot' => $throw] + $mems, ['boot'], $use);
 
 /* No module to load: an Error, and nothing of the member file exists */
 $missing = "try { require __DIR__ . '/mem.php'; } catch (Error \$e) { echo 'caught: ', \$e->getMessage(), \"\\n\"; }\n"
     . "var_dump(class_exists('M\\\\C', false), function_exists('M\\\\f'));\n"
-    . "require __DIR__ . '/m.php';\nrequire __DIR__ . '/mem.php';";
-claims_case($base, 'module-not-found', ['m' => $m, 'mem' => $mem, 'boot' => $missing], ['boot'], $use);
+    . "require __DIR__ . '/m.php';\n" . $reqMems;
+claims_case($base, 'module-not-found', ['m' => $m, 'boot' => $missing] + $mems, ['boot'], $use);
 ?>
 --CLEAN--
 <?php

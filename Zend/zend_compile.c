@@ -12223,11 +12223,6 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 				"follow it, not precede it", ZSTR_VAL(raw_name));
 		}
 	}
-	if (stmt_ast != NULL && !FC(current_module)
-	 && memchr(ZSTR_VAL(zend_ast_get_str(name_ast)), '\\', ZSTR_LEN(zend_ast_get_str(name_ast)))) {
-		zend_error_noreturn(E_COMPILE_ERROR,
-			"A module definition takes an unqualified name; put it in a namespace instead");
-	}
 
 	zend_string *parent_module = FC(current_module);
 
@@ -12246,17 +12241,34 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 
 	if (!stmt_ast) {
 		const zend_ast_list *file_ast = zend_ast_get_list(CG(ast));
+		/* The directive's next statement: the only place for the file's `namespace` */
+		bool after_directive = false;
 		for (uint32_t i = 0; i < file_ast->children; i++) {
 			const zend_ast *s = file_ast->child[i];
 			if (s == NULL) {
 				continue;
 			}
+			bool next_to_directive = after_directive;
+			after_directive = s == ast;
 			switch (s->kind) {
+				case ZEND_AST_NAMESPACE:
+					if (s->child[1]) {
+						zend_error_noreturn(E_COMPILE_ERROR,
+							"A module membership file's namespace must be unbracketed (\"namespace %s;\")",
+							s->child[0] ? ZSTR_VAL(zend_ast_get_str(s->child[0])) : "");
+					}
+					if (!next_to_directive) {
+						zend_error_noreturn(E_COMPILE_ERROR,
+							"A module membership file's namespace (\"namespace %s;\") must immediately "
+							"follow its \"module %s;\" declaration",
+							s->child[0] ? ZSTR_VAL(zend_ast_get_str(s->child[0])) : "",
+							ZSTR_VAL(raw_name));
+					}
+					break;
 				case ZEND_AST_CLASS:
 				case ZEND_AST_FUNC_DECL:
 				case ZEND_AST_CONST_DECL:
 				case ZEND_AST_MODULE:
-				case ZEND_AST_NAMESPACE:
 				case ZEND_AST_USE:
 				case ZEND_AST_GROUP_USE:
 				case ZEND_AST_DECLARE:
@@ -12264,7 +12276,7 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 				default:
 					zend_error_noreturn(E_COMPILE_ERROR,
 						"Only declarations (module, class, interface, enum, trait, function, "
-						"const), use, declare, and namespace blocks are allowed in a module "
+						"const), use, declare, and a namespace are allowed in a module "
 						"membership file (\"module %s;\")", ZSTR_VAL(raw_name));
 			}
 		}
@@ -12272,8 +12284,10 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 
 	zend_string *name;
 	if (parent_module) {
+		/* The current namespace: a member file's `namespace A;` puts it in O\A, still nested in O */
+		const zend_string *base = FC(current_namespace) ? FC(current_namespace) : parent_module;
 		name = zend_concat_names(
-			ZSTR_VAL(parent_module), ZSTR_LEN(parent_module),
+			ZSTR_VAL(base), ZSTR_LEN(base),
 			ZSTR_VAL(raw_name), ZSTR_LEN(raw_name));
 	} else {
 		name = zend_string_copy(raw_name);

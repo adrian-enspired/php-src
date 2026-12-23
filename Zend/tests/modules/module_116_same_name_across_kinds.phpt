@@ -37,15 +37,14 @@ module Mf;
 class S {}
 function s() { return 'fs'; }
 const S = 1;
-namespace Sub;
-function g() { return 'g'; }
 PHP);
-foreach (['def first' => ['def', 'mem'], 'member file first (cold)' => ['mem', 'def']] as $order => $files) {
+file_put_contents("$dir/sub.php", "<?php\nmodule Mf;\nnamespace Sub;\nfunction g() { return 'g'; }\n");
+foreach (['def first' => ['def', 'mem', 'sub'], 'member file first (cold)' => ['mem', 'def']] as $order => $files) {
     echo "-- $order\n";
     if ($order !== 'def first') {
         /* The member file compiles before its definition loads; its directive autoloads it */
         file_put_contents("$dir/cold.php", "<?php\nspl_autoload_register(function (\$c) { if (\$c === 'Mf') require __DIR__ . '/def.php'; });\n"
-            . "require __DIR__ . '/mem.php';\n"
+            . "require __DIR__ . '/mem.php';\nrequire __DIR__ . '/sub.php';\n"
             . "try { Mf\\s(); } catch (Error \$e) { echo 'function: ', \$e->getMessage(), \"\\n\"; }\n"
             . "echo 'class: ', get_class(new Mf\\S), \"\\nconst: \", Mf\\S, \"\\n\";\n");
         echo shell_exec(escapeshellarg(PHP_BINARY) . ' -n ' . escapeshellarg("$dir/cold.php") . ' 2>&1');

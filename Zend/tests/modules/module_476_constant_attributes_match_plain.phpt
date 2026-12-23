@@ -29,9 +29,10 @@ foreach ($sets as $i => $a) {
 }
 file_put_contents("$dir/plain.php", $plain);
 file_put_contents("$dir/def.php", "$def}\n");
-file_put_contents("$dir/mem.php", $mem . $sub);
+file_put_contents("$dir/mem.php", $mem);
+file_put_contents("$dir/sub.php", "<?php module M;\n" . $sub);
 file_put_contents("$dir/inline.php", "$inline}\n");
-foreach (['plain', 'def', 'mem', 'inline'] as $f) require "$dir/$f.php";
+foreach (['plain', 'def', 'mem', 'sub', 'inline'] as $f) require "$dir/$f.php";
 
 set_error_handler(function ($n, $m) { echo "[E$n: $m]"; return true; });
 function describe(string $n): string {
@@ -75,7 +76,7 @@ foreach (['#[\Override]', '#[\Deprecated] #[\Deprecated]'] as $a) {
 --CLEAN--
 <?php
 $dir = __DIR__ . '/m476_tmp';
-foreach (['plain', 'def', 'mem', 'inline', 'c1', 'c2', 'c3', 'c3m'] as $f) @unlink("$dir/$f.php");
+foreach (['plain', 'def', 'mem', 'sub', 'inline', 'c1', 'c2', 'c3', 'c3m'] as $f) @unlink("$dir/$f.php");
 @rmdir($dir);
 ?>
 --EXPECT--

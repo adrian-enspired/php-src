@@ -1,5 +1,5 @@
 --TEST--
-Modules: trait rules, internal(set) on internal, and membership files
+Modules: trait rules, internal(set) on internal, and membership files (contents, namespace placement)
 --FILE--
 <?php
 function sub(string $code): string {
@@ -17,6 +17,11 @@ foreach ([
     'internal internal(set)' => 'module M { class C { internal internal(set) int $x; } }',
     'code in member file' => "module M;\necho 1;",
     'second directive' => "module M;\nmodule N;",
+    'namespace after directive' => "declare(strict_types=1);\nmodule M;\nnamespace A;\nclass C {}",
+    'use before namespace' => "module M;\nuse Foo\\Bar;\nnamespace A;",
+    'namespace after members' => "module M;\nclass C {}\nnamespace A;",
+    'second namespace' => "module M;\nnamespace A;\nnamespace B;",
+    'bracketed namespace' => "module M;\nnamespace A { class C {} }",
 ] as $name => $code) {
     echo "$name: ", sub($code), "\n";
 }
@@ -27,5 +32,10 @@ trait module::: A public trait's body may reference only public members of its m
 trait public ref: ok
 internal trait in nested module: Uncaught Error: Only module M may use internal trait M\T
 internal internal(set): Cannot combine internal and internal(set) on the same property
-code in member file: Only declarations (module, class, interface, enum, trait, function, const), use, declare, and namespace blocks are allowed in a module membership file ("module M;")
+code in member file: Only declarations (module, class, interface, enum, trait, function, const), use, declare, and a namespace are allowed in a module membership file ("module M;")
 second directive: This file already declares membership in module "M"
+namespace after directive: Uncaught Error: Module "M" not found
+use before namespace: A module membership file's namespace ("namespace A;") must immediately follow its "module M;" declaration
+namespace after members: A module membership file's namespace ("namespace A;") must immediately follow its "module M;" declaration
+second namespace: A module membership file's namespace ("namespace B;") must immediately follow its "module M;" declaration
+bracketed namespace: A module membership file's namespace must be unbracketed ("namespace A;")

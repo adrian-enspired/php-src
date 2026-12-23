@@ -18,17 +18,20 @@ $base = __DIR__ . '/m471_tmp';
 
 $m = "module M {\n    public C;\n    public Ui\\Button;\n    public function f;\n    public function Sub\\g as h;\n"
    . "    public const K;\n    public const Sub\\Q as L;\n}";
-$mem = "module M;\nclass C {}\nfunction f() { return 'f'; }\nconst K = 'K';\n"
-     . "namespace Ui;\nclass Button {}\nnamespace Sub;\nfunction g() { return 'g'; }\nconst Q = 'Q';";
+/* One member file per namespace: a member file's `namespace` follows its `module M;` */
+$mems = ['mem' => "module M;\nclass C {}\nfunction f() { return 'f'; }\nconst K = 'K';",
+    'ui' => "module M;\nnamespace Ui;\nclass Button {}",
+    'sub' => "module M;\nnamespace Sub;\nfunction g() { return 'g'; }\nconst Q = 'Q';"];
+$reqMems = "require __DIR__ . '/mem.php';\nrequire __DIR__ . '/ui.php';\nrequire __DIR__ . '/sub.php';";
 $use = 'echo get_class(new M\C), " ", get_class(new M\Button), " ", M\f(), M\h(), M\K, M\L, "\n";';
 
-claims_case($base, 'module-then-members', ['m' => $m, 'mem' => $mem], ['m', 'mem'], $use);
+claims_case($base, 'module-then-members', ['m' => $m] + $mems, ['m', 'mem', 'ui', 'sub'], $use);
 /* A member file's directive autoloads its module's definition before the file's code runs */
 $boot = "spl_autoload_register(function (\$c) { if (\$c === 'M') require __DIR__ . '/m.php'; });\n"
-      . "require __DIR__ . '/mem.php';";
-claims_case($base, 'members-autoload-module', ['m' => $m, 'mem' => $mem, 'boot' => $boot], ['boot'], $use);
+      . $reqMems;
+claims_case($base, 'members-autoload-module', ['m' => $m, 'boot' => $boot] + $mems, ['boot'], $use);
 /* Without an autoloader, the module's definition must be loaded first */
-claims_case($base, 'members-without-module', ['m' => $m, 'mem' => $mem], ['mem', 'm'], $use);
+claims_case($base, 'members-without-module', ['m' => $m] + $mems, ['mem', 'm'], $use);
 claims_case($base, 'inline', ['m' => "module M {\n    public class C {}\n    public function f() { return 'f'; }\n"
     . "    public const K = 'K';\n}"], ['m'], 'echo get_class(new M\C), " ", M\f(), M\K, "\n";');
 claims_case($base, 'nested', ['m' => 'module M { public module Shop; }', 's' => "module M;\nmodule Shop { public class X {} }"],
