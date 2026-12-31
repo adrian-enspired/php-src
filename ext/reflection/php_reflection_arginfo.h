@@ -1,5 +1,5 @@
 /* This is a generated file, edit php_reflection.stub.php instead.
- * Stub hash: 6191049a28b4c5fe134fc37cd8969a33d00c51de
+ * Stub hash: 383842b68ef28e3628e7ecdfe77a9647ee675a37
  * Has decl header: yes */
 
 #include "zend_attributes.h"
@@ -99,6 +99,11 @@ ZEND_END_ARG_INFO()
 
 #define arginfo_class_ReflectionFunction_isAnonymous arginfo_class_ReflectionFunctionAbstract_hasTentativeReturnType
 
+#define arginfo_class_ReflectionFunction_isModuleInternal arginfo_class_ReflectionFunctionAbstract_hasTentativeReturnType
+
+ZEND_BEGIN_ARG_WITH_RETURN_OBJ_INFO_EX(arginfo_class_ReflectionFunction_getModule, 0, 0, ReflectionModule, 1)
+ZEND_END_ARG_INFO()
+
 #define arginfo_class_ReflectionFunction_isDisabled arginfo_class_ReflectionFunctionAbstract_inNamespace
 
 ZEND_BEGIN_ARG_WITH_TENTATIVE_RETURN_TYPE_INFO_EX(arginfo_class_ReflectionFunction_invoke, 0, 0, IS_MIXED, 0)
@@ -135,6 +140,8 @@ ZEND_BEGIN_ARG_WITH_RETURN_OBJ_INFO_EX(arginfo_class_ReflectionGenerator_getExec
 ZEND_END_ARG_INFO()
 
 #define arginfo_class_ReflectionGenerator_isClosed arginfo_class_ReflectionFunctionAbstract_hasTentativeReturnType
+
+#define arginfo_class_ReflectionMethod_isModuleInternal arginfo_class_ReflectionFunctionAbstract_hasTentativeReturnType
 
 ZEND_BEGIN_ARG_INFO_EX(arginfo_class_ReflectionMethod___construct, 0, 0, 1)
 	ZEND_ARG_TYPE_MASK(0, objectOrMethod, MAY_BE_OBJECT|MAY_BE_STRING, NULL)
@@ -370,9 +377,15 @@ ZEND_END_ARG_INFO()
 
 #define arginfo_class_ReflectionClass_getAttributes arginfo_class_ReflectionFunctionAbstract_getAttributes
 
+#define arginfo_class_ReflectionClass_isModuleInternal arginfo_class_ReflectionFunctionAbstract_hasTentativeReturnType
+
+#define arginfo_class_ReflectionClass_getModule arginfo_class_ReflectionFunction_getModule
+
 ZEND_BEGIN_ARG_INFO_EX(arginfo_class_ReflectionObject___construct, 0, 0, 1)
 	ZEND_ARG_TYPE_INFO(0, object, IS_OBJECT, 0)
 ZEND_END_ARG_INFO()
+
+#define arginfo_class_ReflectionProperty_isModuleInternal arginfo_class_ReflectionFunctionAbstract_hasTentativeReturnType
 
 #define arginfo_class_ReflectionProperty___clone arginfo_class_ReflectionFunctionAbstract___clone
 
@@ -426,6 +439,8 @@ ZEND_END_ARG_INFO()
 #define arginfo_class_ReflectionProperty_isPrivateSet arginfo_class_ReflectionFunctionAbstract_hasTentativeReturnType
 
 #define arginfo_class_ReflectionProperty_isProtectedSet arginfo_class_ReflectionFunctionAbstract_hasTentativeReturnType
+
+#define arginfo_class_ReflectionProperty_isModuleInternalSet arginfo_class_ReflectionFunctionAbstract_hasTentativeReturnType
 
 #define arginfo_class_ReflectionProperty_isStatic arginfo_class_ReflectionFunctionAbstract_inNamespace
 
@@ -482,6 +497,8 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_ReflectionProperty_isReada
 ZEND_END_ARG_INFO()
 
 #define arginfo_class_ReflectionProperty_isWritable arginfo_class_ReflectionProperty_isReadable
+
+#define arginfo_class_ReflectionClassConstant_isModuleInternal arginfo_class_ReflectionFunctionAbstract_hasTentativeReturnType
 
 #define arginfo_class_ReflectionClassConstant___clone arginfo_class_ReflectionFunctionAbstract___clone
 
@@ -744,6 +761,84 @@ ZEND_END_ARG_INFO()
 
 #define arginfo_class_ReflectionConstant_getAttributes arginfo_class_ReflectionFunctionAbstract_getAttributes
 
+#define arginfo_class_ReflectionConstant_isModuleInternal arginfo_class_ReflectionFunctionAbstract_hasTentativeReturnType
+
+#define arginfo_class_ReflectionConstant_getModule arginfo_class_ReflectionFunction_getModule
+
+ZEND_BEGIN_ARG_INFO_EX(arginfo_class_ReflectionModule___construct, 0, 0, 1)
+	ZEND_ARG_TYPE_INFO(0, module, IS_STRING, 0)
+ZEND_END_ARG_INFO()
+
+#define arginfo_class_ReflectionModule___toString arginfo_class_ReflectionFunction___toString
+
+#define arginfo_class_ReflectionModule_getName arginfo_class_ReflectionFunction___toString
+
+#define arginfo_class_ReflectionModule_getShortName arginfo_class_ReflectionFunction___toString
+
+#define arginfo_class_ReflectionModule_getNamespaceName arginfo_class_ReflectionFunction___toString
+
+#define arginfo_class_ReflectionModule_inNamespace arginfo_class_ReflectionFunctionAbstract_hasTentativeReturnType
+
+#define arginfo_class_ReflectionModule_getParentModule arginfo_class_ReflectionFunction_getModule
+
+#define arginfo_class_ReflectionModule_getFileName arginfo_class_ReflectionParameter_getDocComment
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_class_ReflectionModule_getStartLine, 0, 0, MAY_BE_LONG|MAY_BE_FALSE)
+ZEND_END_ARG_INFO()
+
+#define arginfo_class_ReflectionModule_getEndLine arginfo_class_ReflectionModule_getStartLine
+
+#define arginfo_class_ReflectionModule_getClasses arginfo_class_ReflectionFunctionAbstract_getClosureUsedVariables
+
+#define arginfo_class_ReflectionModule_getClassNames arginfo_class_ReflectionFunctionAbstract_getClosureUsedVariables
+
+#define arginfo_class_ReflectionModule_getInterfaces arginfo_class_ReflectionFunctionAbstract_getClosureUsedVariables
+
+#define arginfo_class_ReflectionModule_getInterfaceNames arginfo_class_ReflectionFunctionAbstract_getClosureUsedVariables
+
+#define arginfo_class_ReflectionModule_getTraits arginfo_class_ReflectionFunctionAbstract_getClosureUsedVariables
+
+#define arginfo_class_ReflectionModule_getTraitNames arginfo_class_ReflectionFunctionAbstract_getClosureUsedVariables
+
+#define arginfo_class_ReflectionModule_getEnums arginfo_class_ReflectionFunctionAbstract_getClosureUsedVariables
+
+#define arginfo_class_ReflectionModule_getEnumNames arginfo_class_ReflectionFunctionAbstract_getClosureUsedVariables
+
+#define arginfo_class_ReflectionModule_getModules arginfo_class_ReflectionFunctionAbstract_getClosureUsedVariables
+
+#define arginfo_class_ReflectionModule_getModuleNames arginfo_class_ReflectionFunctionAbstract_getClosureUsedVariables
+
+#define arginfo_class_ReflectionModule_getFunctions arginfo_class_ReflectionFunctionAbstract_getClosureUsedVariables
+
+#define arginfo_class_ReflectionModule_getFunctionNames arginfo_class_ReflectionFunctionAbstract_getClosureUsedVariables
+
+#define arginfo_class_ReflectionModule_getConstants arginfo_class_ReflectionFunctionAbstract_getClosureUsedVariables
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_ReflectionModule_getMemberClasses, 0, 0, IS_ARRAY, 0)
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, filter, IS_LONG, 0, "ReflectionModule::IS_PUBLIC")
+ZEND_END_ARG_INFO()
+
+#define arginfo_class_ReflectionModule_getMemberFunctions arginfo_class_ReflectionModule_getMemberClasses
+
+#define arginfo_class_ReflectionModule_getMemberConstants arginfo_class_ReflectionModule_getMemberClasses
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_ReflectionModule_hasMember, 0, 1, _IS_BOOL, 0)
+	ZEND_ARG_TYPE_INFO(0, name, IS_STRING, 0)
+	ZEND_ARG_OBJ_INFO_WITH_DEFAULT_VALUE(0, kind, ModuleMemberKind, 1, "null")
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_ReflectionModule_getSymbolVisibility, 0, 1, IS_STRING, 0)
+	ZEND_ARG_TYPE_INFO(0, symbolName, IS_STRING, 0)
+	ZEND_ARG_OBJ_INFO_WITH_DEFAULT_VALUE(0, kind, ModuleMemberKind, 1, "null")
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_ReflectionModule_isMemberLoaded, 0, 1, _IS_BOOL, 0)
+	ZEND_ARG_TYPE_INFO(0, symbolName, IS_STRING, 0)
+	ZEND_ARG_OBJ_INFO_WITH_DEFAULT_VALUE(0, kind, ModuleMemberKind, 1, "null")
+ZEND_END_ARG_INFO()
+
+#define arginfo_class_ReflectionModule_getAttributes arginfo_class_ReflectionFunctionAbstract_getAttributes
+
 ZEND_METHOD(Reflection, getModifierNames);
 ZEND_METHOD(ReflectionClass, __clone);
 ZEND_METHOD(ReflectionFunctionAbstract, inNamespace);
@@ -780,6 +875,8 @@ ZEND_METHOD(ReflectionFunctionAbstract, getAttributes);
 ZEND_METHOD(ReflectionFunction, __construct);
 ZEND_METHOD(ReflectionFunction, __toString);
 ZEND_METHOD(ReflectionFunction, isAnonymous);
+ZEND_METHOD(ReflectionFunction, isModuleInternal);
+ZEND_METHOD(ReflectionFunction, getModule);
 ZEND_METHOD(ReflectionFunction, isDisabled);
 ZEND_METHOD(ReflectionFunction, invoke);
 ZEND_METHOD(ReflectionFunction, invokeArgs);
@@ -792,6 +889,7 @@ ZEND_METHOD(ReflectionGenerator, getFunction);
 ZEND_METHOD(ReflectionGenerator, getThis);
 ZEND_METHOD(ReflectionGenerator, getExecutingGenerator);
 ZEND_METHOD(ReflectionGenerator, isClosed);
+ZEND_METHOD(ReflectionMethod, isModuleInternal);
 ZEND_METHOD(ReflectionMethod, __construct);
 ZEND_METHOD(ReflectionMethod, createFromMethodName);
 ZEND_METHOD(ReflectionMethod, __toString);
@@ -872,7 +970,10 @@ ZEND_METHOD(ReflectionClass, inNamespace);
 ZEND_METHOD(ReflectionClass, getNamespaceName);
 ZEND_METHOD(ReflectionClass, getShortName);
 ZEND_METHOD(ReflectionClass, getAttributes);
+ZEND_METHOD(ReflectionClass, isModuleInternal);
+ZEND_METHOD(ReflectionClass, getModule);
 ZEND_METHOD(ReflectionObject, __construct);
+ZEND_METHOD(ReflectionProperty, isModuleInternal);
 ZEND_METHOD(ReflectionProperty, __construct);
 ZEND_METHOD(ReflectionProperty, __toString);
 ZEND_METHOD(ReflectionProperty, getName);
@@ -890,6 +991,7 @@ ZEND_METHOD(ReflectionProperty, isPrivate);
 ZEND_METHOD(ReflectionProperty, isProtected);
 ZEND_METHOD(ReflectionProperty, isPrivateSet);
 ZEND_METHOD(ReflectionProperty, isProtectedSet);
+ZEND_METHOD(ReflectionProperty, isModuleInternalSet);
 ZEND_METHOD(ReflectionProperty, isStatic);
 ZEND_METHOD(ReflectionProperty, isReadOnly);
 ZEND_METHOD(ReflectionProperty, isDefault);
@@ -914,6 +1016,7 @@ ZEND_METHOD(ReflectionProperty, getHook);
 ZEND_METHOD(ReflectionProperty, isFinal);
 ZEND_METHOD(ReflectionProperty, isReadable);
 ZEND_METHOD(ReflectionProperty, isWritable);
+ZEND_METHOD(ReflectionClassConstant, isModuleInternal);
 ZEND_METHOD(ReflectionClassConstant, __construct);
 ZEND_METHOD(ReflectionClassConstant, __toString);
 ZEND_METHOD(ReflectionClassConstant, getName);
@@ -1021,6 +1124,38 @@ ZEND_METHOD(ReflectionConstant, getExtension);
 ZEND_METHOD(ReflectionConstant, getExtensionName);
 ZEND_METHOD(ReflectionConstant, __toString);
 ZEND_METHOD(ReflectionConstant, getAttributes);
+ZEND_METHOD(ReflectionConstant, isModuleInternal);
+ZEND_METHOD(ReflectionConstant, getModule);
+ZEND_METHOD(ReflectionModule, __construct);
+ZEND_METHOD(ReflectionModule, __toString);
+ZEND_METHOD(ReflectionModule, getName);
+ZEND_METHOD(ReflectionModule, getShortName);
+ZEND_METHOD(ReflectionModule, getNamespaceName);
+ZEND_METHOD(ReflectionModule, inNamespace);
+ZEND_METHOD(ReflectionModule, getParentModule);
+ZEND_METHOD(ReflectionModule, getFileName);
+ZEND_METHOD(ReflectionModule, getStartLine);
+ZEND_METHOD(ReflectionModule, getEndLine);
+ZEND_METHOD(ReflectionModule, getClasses);
+ZEND_METHOD(ReflectionModule, getClassNames);
+ZEND_METHOD(ReflectionModule, getInterfaces);
+ZEND_METHOD(ReflectionModule, getInterfaceNames);
+ZEND_METHOD(ReflectionModule, getTraits);
+ZEND_METHOD(ReflectionModule, getTraitNames);
+ZEND_METHOD(ReflectionModule, getEnums);
+ZEND_METHOD(ReflectionModule, getEnumNames);
+ZEND_METHOD(ReflectionModule, getModules);
+ZEND_METHOD(ReflectionModule, getModuleNames);
+ZEND_METHOD(ReflectionModule, getFunctions);
+ZEND_METHOD(ReflectionModule, getFunctionNames);
+ZEND_METHOD(ReflectionModule, getConstants);
+ZEND_METHOD(ReflectionModule, getMemberClasses);
+ZEND_METHOD(ReflectionModule, getMemberFunctions);
+ZEND_METHOD(ReflectionModule, getMemberConstants);
+ZEND_METHOD(ReflectionModule, hasMember);
+ZEND_METHOD(ReflectionModule, getSymbolVisibility);
+ZEND_METHOD(ReflectionModule, isMemberLoaded);
+ZEND_METHOD(ReflectionModule, getAttributes);
 
 static const zend_function_entry class_Reflection_methods[] = {
 	ZEND_ME(Reflection, getModifierNames, arginfo_class_Reflection_getModifierNames, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC)
@@ -1067,6 +1202,8 @@ static const zend_function_entry class_ReflectionFunction_methods[] = {
 	ZEND_ME(ReflectionFunction, __construct, arginfo_class_ReflectionFunction___construct, ZEND_ACC_PUBLIC)
 	ZEND_ME(ReflectionFunction, __toString, arginfo_class_ReflectionFunction___toString, ZEND_ACC_PUBLIC)
 	ZEND_ME(ReflectionFunction, isAnonymous, arginfo_class_ReflectionFunction_isAnonymous, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionFunction, isModuleInternal, arginfo_class_ReflectionFunction_isModuleInternal, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionFunction, getModule, arginfo_class_ReflectionFunction_getModule, ZEND_ACC_PUBLIC)
 	ZEND_ME(ReflectionFunction, isDisabled, arginfo_class_ReflectionFunction_isDisabled, ZEND_ACC_PUBLIC|ZEND_ACC_DEPRECATED)
 	ZEND_ME(ReflectionFunction, invoke, arginfo_class_ReflectionFunction_invoke, ZEND_ACC_PUBLIC)
 	ZEND_ME(ReflectionFunction, invokeArgs, arginfo_class_ReflectionFunction_invokeArgs, ZEND_ACC_PUBLIC)
@@ -1087,6 +1224,7 @@ static const zend_function_entry class_ReflectionGenerator_methods[] = {
 };
 
 static const zend_function_entry class_ReflectionMethod_methods[] = {
+	ZEND_ME(ReflectionMethod, isModuleInternal, arginfo_class_ReflectionMethod_isModuleInternal, ZEND_ACC_PUBLIC)
 	ZEND_ME(ReflectionMethod, __construct, arginfo_class_ReflectionMethod___construct, ZEND_ACC_PUBLIC)
 	ZEND_ME(ReflectionMethod, createFromMethodName, arginfo_class_ReflectionMethod_createFromMethodName, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC)
 	ZEND_ME(ReflectionMethod, __toString, arginfo_class_ReflectionMethod___toString, ZEND_ACC_PUBLIC)
@@ -1173,6 +1311,8 @@ static const zend_function_entry class_ReflectionClass_methods[] = {
 	ZEND_ME(ReflectionClass, getNamespaceName, arginfo_class_ReflectionClass_getNamespaceName, ZEND_ACC_PUBLIC)
 	ZEND_ME(ReflectionClass, getShortName, arginfo_class_ReflectionClass_getShortName, ZEND_ACC_PUBLIC)
 	ZEND_ME(ReflectionClass, getAttributes, arginfo_class_ReflectionClass_getAttributes, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionClass, isModuleInternal, arginfo_class_ReflectionClass_isModuleInternal, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionClass, getModule, arginfo_class_ReflectionClass_getModule, ZEND_ACC_PUBLIC)
 	ZEND_FE_END
 };
 
@@ -1182,6 +1322,7 @@ static const zend_function_entry class_ReflectionObject_methods[] = {
 };
 
 static const zend_function_entry class_ReflectionProperty_methods[] = {
+	ZEND_ME(ReflectionProperty, isModuleInternal, arginfo_class_ReflectionProperty_isModuleInternal, ZEND_ACC_PUBLIC)
 	ZEND_RAW_FENTRY("__clone", zim_ReflectionClass___clone, arginfo_class_ReflectionProperty___clone, ZEND_ACC_PRIVATE, NULL, NULL)
 	ZEND_ME(ReflectionProperty, __construct, arginfo_class_ReflectionProperty___construct, ZEND_ACC_PUBLIC)
 	ZEND_ME(ReflectionProperty, __toString, arginfo_class_ReflectionProperty___toString, ZEND_ACC_PUBLIC)
@@ -1200,6 +1341,7 @@ static const zend_function_entry class_ReflectionProperty_methods[] = {
 	ZEND_ME(ReflectionProperty, isProtected, arginfo_class_ReflectionProperty_isProtected, ZEND_ACC_PUBLIC)
 	ZEND_ME(ReflectionProperty, isPrivateSet, arginfo_class_ReflectionProperty_isPrivateSet, ZEND_ACC_PUBLIC)
 	ZEND_ME(ReflectionProperty, isProtectedSet, arginfo_class_ReflectionProperty_isProtectedSet, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionProperty, isModuleInternalSet, arginfo_class_ReflectionProperty_isModuleInternalSet, ZEND_ACC_PUBLIC)
 	ZEND_ME(ReflectionProperty, isStatic, arginfo_class_ReflectionProperty_isStatic, ZEND_ACC_PUBLIC)
 	ZEND_ME(ReflectionProperty, isReadOnly, arginfo_class_ReflectionProperty_isReadOnly, ZEND_ACC_PUBLIC)
 	ZEND_ME(ReflectionProperty, isDefault, arginfo_class_ReflectionProperty_isDefault, ZEND_ACC_PUBLIC)
@@ -1228,6 +1370,7 @@ static const zend_function_entry class_ReflectionProperty_methods[] = {
 };
 
 static const zend_function_entry class_ReflectionClassConstant_methods[] = {
+	ZEND_ME(ReflectionClassConstant, isModuleInternal, arginfo_class_ReflectionClassConstant_isModuleInternal, ZEND_ACC_PUBLIC)
 	ZEND_RAW_FENTRY("__clone", zim_ReflectionClass___clone, arginfo_class_ReflectionClassConstant___clone, ZEND_ACC_PRIVATE, NULL, NULL)
 	ZEND_ME(ReflectionClassConstant, __construct, arginfo_class_ReflectionClassConstant___construct, ZEND_ACC_PUBLIC)
 	ZEND_ME(ReflectionClassConstant, __toString, arginfo_class_ReflectionClassConstant___toString, ZEND_ACC_PUBLIC)
@@ -1398,6 +1541,42 @@ static const zend_function_entry class_ReflectionConstant_methods[] = {
 	ZEND_ME(ReflectionConstant, getExtensionName, arginfo_class_ReflectionConstant_getExtensionName, ZEND_ACC_PUBLIC)
 	ZEND_ME(ReflectionConstant, __toString, arginfo_class_ReflectionConstant___toString, ZEND_ACC_PUBLIC)
 	ZEND_ME(ReflectionConstant, getAttributes, arginfo_class_ReflectionConstant_getAttributes, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionConstant, isModuleInternal, arginfo_class_ReflectionConstant_isModuleInternal, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionConstant, getModule, arginfo_class_ReflectionConstant_getModule, ZEND_ACC_PUBLIC)
+	ZEND_FE_END
+};
+
+static const zend_function_entry class_ReflectionModule_methods[] = {
+	ZEND_ME(ReflectionModule, __construct, arginfo_class_ReflectionModule___construct, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, __toString, arginfo_class_ReflectionModule___toString, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, getName, arginfo_class_ReflectionModule_getName, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, getShortName, arginfo_class_ReflectionModule_getShortName, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, getNamespaceName, arginfo_class_ReflectionModule_getNamespaceName, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, inNamespace, arginfo_class_ReflectionModule_inNamespace, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, getParentModule, arginfo_class_ReflectionModule_getParentModule, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, getFileName, arginfo_class_ReflectionModule_getFileName, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, getStartLine, arginfo_class_ReflectionModule_getStartLine, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, getEndLine, arginfo_class_ReflectionModule_getEndLine, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, getClasses, arginfo_class_ReflectionModule_getClasses, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, getClassNames, arginfo_class_ReflectionModule_getClassNames, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, getInterfaces, arginfo_class_ReflectionModule_getInterfaces, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, getInterfaceNames, arginfo_class_ReflectionModule_getInterfaceNames, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, getTraits, arginfo_class_ReflectionModule_getTraits, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, getTraitNames, arginfo_class_ReflectionModule_getTraitNames, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, getEnums, arginfo_class_ReflectionModule_getEnums, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, getEnumNames, arginfo_class_ReflectionModule_getEnumNames, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, getModules, arginfo_class_ReflectionModule_getModules, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, getModuleNames, arginfo_class_ReflectionModule_getModuleNames, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, getFunctions, arginfo_class_ReflectionModule_getFunctions, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, getFunctionNames, arginfo_class_ReflectionModule_getFunctionNames, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, getConstants, arginfo_class_ReflectionModule_getConstants, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, getMemberClasses, arginfo_class_ReflectionModule_getMemberClasses, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, getMemberFunctions, arginfo_class_ReflectionModule_getMemberFunctions, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, getMemberConstants, arginfo_class_ReflectionModule_getMemberConstants, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, hasMember, arginfo_class_ReflectionModule_hasMember, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, getSymbolVisibility, arginfo_class_ReflectionModule_getSymbolVisibility, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, isMemberLoaded, arginfo_class_ReflectionModule_isMemberLoaded, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionModule, getAttributes, arginfo_class_ReflectionModule_getAttributes, ZEND_ACC_PUBLIC)
 	ZEND_FE_END
 };
 
@@ -1512,6 +1691,12 @@ static zend_class_entry *register_class_ReflectionMethod(zend_class_entry *class
 	zend_declare_typed_class_constant(class_entry, const_IS_PRIVATE_name, &const_IS_PRIVATE_value, ZEND_ACC_PUBLIC, NULL, (zend_type) ZEND_TYPE_INIT_MASK(MAY_BE_LONG));
 	zend_string_release_ex(const_IS_PRIVATE_name, true);
 
+	zval const_IS_MODULE_INTERNAL_value;
+	ZVAL_LONG(&const_IS_MODULE_INTERNAL_value, ZEND_ACC_MODULE_INTERNAL);
+	zend_string *const_IS_MODULE_INTERNAL_name = zend_string_init_interned("IS_MODULE_INTERNAL", sizeof("IS_MODULE_INTERNAL") - 1, true);
+	zend_declare_typed_class_constant(class_entry, const_IS_MODULE_INTERNAL_name, &const_IS_MODULE_INTERNAL_value, ZEND_ACC_PUBLIC, NULL, (zend_type) ZEND_TYPE_INIT_MASK(MAY_BE_LONG));
+	zend_string_release_ex(const_IS_MODULE_INTERNAL_name, true);
+
 	zval const_IS_ABSTRACT_value;
 	ZVAL_LONG(&const_IS_ABSTRACT_value, ZEND_ACC_ABSTRACT);
 	zend_string *const_IS_ABSTRACT_name = zend_string_init_interned("IS_ABSTRACT", sizeof("IS_ABSTRACT") - 1, true);
@@ -1600,6 +1785,19 @@ static zend_class_entry *register_class_ReflectionObject(zend_class_entry *class
 	return class_entry;
 }
 
+static zend_class_entry *register_class_ModuleMemberKind(void)
+{
+	zend_class_entry *class_entry = zend_register_internal_enum("ModuleMemberKind", IS_UNDEF, NULL);
+
+	zend_enum_add_case_cstr(class_entry, "ClassLike", NULL);
+
+	zend_enum_add_case_cstr(class_entry, "Function", NULL);
+
+	zend_enum_add_case_cstr(class_entry, "Constant", NULL);
+
+	return class_entry;
+}
+
 static zend_class_entry *register_class_PropertyHookType(void)
 {
 	zend_class_entry *class_entry = zend_register_internal_enum("PropertyHookType", IS_STRING, NULL);
@@ -1673,6 +1871,18 @@ static zend_class_entry *register_class_ReflectionProperty(zend_class_entry *cla
 	zend_declare_typed_class_constant(class_entry, const_IS_PRIVATE_SET_name, &const_IS_PRIVATE_SET_value, ZEND_ACC_PUBLIC, NULL, (zend_type) ZEND_TYPE_INIT_MASK(MAY_BE_LONG));
 	zend_string_release_ex(const_IS_PRIVATE_SET_name, true);
 
+	zval const_IS_MODULE_INTERNAL_value;
+	ZVAL_LONG(&const_IS_MODULE_INTERNAL_value, ZEND_ACC_MODULE_INTERNAL);
+	zend_string *const_IS_MODULE_INTERNAL_name = zend_string_init_interned("IS_MODULE_INTERNAL", sizeof("IS_MODULE_INTERNAL") - 1, true);
+	zend_declare_typed_class_constant(class_entry, const_IS_MODULE_INTERNAL_name, &const_IS_MODULE_INTERNAL_value, ZEND_ACC_PUBLIC, NULL, (zend_type) ZEND_TYPE_INIT_MASK(MAY_BE_LONG));
+	zend_string_release_ex(const_IS_MODULE_INTERNAL_name, true);
+
+	zval const_IS_MODULE_INTERNAL_SET_value;
+	ZVAL_LONG(&const_IS_MODULE_INTERNAL_SET_value, ZEND_ACC_MODULE_INTERNAL_SET);
+	zend_string *const_IS_MODULE_INTERNAL_SET_name = zend_string_init_interned("IS_MODULE_INTERNAL_SET", sizeof("IS_MODULE_INTERNAL_SET") - 1, true);
+	zend_declare_typed_class_constant(class_entry, const_IS_MODULE_INTERNAL_SET_name, &const_IS_MODULE_INTERNAL_SET_value, ZEND_ACC_PUBLIC, NULL, (zend_type) ZEND_TYPE_INIT_MASK(MAY_BE_LONG));
+	zend_string_release_ex(const_IS_MODULE_INTERNAL_SET_name, true);
+
 	zval const_IS_VIRTUAL_value;
 	ZVAL_LONG(&const_IS_VIRTUAL_value, ZEND_ACC_VIRTUAL);
 	zend_string *const_IS_VIRTUAL_name = zend_string_init_interned("IS_VIRTUAL", sizeof("IS_VIRTUAL") - 1, true);
@@ -1729,6 +1939,12 @@ static zend_class_entry *register_class_ReflectionClassConstant(zend_class_entry
 	zend_string *const_IS_PRIVATE_name = zend_string_init_interned("IS_PRIVATE", sizeof("IS_PRIVATE") - 1, true);
 	zend_declare_typed_class_constant(class_entry, const_IS_PRIVATE_name, &const_IS_PRIVATE_value, ZEND_ACC_PUBLIC, NULL, (zend_type) ZEND_TYPE_INIT_MASK(MAY_BE_LONG));
 	zend_string_release_ex(const_IS_PRIVATE_name, true);
+
+	zval const_IS_MODULE_INTERNAL_value;
+	ZVAL_LONG(&const_IS_MODULE_INTERNAL_value, ZEND_ACC_MODULE_INTERNAL);
+	zend_string *const_IS_MODULE_INTERNAL_name = zend_string_init_interned("IS_MODULE_INTERNAL", sizeof("IS_MODULE_INTERNAL") - 1, true);
+	zend_declare_typed_class_constant(class_entry, const_IS_MODULE_INTERNAL_name, &const_IS_MODULE_INTERNAL_value, ZEND_ACC_PUBLIC, NULL, (zend_type) ZEND_TYPE_INIT_MASK(MAY_BE_LONG));
+	zend_string_release_ex(const_IS_MODULE_INTERNAL_name, true);
 
 	zval const_IS_FINAL_value;
 	ZVAL_LONG(&const_IS_FINAL_value, ZEND_ACC_FINAL);
@@ -1935,6 +2151,33 @@ static zend_class_entry *register_class_ReflectionConstant(zend_class_entry *cla
 	zval property_name_default_value;
 	ZVAL_UNDEF(&property_name_default_value);
 	zend_declare_typed_property(class_entry, ZSTR_KNOWN(ZEND_STR_NAME), &property_name_default_value, ZEND_ACC_PUBLIC|ZEND_ACC_READONLY, NULL, (zend_type) ZEND_TYPE_INIT_MASK(MAY_BE_STRING));
+
+	return class_entry;
+}
+
+static zend_class_entry *register_class_ReflectionModule(zend_class_entry *class_entry_Reflector)
+{
+	zend_class_entry ce, *class_entry;
+
+	INIT_CLASS_ENTRY(ce, "ReflectionModule", class_ReflectionModule_methods);
+	class_entry = zend_register_internal_class_with_flags(&ce, NULL, ZEND_ACC_FINAL|ZEND_ACC_NO_DYNAMIC_PROPERTIES|ZEND_ACC_NOT_SERIALIZABLE);
+	zend_class_implements(class_entry, 1, class_entry_Reflector);
+
+	zval const_IS_PUBLIC_value;
+	ZVAL_LONG(&const_IS_PUBLIC_value, ZEND_ACC_PUBLIC);
+	zend_string *const_IS_PUBLIC_name = zend_string_init_interned("IS_PUBLIC", sizeof("IS_PUBLIC") - 1, true);
+	zend_declare_typed_class_constant(class_entry, const_IS_PUBLIC_name, &const_IS_PUBLIC_value, ZEND_ACC_PUBLIC, NULL, (zend_type) ZEND_TYPE_INIT_MASK(MAY_BE_LONG));
+	zend_string_release_ex(const_IS_PUBLIC_name, true);
+
+	zval const_IS_MODULE_INTERNAL_value;
+	ZVAL_LONG(&const_IS_MODULE_INTERNAL_value, ZEND_ACC_MODULE_INTERNAL);
+	zend_string *const_IS_MODULE_INTERNAL_name = zend_string_init_interned("IS_MODULE_INTERNAL", sizeof("IS_MODULE_INTERNAL") - 1, true);
+	zend_declare_typed_class_constant(class_entry, const_IS_MODULE_INTERNAL_name, &const_IS_MODULE_INTERNAL_value, ZEND_ACC_PUBLIC, NULL, (zend_type) ZEND_TYPE_INIT_MASK(MAY_BE_LONG));
+	zend_string_release_ex(const_IS_MODULE_INTERNAL_name, true);
+
+	zval property_name_default_value;
+	ZVAL_UNDEF(&property_name_default_value);
+	zend_declare_typed_property(class_entry, ZSTR_KNOWN(ZEND_STR_NAME), &property_name_default_value, ZEND_ACC_PUBLIC, NULL, (zend_type) ZEND_TYPE_INIT_MASK(MAY_BE_STRING));
 
 	return class_entry;
 }

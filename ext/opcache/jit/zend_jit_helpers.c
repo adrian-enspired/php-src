@@ -56,10 +56,23 @@ static zend_function* ZEND_FASTCALL zend_jit_find_func_helper(zend_string *name,
 	zval *func = zend_hash_find_known_hash(EG(function_table), name);
 	zend_function *fbc;
 
-	if (UNEXPECTED(func == NULL)) {
+	if (EXPECTED(func != NULL)) {
+		fbc = Z_FUNC_P(func);
+	} else {
+		const zend_op *opline = EG(current_execute_data)->opline;
+		if (opline->opcode != ZEND_INIT_FCALL_BY_NAME) {
+			return NULL;
+		}
+		fbc = zend_module_function_autoload(Z_STR_P(RT_CONSTANT(opline, opline->op2)));
+		if (!fbc) {
+			return NULL;
+		}
+	}
+	/* A denied call throws and returns NULL; the undefined-function stub sees the exception. */
+	if (ZEND_MODULE_FN_DENIED(fbc)) {
+		zend_throw_module_function_access_error(fbc);
 		return NULL;
 	}
-	fbc = Z_FUNC_P(func);
 	if (EXPECTED(fbc->type == ZEND_USER_FUNCTION) && UNEXPECTED(!RUN_TIME_CACHE(&fbc->op_array))) {
 		fbc = _zend_jit_init_func_run_time_cache(&fbc->op_array);
 	}
@@ -87,6 +100,11 @@ static zend_function* ZEND_FASTCALL zend_jit_find_ns_func_helper(zval *func_name
 		}
 	}
 	fbc = Z_FUNC_P(func);
+	/* A denied call throws and returns NULL; the undefined-function stub sees the exception. */
+	if (ZEND_MODULE_FN_DENIED(fbc)) {
+		zend_throw_module_function_access_error(fbc);
+		return NULL;
+	}
 	if (EXPECTED(fbc->type == ZEND_USER_FUNCTION) && UNEXPECTED(!RUN_TIME_CACHE(&fbc->op_array))) {
 		fbc = _zend_jit_init_func_run_time_cache(&fbc->op_array);
 	}
@@ -233,7 +251,7 @@ static zend_function* ZEND_FASTCALL zend_jit_find_static_method_helper(zend_exec
 			return NULL;
 		}
 		if (EXPECTED(!(fbc->common.fn_flags & (ZEND_ACC_CALL_VIA_TRAMPOLINE|ZEND_ACC_NEVER_CACHE))) &&
-			EXPECTED(!(fbc->common.scope->ce_flags & ZEND_ACC_TRAIT))) {
+			EXPECTED(!fbc->common.scope || !(fbc->common.scope->ce_flags & ZEND_ACC_TRAIT))) {
 			CACHE_POLYMORPHIC_PTR(opline->result.num, ce, fbc);
 		}
 		if (EXPECTED(fbc->type == ZEND_USER_FUNCTION) && UNEXPECTED(!RUN_TIME_CACHE(&fbc->op_array))) {
@@ -2796,12 +2814,12 @@ static void ZEND_FASTCALL zend_jit_assign_obj_helper(zend_object *zobj, zend_str
 
 static zend_always_inline bool verify_readonly_and_avis(zval *property_val, zend_property_info *info, bool indirect)
 {
-	if (UNEXPECTED(info->flags & (ZEND_ACC_READONLY|ZEND_ACC_PPP_SET_MASK))) {
+	if (UNEXPECTED(info->flags & (ZEND_ACC_READONLY|ZEND_ACC_ALL_SET_MASK))) {
 		if ((info->flags & ZEND_ACC_READONLY) && !(Z_PROP_FLAG_P(property_val) & IS_PROP_REINITABLE)) {
 			zend_readonly_property_modification_error(info);
 			return false;
 		}
-		if ((info->flags & ZEND_ACC_PPP_SET_MASK) && !zend_asymmetric_property_has_set_access(info)) {
+		if ((info->flags & ZEND_ACC_ALL_SET_MASK) && !zend_asymmetric_property_has_set_access(info)) {
 			const char *operation = indirect ? "indirectly modify" : "modify";
 			zend_asymmetric_visibility_property_modification_error(info, operation);
 			return false;

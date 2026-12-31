@@ -776,7 +776,8 @@ static void add_class_vars(const zend_class_entry *scope, zend_class_entry *ce, 
 			 !zend_check_protected(prop_info->ce, scope)) ||
 			((prop_info->flags & ZEND_ACC_PRIVATE) &&
 			  prop_info->ce != scope) ||
-			(prop_info->flags & ZEND_ACC_VIRTUAL)) {
+			(prop_info->flags & ZEND_ACC_VIRTUAL) ||
+			ZEND_MODULE_PROPERTY_HIDDEN(prop_info, scope)) {
 			continue;
 		}
 		prop = NULL;
@@ -1104,7 +1105,8 @@ static zend_always_inline void _class_exists_impl(zval *return_value, zend_strin
 	if (ZSTR_HAS_CE_CACHE(name)) {
 		ce = ZSTR_GET_CE_CACHE(name);
 		if (ce) {
-			RETURN_BOOL(((ce->ce_flags & flags) == flags) && !(ce->ce_flags & skip_flags));
+			RETURN_BOOL(((ce->ce_flags & flags) == flags) && !(ce->ce_flags & skip_flags)
+				&& !(ce->ce_flags2 & ZEND_ACC2_MODULE));
 		}
 	}
 
@@ -1119,7 +1121,8 @@ static zend_always_inline void _class_exists_impl(zval *return_value, zend_strin
 		ce = zend_lookup_class(name);
 	}
 
-	RETURN_BOOL(ce && ((ce->ce_flags & flags) == flags) && !(ce->ce_flags & skip_flags));
+	RETURN_BOOL(ce && ((ce->ce_flags & flags) == flags) && !(ce->ce_flags & skip_flags)
+		&& !(ce->ce_flags2 & ZEND_ACC2_MODULE));
 }
 /* {{{ */
 
@@ -1233,7 +1236,11 @@ ZEND_FUNCTION(class_alias)
 		if (zend_register_class_alias_ex(ZSTR_VAL(alias_name), ZSTR_LEN(alias_name), ce, false) == SUCCESS) {
 			RETURN_TRUE;
 		} else {
-			zend_class_redeclaration_error_ex(E_WARNING, alias_name, ce);
+			/* Otherwise a module's claim on the name has warned */
+			bool fq = ZSTR_LEN(alias_name) && ZSTR_VAL(alias_name)[0] == '\\';
+			if (zend_hash_str_find_ptr_lc(EG(class_table), ZSTR_VAL(alias_name) + fq, ZSTR_LEN(alias_name) - fq)) {
+				zend_class_redeclaration_error_ex(E_WARNING, alias_name, ce);
+			}
 			RETURN_FALSE;
 		}
 	} else {
@@ -1429,6 +1436,7 @@ static inline void get_declared_class_impl(INTERNAL_FUNCTION_PARAMETERS, int fla
 		ZEND_HASH_MAP_FOREACH_STR_KEY_VAL(EG(class_table), key, zv) {
 			const zend_class_entry *ce = Z_PTR_P(zv);
 			if ((ce->ce_flags & (ZEND_ACC_LINKED|ZEND_ACC_INTERFACE|ZEND_ACC_TRAIT)) == flags
+			 && !(ce->ce_flags2 & ZEND_ACC2_MODULE)
 			 && key
 			 && ZSTR_VAL(key)[0] != 0) {
 				ZEND_HASH_FILL_GROW();

@@ -615,6 +615,9 @@ static zend_op_array *zend_compile_ast_internal(int type)
 	}
 
 	zend_file_context_begin(&original_file_context);
+	if (type == ZEND_EVAL_CODE) {
+		zend_module_begin_eval_context();
+	}
 	zend_oparray_context_begin(&original_oparray_context, op_array);
 	zend_compile_top_stmt(CG(ast));
 	CG(zend_lineno) = last_lineno;
@@ -1547,6 +1550,32 @@ OPTIONAL_WHITESPACE_OR_COMMENTS ({WHITESPACE}|{MULTI_LINE_COMMENT}|{SINGLE_LINE_
 	RETURN_TOKEN_WITH_IDENT(T_MATCH);
 }
 
+/* `module` and `internal` are contextual keywords, else T_STRING.
+ * module: before a name or "::".
+ * internal: before what can follow a modifier (name, type, "?" but not "??", "\", "(", variable).
+ * Not before a word that can follow a class name (extends, as, and, ...). */
+<ST_IN_SCRIPTING>"module"{WHITESPACE_OR_COMMENTS}("extends"|"implements"|"as"|"and"|"or"|"xor"|"instanceof"|"insteadof")[^a-zA-Z0-9_\x80-\xff] {
+	yyless(6);
+	RETURN_TOKEN_WITH_STR(T_STRING, 0);
+}
+<ST_IN_SCRIPTING>"module"{WHITESPACE_OR_COMMENTS}[a-zA-Z_\x80-\xff\\] {
+	yyless(6);
+	RETURN_TOKEN_WITH_IDENT(T_MODULE);
+}
+<ST_IN_SCRIPTING>"module"{OPTIONAL_WHITESPACE_OR_COMMENTS}"::" {
+	yyless(6);
+	RETURN_TOKEN_WITH_IDENT(T_MODULE);
+}
+
+<ST_IN_SCRIPTING>"internal"{WHITESPACE_OR_COMMENTS}("extends"|"implements"|"as"|"and"|"or"|"xor"|"instanceof"|"insteadof")[^a-zA-Z0-9_\x80-\xff] {
+	yyless(8);
+	RETURN_TOKEN_WITH_STR(T_STRING, 0);
+}
+<ST_IN_SCRIPTING>"internal"{WHITESPACE_OR_COMMENTS}([a-zA-Z_\x80-\xff\\($]|"?"[a-zA-Z_\x80-\xff\\]) {
+	yyless(8);
+	RETURN_TOKEN_WITH_IDENT(T_INTERNAL);
+}
+
 <ST_IN_SCRIPTING>"endswitch" {
 	RETURN_TOKEN_WITH_IDENT(T_ENDSWITCH);
 }
@@ -1821,6 +1850,10 @@ OPTIONAL_WHITESPACE_OR_COMMENTS ({WHITESPACE}|{MULTI_LINE_COMMENT}|{SINGLE_LINE_
 
 <ST_IN_SCRIPTING>"private(set)" {
 	RETURN_TOKEN_WITH_IDENT(T_PRIVATE_SET);
+}
+
+<ST_IN_SCRIPTING>"internal(set)" {
+	RETURN_TOKEN_WITH_IDENT(T_INTERNAL_SET);
 }
 
 <ST_IN_SCRIPTING>"public" {

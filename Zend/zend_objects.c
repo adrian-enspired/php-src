@@ -119,15 +119,14 @@ ZEND_API void zend_objects_destroy_object(zend_object *object)
 			return;
 		}
 
-		if (destructor->common.fn_flags & (ZEND_ACC_PRIVATE|ZEND_ACC_PROTECTED)) {
+		if (!ZEND_METHOD_UNRESTRICTED(destructor)) {
 			if (EG(current_execute_data)) {
 				zend_class_entry *scope = zend_get_executed_scope();
-				/* Ensure that if we're calling a protected or private function, we're allowed to do so. */
-				ZEND_ASSERT(!(destructor->common.fn_flags & ZEND_ACC_PUBLIC));
+				/* Ensure that if we're calling a restricted function, we're allowed to do so. */
 				if (!zend_check_method_accessible(destructor, scope)) {
 					zend_throw_error(NULL,
 						"Call to %s %pS::__destruct() from %s%pS",
-						zend_visibility_string(destructor->common.fn_flags), object->ce->name,
+						zend_function_visibility_string(destructor), object->ce->name,
 						scope ? "scope " : "global scope",
 						scope ? scope->name : ZSTR_EMPTY_ALLOC()
 					);
@@ -136,7 +135,7 @@ ZEND_API void zend_objects_destroy_object(zend_object *object)
 			} else {
 				zend_error(E_WARNING,
 					"Call to %s %pS::__destruct() from global scope during shutdown ignored",
-					zend_visibility_string(destructor->common.fn_flags), object->ce->name);
+					zend_function_visibility_string(destructor), object->ce->name);
 				return;
 			}
 		}

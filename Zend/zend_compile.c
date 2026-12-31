@@ -201,10 +201,13 @@ static zend_string *zend_build_runtime_definition_key(zend_string *name, uint32_
 
 static bool zend_get_unqualified_name(const zend_string *name, const char **result, size_t *result_len) /* {{{ */
 {
-	const char *ns_separator = zend_memrchr(ZSTR_VAL(name), '\\', ZSTR_LEN(name));
+	const char *val = ZSTR_VAL(name);
+	size_t len = ZSTR_LEN(name);
+	const char *ns_separator = zend_memrchr(val, '\\', len);
+
 	if (ns_separator != NULL) {
 		*result = ns_separator + 1;
-		*result_len = ZSTR_VAL(name) + ZSTR_LEN(name) - *result;
+		*result_len = val + len - *result;
 		return true;
 	}
 
@@ -388,6 +391,36 @@ static void zend_reset_import_tables(void) /* {{{ */
 }
 /* }}} */
 
+/* A block's imports (B2): it starts with none and the enclosing scope's come back when it ends. */
+typedef struct _zend_import_scope {
+	HashTable *imports;
+	HashTable *imports_function;
+	HashTable *imports_const;
+	HashTable seen_symbols;
+} zend_import_scope;
+
+static void zend_import_scope_enter(zend_import_scope *saved)
+{
+	saved->imports = FC(imports);
+	saved->imports_function = FC(imports_function);
+	saved->imports_const = FC(imports_const);
+	saved->seen_symbols = FC(seen_symbols);
+	FC(imports) = NULL;
+	FC(imports_function) = NULL;
+	FC(imports_const) = NULL;
+	zend_hash_init(&FC(seen_symbols), 8, NULL, NULL, 0);
+}
+
+static void zend_import_scope_leave(const zend_import_scope *saved)
+{
+	zend_reset_import_tables();
+	zend_hash_destroy(&FC(seen_symbols));
+	FC(imports) = saved->imports;
+	FC(imports_function) = saved->imports_function;
+	FC(imports_const) = saved->imports_const;
+	FC(seen_symbols) = saved->seen_symbols;
+}
+
 static void zend_end_namespace(void) /* {{{ */ {
 	FC(in_namespace) = 0;
 	zend_reset_import_tables();
@@ -398,6 +431,11 @@ static void zend_end_namespace(void) /* {{{ */ {
 }
 /* }}} */
 
+static zend_always_inline zend_string *zend_module_self(void)
+{
+	return FC(current_module) ? FC(current_module) : FC(eval_module);
+}
+
 void zend_file_context_begin(zend_file_context *prev_context) /* {{{ */
 {
 	*prev_context = CG(file_context);
@@ -407,6 +445,19 @@ void zend_file_context_begin(zend_file_context *prev_context) /* {{{ */
 	FC(current_namespace) = NULL;
 	FC(in_namespace) = 0;
 	FC(has_bracketed_namespaces) = 0;
+	FC(current_module) = NULL;
+	FC(eval_module) = NULL;
+	FC(current_module_container_len) = 0;
+	FC(current_module_maybe_nested) = false;
+	FC(module_block_consts) = NULL;
+	FC(module_backing_ce) = NULL;
+	FC(in_module_block) = false;
+	FC(module_file) = false;
+	FC(module_decl_slot) = 0;
+	FC(module_decl_slots_end) = 0;
+	FC(module_block_roster) = NULL;
+	FC(module_directive_roster) = NULL;
+	FC(module_subtree_rosters) = NULL;
 	FC(declarables).ticks = 0;
 	zend_hash_init(&FC(seen_symbols), 8, NULL, NULL, 0);
 }
@@ -414,6 +465,14 @@ void zend_file_context_begin(zend_file_context *prev_context) /* {{{ */
 
 void zend_file_context_end(const zend_file_context *prev_context) /* {{{ */
 {
+	if (FC(current_module)) {
+		zend_string_release(FC(current_module));
+		FC(current_module) = NULL;
+	}
+	if (FC(eval_module)) {
+		zend_string_release(FC(eval_module));
+		FC(eval_module) = NULL;
+	}
 	zend_end_namespace();
 	zend_hash_destroy(&FC(seen_symbols));
 	CG(file_context) = *prev_context;
@@ -894,6 +953,8 @@ static const char *zend_modifier_token_to_string(uint32_t token)
 			return "protected(set)";
 		case T_PRIVATE_SET:
 			return "private(set)";
+		case T_INTERNAL:
+			return "internal";
 		default: ZEND_UNREACHABLE();
 	}
 }
@@ -926,6 +987,13 @@ uint32_t zend_modifier_token_to_flag(zend_modifier_target target, uint32_t token
 				return ZEND_ACC_ABSTRACT;
 			}
 			break;
+		case T_INTERNAL:
+			if (target == ZEND_MODIFIER_TARGET_METHOD || target == ZEND_MODIFIER_TARGET_PROPERTY
+			 || target == ZEND_MODIFIER_TARGET_CONSTANT
+			 || target == ZEND_MODIFIER_TARGET_CPP) {
+				return ZEND_ACC_MODULE_INTERNAL;
+			}
+			break;
 		case T_FINAL:
 			return ZEND_ACC_FINAL;
 		case T_STATIC:
@@ -946,6 +1014,11 @@ uint32_t zend_modifier_token_to_flag(zend_modifier_target target, uint32_t token
 		case T_PRIVATE_SET:
 			if (target == ZEND_MODIFIER_TARGET_PROPERTY || target == ZEND_MODIFIER_TARGET_CPP) {
 				return ZEND_ACC_PRIVATE_SET;
+			}
+			break;
+		case T_INTERNAL_SET:
+			if (target == ZEND_MODIFIER_TARGET_PROPERTY || target == ZEND_MODIFIER_TARGET_CPP) {
+				return ZEND_ACC_MODULE_INTERNAL_SET;
 			}
 			break;
 	}
@@ -995,6 +1068,47 @@ uint32_t zend_modifier_list_to_flags(zend_modifier_target target, zend_ast *modi
 	}
 
 	return flags;
+}
+
+/* `internal` directly before the variable is the type Internal: module visibility requires a type.
+ * A property head left with no modifiers (attr 0) is reported by zend_property_head_complete(),
+ * once the variable is parsed: `internal case` then gets the same syntax error as `public case`. */
+zend_ast *zend_member_head(zend_modifier_target target, zend_ast *modifiers, zend_ast *type)
+{
+	zend_ast_list *list = zend_ast_get_list(modifiers);
+	if (!type && CG(last_internal_modifier)
+	 && Z_LVAL_P(zend_ast_get_zval(list->child[list->children - 1])) == T_INTERNAL) {
+		zval zv;
+		if (zend_lex_tstring(&zv, CG(last_internal_modifier)) == SUCCESS) {
+			zend_ast_destroy(list->child[--list->children]);
+			type = zend_ast_create_zval_ex(&zv, ZEND_NAME_NOT_FQ);
+		}
+	}
+	CG(last_internal_modifier) = NULL;
+	uint32_t flags = 0;
+	if (list->children) {
+		flags = zend_modifier_list_to_flags(target, modifiers);
+		if (!flags) {
+			/* YYERROR does not run destructors for the action's own RHS values */
+			zend_ast_destroy(type);
+			return NULL;
+		}
+	}
+	zend_ast *head = zend_ast_create(ZEND_AST_PROP_GROUP, type, NULL, NULL);
+	head->attr = zend_member_flags_to_attr(flags);
+	return head;
+}
+
+bool zend_property_head_complete(const zend_ast *head)
+{
+	if (head->attr) {
+		return true;
+	}
+	zend_throw_exception(zend_ce_compile_error,
+		"An internal property must have a type: before a variable, \"internal\" is the "
+		"type Internal (write \"internal mixed $x\" for an untyped internal property, or "
+		"\"public Internal $x\")", 0);
+	return false;
 }
 
 uint32_t zend_add_class_modifier(uint32_t flags, uint32_t new_flag) /* {{{ */
@@ -1062,10 +1176,22 @@ uint32_t zend_add_member_modifier(uint32_t flags, uint32_t new_flag, zend_modifi
 		}
 	}
 	if (target == ZEND_MODIFIER_TARGET_PROPERTY || target == ZEND_MODIFIER_TARGET_CPP) {
-		if ((flags & ZEND_ACC_PPP_SET_MASK) && (new_flag & ZEND_ACC_PPP_SET_MASK)) {
+		if ((flags & ZEND_ACC_ALL_SET_MASK) && (new_flag & ZEND_ACC_ALL_SET_MASK)) {
 			zend_throw_exception(zend_ce_compile_error,
 				"Multiple access type modifiers are not allowed", 0);
 			return 0;
+		}
+		if (new_flags & ZEND_ACC_MODULE_INTERNAL_SET) {
+			if (new_flags & (ZEND_ACC_PROTECTED | ZEND_ACC_PRIVATE)) {
+				zend_throw_exception(zend_ce_compile_error,
+					"internal(set) may only be combined with public read visibility", 0);
+				return 0;
+			}
+			if (new_flags & ZEND_ACC_MODULE_INTERNAL) {
+				zend_throw_exception(zend_ce_compile_error,
+					"Cannot combine internal and internal(set) on the same property", 0);
+				return 0;
+			}
 		}
 	}
 	return new_flags;
@@ -1092,12 +1218,19 @@ static zend_string *zend_prefix_with_ns(zend_string *name) {
 	}
 }
 
+static zend_string *zend_resolve_class_name(zend_string *name, uint32_t type);
+
 static zend_string *zend_resolve_non_class_name(
 	zend_string *name, uint32_t type, bool *is_fully_qualified,
 	bool case_sensitive, const HashTable *current_import_sub
 ) {
 	const char *compound;
 	*is_fully_qualified = false;
+
+	if (type == ZEND_NAME_MODULE_SELF) {
+		*is_fully_qualified = true;
+		return zend_resolve_class_name(name, type);
+	}
 
 	if (ZSTR_VAL(name)[0] == '\\') {
 		/* Remove \ prefix (only relevant if this is a string rather than a label) */
@@ -1162,9 +1295,28 @@ static zend_string *zend_resolve_const_name(zend_string *name, uint32_t type, bo
 		name, type, is_fully_qualified, true, FC(imports_const));
 }
 
+
 static zend_string *zend_resolve_class_name(zend_string *name, uint32_t type) /* {{{ */
 {
 	const char *compound;
+
+	if (type == ZEND_NAME_MODULE_SELF) {
+		zend_string *mod = zend_module_self();
+		const char *self_sep = zend_memnstr(ZSTR_VAL(name), "::", 2, ZSTR_VAL(name) + ZSTR_LEN(name));
+		if (!mod) {
+			/* Outside a module, "module" is an ordinary class name. */
+			if (self_sep) {
+				zend_error_noreturn(E_COMPILE_ERROR,
+					"Cannot use \"%s\" outside a module", ZSTR_VAL(name));
+			}
+			return zend_resolve_class_name(name, ZEND_NAME_NOT_FQ);
+		}
+		if (!self_sep) {
+			return zend_string_copy(mod);
+		}
+		return zend_concat_names(ZSTR_VAL(mod), ZSTR_LEN(mod),
+			self_sep + 2, ZSTR_VAL(name) + ZSTR_LEN(name) - (self_sep + 2));
+	}
 
 	if (ZEND_FETCH_CLASS_DEFAULT != zend_get_class_fetch_type(name)) {
 		if (type == ZEND_NAME_FQ) {
@@ -1194,6 +1346,7 @@ static zend_string *zend_resolve_class_name(zend_string *name, uint32_t type) /*
 			return name;
 		}
 
+		/* Internal access is checked at runtime, like private/protected. */
 		return zend_string_copy(name);
 	}
 
@@ -1220,7 +1373,8 @@ static zend_string *zend_resolve_class_name(zend_string *name, uint32_t type) /*
 		}
 	}
 
-	/* If not fully qualified and not an alias, prepend the current namespace */
+	/* If not fully qualified and not an alias, prepend the module (if any) and
+	 * the current namespace. */
 	return zend_prefix_with_ns(name);
 }
 /* }}} */
@@ -1305,6 +1459,9 @@ ZEND_NORETURN static zend_never_inline ZEND_COLD void do_bind_function_error(con
 
 ZEND_API zend_result do_bind_function(zend_function *func, const zval *lcname) /* {{{ */
 {
+	if (UNEXPECTED(EG(module_registry))) {
+		zend_module_check_function_claim(Z_STR_P(lcname), func);
+	}
 	zend_function *added_func = zend_hash_add_ptr(EG(function_table), Z_STR_P(lcname), func);
 	if (UNEXPECTED(!added_func)) {
 		do_bind_function_error(Z_STR_P(lcname), &func->op_array, false);
@@ -1322,10 +1479,24 @@ ZEND_API zend_result do_bind_function(zend_function *func, const zval *lcname) /
 }
 /* }}} */
 
+static ZEND_COLD ZEND_NORETURN void zend_module_name_clash_error(
+		const zend_string *name, const zend_class_entry *existing_ce)
+{
+	zend_error_noreturn(E_COMPILE_ERROR,
+		"Cannot declare module \"%s\": %s with that name already exists",
+		ZSTR_VAL(name),
+		(existing_ce->ce_flags & ZEND_ACC_INTERFACE) ? "an interface"
+		: (existing_ce->ce_flags & ZEND_ACC_TRAIT) ? "a trait"
+		: (existing_ce->ce_flags & ZEND_ACC_ENUM) ? "an enum" : "a class");
+}
+
 ZEND_API zend_class_entry *zend_bind_class_in_slot(
 		zval *class_table_slot, const zval *lcname, zend_string *lc_parent_name)
 {
 	zend_class_entry *ce = Z_PTR_P(class_table_slot);
+	if (UNEXPECTED(EG(module_registry))) {
+		zend_module_check_class_claim(Z_STR_P(lcname), ce->name, ce);
+	}
 	bool is_preloaded =
 		(ce->ce_flags & ZEND_ACC_PRELOADED) && !(CG(compiler_options) & ZEND_COMPILE_PRELOAD);
 	bool success;
@@ -1338,6 +1509,9 @@ ZEND_API zend_class_entry *zend_bind_class_in_slot(
 	if (UNEXPECTED(!success)) {
 		zend_class_entry *old_class = zend_hash_find_ptr(EG(class_table), Z_STR_P(lcname));
 		ZEND_ASSERT(old_class);
+		if ((ce->ce_flags2 & ZEND_ACC2_MODULE) && !(old_class->ce_flags2 & ZEND_ACC2_MODULE)) {
+			zend_module_name_clash_error(ce->name, old_class);
+		}
 		zend_class_redeclaration_error(E_COMPILE_ERROR, old_class);
 		return NULL;
 	}
@@ -1852,7 +2026,11 @@ static bool zend_verify_ct_const_access(const zend_class_constant *c, const zend
 		 * because the ce is replaced to the class entry of the composing class
 		 * on binding. */
 		return false;
-	} else if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_PUBLIC) {
+	} else if ((ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL)
+			&& !zend_module_scope_allows(c->ce, scope)) {
+		/* Don't fold an internal constant outside its module: the runtime gate must apply. */
+		return false;
+	} else if (ZEND_CLASS_CONST_FLAGS(c) & (ZEND_ACC_PUBLIC | ZEND_ACC_MODULE_INTERNAL)) {
 		return true;
 	} else if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_PRIVATE) {
 		return c->ce == scope;
@@ -1889,6 +2067,10 @@ static bool zend_try_ct_eval_class_const(zval *zv, zend_string *class_name, zend
 		cc = zend_hash_find_ptr(&CG(active_class_entry)->constants_table, name);
 	} else if (fetch_type == ZEND_FETCH_CLASS_DEFAULT && !(CG(compiler_options) & ZEND_COMPILE_NO_CONSTANT_SUBSTITUTION)) {
 		const zend_class_entry *ce = zend_hash_find_ptr_lc(CG(class_table), class_name);
+		/* Never fold a module member's class constant: the runtime gate must apply. */
+		if (ce && (ce->ce_flags2 & ZEND_ACC2_MODULE_MEMBER)) {
+			return 0;
+		}
 		if (ce) {
 			cc = zend_hash_find_ptr(&ce->constants_table, name);
 		} else {
@@ -2061,11 +2243,21 @@ int ZEND_FASTCALL zendlex(zend_parser_stack_elem *elem) /* {{{ */
 }
 /* }}} */
 
+void zend_module_begin_eval_context(void)
+{
+	zend_module_accessor acc = zend_get_executed_module();
+	if (acc.val) {
+		FC(eval_module) = zend_string_init(acc.val, acc.len, 0);
+	}
+}
+
 ZEND_API void zend_initialize_class_data(zend_class_entry *ce, bool nullify_handlers) /* {{{ */
 {
 	bool persistent_hashes = ce->type == ZEND_INTERNAL_CLASS;
 
 	ce->refcount = 1;
+	ce->module_len = 0;
+	ce->module_owner_parent_len = 0;
 	ce->ce_flags = ZEND_ACC_CONSTANTS_UPDATED;
 	ce->ce_flags2 = 0;
 
@@ -2180,9 +2372,20 @@ zend_ast *zend_negate_num_string(zend_ast *ast) /* {{{ */
 }
 /* }}} */
 
-static void zend_verify_namespace(void) /* {{{ */
+static void zend_verify_namespace(const zend_ast *ast) /* {{{ */
 {
-	if (FC(has_bracketed_namespaces) && !FC(in_namespace)) {
+	if (FC(in_namespace)) {
+		return;
+	}
+	if (FC(module_file)) {
+		/* A module file's top level: blocks, use, declare() */
+		if (ast->kind == ZEND_AST_USE || ast->kind == ZEND_AST_GROUP_USE
+		 || (ast->kind == ZEND_AST_DECLARE && !ast->child[1])) {
+			return;
+		}
+		zend_error_noreturn(E_COMPILE_ERROR, "No code may exist outside of module {} or namespace {}");
+	}
+	if (FC(has_bracketed_namespaces)) {
 		zend_error_noreturn(E_COMPILE_ERROR, "No code may exist outside of namespace {}");
 	}
 }
@@ -2879,9 +3082,90 @@ static inline void zend_set_class_name_op1(zend_op *opline, znode *class_node) /
 }
 /* }}} */
 
+/* "module::Name::x" parses as a class-constant chain: rewrite it to member class "<module>\Name",
+ * unless Name is a module constant. */
+static zend_string *zend_try_module_chain_class(zend_ast *class_ast) /* {{{ */
+{
+	if (class_ast->kind != ZEND_AST_CLASS_CONST) {
+		return NULL;
+	}
+	zend_ast *root = class_ast->child[0];
+	zend_ast *seg = class_ast->child[1];
+	if (root->kind != ZEND_AST_ZVAL || root->attr != ZEND_NAME_MODULE_SELF
+	 || seg->kind != ZEND_AST_ZVAL || Z_TYPE_P(zend_ast_get_zval(seg)) != IS_STRING) {
+		return NULL;
+	}
+	zend_string *mod = zend_module_self();
+	zend_string *member = zend_ast_get_str(seg);
+	if (!mod || zend_memnstr(ZSTR_VAL(zend_ast_get_str(root)), "::", 2,
+			ZSTR_VAL(zend_ast_get_str(root)) + ZSTR_LEN(zend_ast_get_str(root)))) {
+		return NULL;
+	}
+	zend_string *canonical = zend_concat_names(ZSTR_VAL(mod), ZSTR_LEN(mod),
+		ZSTR_VAL(member), ZSTR_LEN(member));
+	zend_php_module *owner = zend_lookup_module_str(ZSTR_VAL(mod), ZSTR_LEN(mod));
+	zend_string *lc_canonical = zend_string_tolower(canonical);
+	bool claimed = owner && zend_hash_exists(&owner->members, lc_canonical);
+	zend_string_release(lc_canonical);
+	bool is_const = false;
+	if (!claimed) {
+		if (FC(module_block_consts) && FC(current_module) == mod) {
+			is_const = zend_hash_exists(FC(module_block_consts), member);
+		}
+		if (!is_const) {
+			zend_string *cname = zend_concat_names(ZSTR_VAL(mod), ZSTR_LEN(mod),
+				ZSTR_VAL(member), ZSTR_LEN(member));
+			zend_string *ckey = zend_module_const_key(cname);
+			is_const = zend_hash_exists(EG(zend_constants), ckey);
+			zend_string_release(ckey);
+			zend_string_release(cname);
+		}
+	}
+	if (is_const) {
+		zend_string_release(canonical);
+		return NULL;
+	}
+	return canonical;
+}
+/* }}} */
+
+static bool zend_module_type_name_is_own_nonpublic(zend_string *tname);
+
+/* 1 internal, 0 public, -1 unknown here (a member file's claim is elsewhere). */
+static int zend_module_compiled_member_internal(zend_string *name, uint32_t kind)
+{
+	if (!FC(in_module_block) || !FC(current_module)) {
+		return -1;
+	}
+	return zend_module_claims_internal(zend_lookup_module_str(ZSTR_VAL(FC(current_module)),
+		ZSTR_LEN(FC(current_module))), name, kind);
+}
+
+static void zend_module_guard_public_trait_ref(zend_string *resolved)
+{
+	zend_class_entry *cur = CG(active_class_entry);
+	if (cur && (cur->ce_flags & ZEND_ACC_TRAIT)
+	 && zend_module_compiled_member_internal(cur->name, ZEND_MODULE_KIND_CLASS) == 0
+	 && zend_module_type_name_is_own_nonpublic(resolved)) {
+		zend_error_noreturn(E_COMPILE_ERROR,
+			"A public trait's body may reference only public members of its module: \"%s\" "
+			"is not a public member of module \"%s\" (the reference fails when the trait is "
+			"used outside the module). \\-qualify a global name, or declare the trait `internal`",
+			ZSTR_VAL(resolved), ZSTR_VAL(FC(current_module)));
+	}
+}
+
 static void zend_compile_class_ref(znode *result, zend_ast *name_ast, uint32_t fetch_flags) /* {{{ */
 {
 	uint32_t fetch_type;
+
+	zend_string *module_chain = zend_try_module_chain_class(name_ast);
+	if (module_chain) {
+		zend_module_guard_public_trait_ref(module_chain);
+		result->op_type = IS_CONST;
+		ZVAL_STR(&result->u.constant, module_chain);
+		return;
+	}
 
 	if (name_ast->kind != ZEND_AST_ZVAL) {
 		znode name_node;
@@ -2899,8 +3183,10 @@ static void zend_compile_class_ref(znode *result, zend_ast *name_ast, uint32_t f
 			fetch_type = zend_get_class_fetch_type(name);
 
 			if (fetch_type == ZEND_FETCH_CLASS_DEFAULT) {
+				zend_string *_rn = zend_resolve_class_name(name, ZEND_NAME_FQ);
+				zend_module_guard_public_trait_ref(_rn);
 				result->op_type = IS_CONST;
-				ZVAL_STR(&result->u.constant, zend_resolve_class_name(name, ZEND_NAME_FQ));
+				ZVAL_STR(&result->u.constant, _rn);
 			} else {
 				zend_ensure_valid_class_fetch_type(fetch_type);
 				result->op_type = IS_UNUSED;
@@ -2917,15 +3203,19 @@ static void zend_compile_class_ref(znode *result, zend_ast *name_ast, uint32_t f
 
 	/* Fully qualified names are always default refs */
 	if (name_ast->attr == ZEND_NAME_FQ) {
+		zend_string *_rn = zend_resolve_class_name_ast(name_ast);
+		zend_module_guard_public_trait_ref(_rn);
 		result->op_type = IS_CONST;
-		ZVAL_STR(&result->u.constant, zend_resolve_class_name_ast(name_ast));
+		ZVAL_STR(&result->u.constant, _rn);
 		return;
 	}
 
 	fetch_type = zend_get_class_fetch_type(zend_ast_get_str(name_ast));
 	if (ZEND_FETCH_CLASS_DEFAULT == fetch_type) {
+		zend_string *_rn = zend_resolve_class_name_ast(name_ast);
+		zend_module_guard_public_trait_ref(_rn);
 		result->op_type = IS_CONST;
-		ZVAL_STR(&result->u.constant, zend_resolve_class_name_ast(name_ast));
+		ZVAL_STR(&result->u.constant, _rn);
 	} else {
 		zend_ensure_valid_class_fetch_type(fetch_type);
 		result->op_type = IS_UNUSED;
@@ -5922,7 +6212,7 @@ static bool is_func_accessible(const zend_function *fbc)
 		return true;
 	}
 
-	if (!(fbc->common.fn_flags & ZEND_ACC_PRIVATE)
+	if (!(fbc->common.fn_flags & (ZEND_ACC_PRIVATE | ZEND_ACC_MODULE_INTERNAL))
 		&& (fbc->common.scope->ce_flags & ZEND_ACC_LINKED)
 		&& (!CG(active_class_entry) || (CG(active_class_entry)->ce_flags & ZEND_ACC_LINKED))
 		&& zend_check_protected(zend_get_function_root_class(fbc), CG(active_class_entry))) {
@@ -5944,6 +6234,23 @@ static const zend_function *zend_get_compatible_func_or_null(const zend_class_en
 }
 /* }}} */
 
+static zend_ast *zend_module_self_member_name(zend_ast *class_ast, zend_ast *name_ast)
+{
+	if (class_ast->kind != ZEND_AST_ZVAL || class_ast->attr != ZEND_NAME_MODULE_SELF
+	 || name_ast->kind != ZEND_AST_ZVAL || Z_TYPE_P(zend_ast_get_zval(name_ast)) != IS_STRING) {
+		return NULL;
+	}
+	zend_string *self = zend_ast_get_str(class_ast);
+	zend_string *mod = zend_module_self();
+	if (!mod || zend_memnstr(ZSTR_VAL(self), "::", 2, ZSTR_VAL(self) + ZSTR_LEN(self))) {
+		return NULL;
+	}
+	zend_string *member = zend_ast_get_str(name_ast);
+	zval zv;
+	ZVAL_STR(&zv, zend_concat_names(ZSTR_VAL(mod), ZSTR_LEN(mod), ZSTR_VAL(member), ZSTR_LEN(member)));
+	return zend_ast_create_zval_ex(&zv, ZEND_NAME_FQ);
+}
+
 static void zend_compile_static_call(znode *result, zend_ast *ast, uint32_t type) /* {{{ */
 {
 	zend_ast *class_ast = ast->child[0];
@@ -5956,6 +6263,17 @@ static void zend_compile_static_call(znode *result, zend_ast *ast, uint32_t type
 
 	if (zend_compile_parent_property_hook_call(result, ast, type)) {
 		return;
+	}
+
+	{
+		zend_ast *fname = zend_module_self_member_name(class_ast, method_ast);
+		if (fname) {
+			zend_ast *call = zend_ast_create(ZEND_AST_CALL, fname, args_ast);
+			call->lineno = zend_ast_get_lineno(method_ast);
+			zend_compile_call(result, call, type);
+			zend_ast_destroy(fname);   /* not part of the file's AST; the args are */
+			return;
+		}
 	}
 
 	zend_short_circuiting_mark_inner(class_ast);
@@ -6019,6 +6337,250 @@ static void zend_compile_static_call(znode *result, zend_ast *ast, uint32_t type
 	zend_compile_call_common(result, args_ast, fbc, zend_ast_get_lineno(method_ast), type);
 }
 /* }}} */
+
+/* A name no loaded roster decides is skipped: an unclaimed member and an ordinary class in the
+ * module's namespace look the same here. */
+static bool zend_module_type_name_is_own_nonpublic_ex(
+		zend_string *tname, zend_string **bad_owner, zend_string **bad_child, bool *deferred)
+{
+	if (bad_owner) { *bad_owner = NULL; }
+	if (bad_child) { *bad_child = NULL; }
+	if (!FC(current_module)) {
+		return false;
+	}
+	const char *v = ZSTR_VAL(tname);
+	size_t len = ZSTR_LEN(tname);
+	bool under_module = false;
+	size_t skip_to = 0;
+	zend_string *lc = zend_string_tolower(tname);
+	for (const char *bs = memchr(v, '\\', len); bs; bs = memchr(bs + 1, '\\', len - (size_t) (bs + 1 - v))) {
+		size_t plen = (size_t) (bs - v);
+		if (plen < skip_to) {
+			continue;
+		}
+		zend_php_module *m = zend_lookup_module_str(ZSTR_VAL(lc), plen);
+		if (!m) {
+			continue;
+		}
+		under_module = true;
+		void *vis = zend_hash_find_ptr(&m->members, lc);
+		size_t child_len = len;
+		if (!vis) {
+			for (const char *q = memchr(bs + 1, '\\', len - plen - 1); q;
+					q = memchr(q + 1, '\\', len - (size_t) (q + 1 - v))) {
+				zend_string *qlc = zend_string_init(ZSTR_VAL(lc), (size_t) (q - v), 0);
+				vis = zend_hash_find_ptr(&m->members, qlc);
+				zend_string_release(qlc);
+				if (vis) {
+					child_len = (size_t) (q - v);
+					break;
+				}
+			}
+		}
+		if (!vis) {
+			continue;
+		}
+		if ((uintptr_t) vis != ZEND_MODULE_MEMBER_PUBLIC) {
+			if (bad_owner) { *bad_owner = zend_string_init(v, plen, 0); }
+			if (bad_child) { *bad_child = zend_string_init(v, child_len, 0); }
+			zend_string_release(lc);
+			return true;
+		}
+		if (child_len == len) {
+			zend_string_release(lc);
+			return false;
+		}
+		skip_to = child_len;
+	}
+	zend_string_release(lc);
+	bool under_own = ZSTR_LEN(tname) > ZSTR_LEN(FC(current_module))
+		&& ZSTR_VAL(tname)[ZSTR_LEN(FC(current_module))] == '\\'
+		&& zend_binary_strncasecmp(ZSTR_VAL(tname), ZSTR_LEN(FC(current_module)),
+			ZSTR_VAL(FC(current_module)), ZSTR_LEN(FC(current_module)),
+			ZSTR_LEN(FC(current_module))) == 0;
+	if (deferred && (under_module || under_own)) {
+		*deferred = true;
+	}
+	return false;
+}
+
+static bool zend_module_type_name_is_own_nonpublic(zend_string *tname)
+{
+	return zend_module_type_name_is_own_nonpublic_ex(tname, NULL, NULL, NULL);
+}
+
+#define ZEND_MODULE_REACH_ANY      0
+#define ZEND_MODULE_REACH_WITHIN   1
+#define ZEND_MODULE_REACH_UNKNOWN -1
+typedef struct {
+	int state;
+	const char *val;
+	size_t owner_len;
+	size_t child_len;
+} zend_module_reach;
+
+static zend_module_reach zend_module_reach_make(int state, const char *val, size_t owner_len, size_t child_len)
+{
+	zend_module_reach r = { state, val, owner_len, child_len };
+	return r;
+}
+
+static bool zend_module_container_len_of(const char *val, size_t len, size_t *out)
+{
+	zend_php_module *m = zend_lookup_module_str(val, len);
+	if (m && m->container_len != ZEND_MODULE_CONTAINER_UNKNOWN) {
+		*out = m->container_len;
+		return true;
+	}
+	zend_class_entry *bce = zend_hash_str_find_ptr_lc(CG(class_table), val, len);
+	if (!bce || !(bce->ce_flags2 & ZEND_ACC2_MODULE)) {
+		return false;
+	}
+	*out = bce->module_len;
+	return true;
+}
+
+static zend_module_reach zend_module_chain_reach(const char *val, size_t len)
+{
+	for (;;) {
+		size_t container_len;
+		if (!zend_module_container_len_of(val, len, &container_len)) {
+			return zend_module_reach_make(ZEND_MODULE_REACH_UNKNOWN, val, 0, 0);
+		}
+		if (!container_len) {
+			return zend_module_reach_make(ZEND_MODULE_REACH_ANY, val, 0, 0);
+		}
+		zend_php_module *con = zend_lookup_module_str(val, container_len);
+		zend_string *lc = zend_string_alloc(len, 0);
+		zend_str_tolower_copy(ZSTR_VAL(lc), val, len);
+		void *vis = con ? zend_hash_find_ptr(&con->members, lc) : NULL;
+		zend_string_release(lc);
+		if (!vis) {
+			return zend_module_reach_make(ZEND_MODULE_REACH_UNKNOWN, val, 0, 0);
+		}
+		if ((uintptr_t) vis != ZEND_MODULE_MEMBER_PUBLIC) {
+			return zend_module_reach_make(ZEND_MODULE_REACH_WITHIN, val, container_len, len);
+		}
+		len = container_len;
+	}
+}
+
+static zend_module_reach zend_module_type_reach(zend_string *tname)
+{
+	const char *v = ZSTR_VAL(tname);
+	size_t len = ZSTR_LEN(tname);
+	zend_string *lc = zend_string_tolower(tname);
+	for (const char *bs = zend_memrchr(v, '\\', len); bs; bs = zend_memrchr(v, '\\', (size_t) (bs - v))) {
+		size_t plen = (size_t) (bs - v);
+		zend_php_module *m = zend_lookup_module_str(ZSTR_VAL(lc), plen);
+		if (!m) {
+			continue;
+		}
+		void *vis = zend_hash_find_ptr(&m->members, lc);
+		zend_string_release(lc);
+		if (!vis) {
+			return zend_module_reach_make(ZEND_MODULE_REACH_UNKNOWN, v, 0, 0);
+		}
+		if ((uintptr_t) vis != ZEND_MODULE_MEMBER_PUBLIC) {
+			return zend_module_reach_make(ZEND_MODULE_REACH_WITHIN, v, plen, len);
+		}
+		return zend_module_chain_reach(v, plen);
+	}
+	zend_string_release(lc);
+	zend_string *cur = FC(current_module);
+	if (cur && len > ZSTR_LEN(cur) && v[ZSTR_LEN(cur)] == '\\'
+	 && zend_binary_strncasecmp(v, ZSTR_LEN(cur), ZSTR_VAL(cur), ZSTR_LEN(cur), ZSTR_LEN(cur)) == 0) {
+		return zend_module_reach_make(ZEND_MODULE_REACH_UNKNOWN, v, 0, 0);
+	}
+	return zend_module_reach_make(ZEND_MODULE_REACH_ANY, v, 0, 0);
+}
+
+static zend_module_reach zend_module_decl_reach(bool internal, bool unknown)
+{
+	zend_string *cur = FC(current_module);
+	if (unknown) {
+		return zend_module_reach_make(ZEND_MODULE_REACH_UNKNOWN, ZSTR_VAL(cur), 0, 0);
+	}
+	if (internal) {
+		return zend_module_reach_make(ZEND_MODULE_REACH_WITHIN, ZSTR_VAL(cur), ZSTR_LEN(cur), ZSTR_LEN(cur));
+	}
+	return zend_module_chain_reach(ZSTR_VAL(cur), ZSTR_LEN(cur));
+}
+
+/* Nesting decides, not the name: walk d's containers. */
+static int zend_module_reach_covers(const zend_module_reach *t, const zend_module_reach *d)
+{
+	if (t->state == ZEND_MODULE_REACH_ANY) {
+		return 1;
+	}
+	if (t->state == ZEND_MODULE_REACH_UNKNOWN || d->state == ZEND_MODULE_REACH_UNKNOWN) {
+		return -1;
+	}
+	if (d->state == ZEND_MODULE_REACH_ANY) {
+		return 0;
+	}
+	size_t tl = t->owner_len;
+	size_t len = d->owner_len;
+	if (len < tl || zend_binary_strncasecmp(d->val, tl, t->val, tl, tl) != 0
+	 || (len > tl && d->val[tl] != '\\')) {
+		return 0;
+	}
+	while (len > tl) {
+		if (!zend_module_container_len_of(d->val, len, &len)) {
+			return -1;
+		}
+	}
+	return len == tl;
+}
+
+/* Returns true when undecidable here: the caller defers to runtime. */
+static bool zend_module_check_public_surface_type(const zend_type type, const char *where,
+		const zend_module_reach *decl, const char *decl_name)
+{
+	bool any_deferred = false;
+	const zend_type *single_type;
+	ZEND_TYPE_FOREACH(type, single_type) {
+		if (!ZEND_TYPE_HAS_NAME(*single_type)) {
+			continue;
+		}
+		zend_string *tname = ZEND_TYPE_NAME(*single_type);
+		zend_module_reach t = zend_module_type_reach(tname);
+		int covers = zend_module_reach_covers(&t, decl);
+		if (covers > 0) {
+			continue;
+		}
+		if (covers < 0) {
+			any_deferred = true;
+			continue;
+		}
+		zend_string *child = zend_string_init(t.val, t.child_len, 0);
+		zend_string *owner = zend_string_init(t.val, t.owner_len, 0);
+		if (decl->state == ZEND_MODULE_REACH_ANY) {
+			zend_error_noreturn(E_COMPILE_ERROR,
+				"%s references \"%s\", which is not reachable from outside the module: "
+				"\"%s\" is not a public member of module \"%s\"; "
+				"a module's public surface may not expose internal or unclaimed types "
+				"(declare a public supertype instead)",
+				where, ZSTR_VAL(tname), ZSTR_VAL(child), ZSTR_VAL(owner));
+		}
+		zend_error_noreturn(E_COMPILE_ERROR,
+			"%s references \"%s\", which is less visible than %s: \"%s\" is not a public "
+			"member of module \"%s\" (declare a public supertype instead)",
+			where, ZSTR_VAL(tname), decl_name, ZSTR_VAL(child), ZSTR_VAL(owner));
+	} ZEND_TYPE_FOREACH_END();
+	return any_deferred;
+}
+
+static void zend_module_drop_verify_decl(zend_op_array *op_array)
+{
+	for (zend_op *op = op_array->opcodes, *end = op + op_array->last; op < end; op++) {
+		if (op->opcode == ZEND_MODULE_VERIFY_DECL) {
+			MAKE_NOP(op);
+			ZEND_VM_SET_OPCODE_HANDLER(op);
+			return;
+		}
+	}
+}
 
 static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool toplevel);
 
@@ -7733,7 +8295,7 @@ bool zend_handle_encoding_declaration(zend_ast *ast) /* {{{ */
 /* }}} */
 
 /* Check whether this is the first statement, not counting declares. */
-static zend_result zend_is_first_statement(const zend_ast *ast, bool allow_nop) /* {{{ */
+static zend_result zend_is_first_statement(const zend_ast *ast, bool allow_nop, bool allow_leading_module, bool allow_leading_namespace) /* {{{ */
 {
 	uint32_t i = 0;
 	const zend_ast_list *file_ast = zend_ast_get_list(CG(ast));
@@ -7745,7 +8307,10 @@ static zend_result zend_is_first_statement(const zend_ast *ast, bool allow_nop) 
 			if (!allow_nop) {
 				return FAILURE;
 			}
-		} else if (file_ast->child[i]->kind != ZEND_AST_DECLARE) {
+		} else if (file_ast->child[i]->kind != ZEND_AST_DECLARE
+				&& !(allow_leading_module && file_ast->child[i]->kind == ZEND_AST_MODULE)
+				&& !(allow_leading_namespace && file_ast->child[i]->kind == ZEND_AST_NAMESPACE
+					&& file_ast->child[i]->child[1] == NULL)) {
 			return FAILURE;
 		}
 		i++;
@@ -7778,7 +8343,7 @@ static void zend_compile_declare(const zend_ast *ast) /* {{{ */
 			zval_ptr_dtor_nogc(&value_zv);
 		} else if (zend_string_equals_literal_ci(name, "encoding")) {
 
-			if (FAILURE == zend_is_first_statement(ast, /* allow_nop */ false)) {
+			if (FAILURE == zend_is_first_statement(ast, /* allow_nop */ false, /* allow_leading_module */ true, /* allow_leading_namespace */ false)) {
 				zend_error_noreturn(E_COMPILE_ERROR, "Encoding declaration must be "
 					"the very first statement in the script");
 			}
@@ -7790,7 +8355,7 @@ static void zend_compile_declare(const zend_ast *ast) /* {{{ */
 		} else if (zend_string_equals_literal_ci(name, "strict_types")) {
 			zval value_zv;
 
-			if (FAILURE == zend_is_first_statement(ast, /* allow_nop */ true)) {
+			if (FAILURE == zend_is_first_statement(ast, /* allow_nop */ true, /* allow_leading_module */ true, /* allow_leading_namespace */ false)) {
 				zend_error_noreturn(E_COMPILE_ERROR, "strict_types declaration must be "
 					"the very first statement in the script");
 			}
@@ -8590,7 +9155,8 @@ static void zend_compile_params(zend_ast *ast, zend_ast *return_type_ast, uint32
 		}
 	}
 
-	const uint32_t promotion_flags = ZEND_ACC_PPP_MASK | ZEND_ACC_PPP_SET_MASK | ZEND_ACC_READONLY | ZEND_ACC_FINAL;
+	const uint32_t promotion_flags = ZEND_ACC_PPP_MASK | ZEND_ACC_ALL_SET_MASK | ZEND_ACC_READONLY | ZEND_ACC_FINAL
+		| ZEND_ACC_MODULE_INTERNAL;
 	for (i = 0; i < list->children; ++i) {
 		zend_ast *param_ast = list->child[i];
 		zend_ast *type_ast = param_ast->child[0];
@@ -8602,7 +9168,7 @@ static void zend_compile_params(zend_ast *ast, zend_ast *return_type_ast, uint32
 		zend_string *name = zval_make_interned_string(zend_ast_get_zval(var_ast));
 		bool is_ref = (param_ast->attr & ZEND_PARAM_REF) != 0;
 		bool is_variadic = (param_ast->attr & ZEND_PARAM_VARIADIC) != 0;
-		uint32_t property_flags = param_ast->attr & promotion_flags;
+		uint32_t property_flags = zend_member_attr_to_flags(param_ast->attr) & promotion_flags;
 		bool is_promoted = property_flags || hooks_ast;
 
 		CG(zend_lineno) = param_ast->lineno;
@@ -8762,6 +9328,14 @@ static void zend_compile_params(zend_ast *ast, zend_ast *return_type_ast, uint32
 				zend_error_noreturn(E_COMPILE_ERROR, "Cannot redeclare %pS::$%pS",
 					scope->name, name);
 			}
+			if ((property_flags & ZEND_ACC_MODULE_INTERNAL_SET) && !FC(current_module)) {
+				zend_error_noreturn(E_COMPILE_ERROR,
+					"internal(set) may only be used on a property of a module class");
+			}
+			if ((property_flags & ZEND_ACC_MODULE_INTERNAL) && !FC(current_module)) {
+				zend_error_noreturn(E_COMPILE_ERROR,
+					"internal may only be used on a member of a module class");
+			}
 			if (ZEND_TYPE_FULL_MASK(arg_info->type) & MAY_BE_CALLABLE) {
 				zend_string *str = zend_type_to_string(arg_info->type);
 				zend_error_noreturn(E_COMPILE_ERROR,
@@ -8833,7 +9407,7 @@ static void zend_compile_params(zend_ast *ast, zend_ast *return_type_ast, uint32
 		zend_ast *param_ast = list->child[i];
 		zend_ast *hooks_ast = param_ast->child[5];
 		bool is_ref = (param_ast->attr & ZEND_PARAM_REF) != 0;
-		uint32_t flags = param_ast->attr & promotion_flags;
+		uint32_t flags = zend_member_attr_to_flags(param_ast->attr) & promotion_flags;
 		bool is_promoted = flags || hooks_ast;
 		if (!is_promoted) {
 			continue;
@@ -9092,6 +9666,11 @@ static zend_string *zend_begin_method_decl(zend_op_array *op_array, zend_string 
 		zend_error(E_COMPILE_ERROR, "Cannot use 'readonly' as method modifier");
 	}
 
+	if ((op_array->fn_flags & ZEND_ACC_MODULE_INTERNAL) && !FC(current_module)) {
+		zend_error_noreturn(E_COMPILE_ERROR,
+			"internal may only be used on a member of a module class");
+	}
+
 	if ((fn_flags & ZEND_ACC_PRIVATE) && (fn_flags & ZEND_ACC_FINAL) && !zend_is_constructor(name)) {
 		zend_error(E_COMPILE_WARNING, "Private methods cannot be final as they are never overridden by other classes");
 	}
@@ -9113,7 +9692,7 @@ static zend_string *zend_begin_method_decl(zend_op_array *op_array, zend_string 
 	}
 
 	if (in_interface) {
-		if (!(fn_flags & ZEND_ACC_PUBLIC)) {
+		if (!(fn_flags & (ZEND_ACC_PUBLIC | ZEND_ACC_MODULE_INTERNAL))) {
 			zend_error_noreturn(E_COMPILE_ERROR, "Access type for interface method "
 				"%pS::%pS() must be public", ce->name, name);
 		}
@@ -9171,11 +9750,59 @@ static uint32_t zend_add_dynamic_func_def(zend_op_array *def) {
 	return def_offset;
 }
 
+/* Module members are declared by ZEND_DECLARE_MODULE once the module loads. Roster "&": pairs of
+ * lowercased name, then RTD key (class) or dynamic_func_defs index (function). */
+static bool zend_module_declares_members(void)
+{
+	return FC(current_module) && (FC(in_module_block) ? FC(module_block_roster) : FC(module_directive_roster));
+}
+
+static void zend_module_add_member_decl(zend_string *lcname, zval *ref)
+{
+	zend_array *roster = FC(in_module_block) ? FC(module_block_roster) : FC(module_directive_roster);
+	zval *list = zend_hash_str_find(roster, "&", 1);
+	if (!list) {
+		zval empty;
+		ZVAL_ARR(&empty, zend_new_array(4));
+		list = zend_hash_str_add_new(roster, "&", 1, &empty);
+	}
+	/* A file's member declarations are unconditional: a repeated name is an error now, not at load */
+	const zval *v = Z_ARRVAL_P(list)->arPacked;
+	for (uint32_t i = 0; i + 1 < Z_ARRVAL_P(list)->nNumUsed; i += 2) {
+		if (Z_TYPE(v[i + 1]) != Z_TYPE_P(ref) || !zend_string_equals(Z_STR(v[i]), lcname)) {
+			continue;
+		}
+		if (Z_TYPE_P(ref) == IS_STRING) {
+			zend_class_redeclaration_error(E_COMPILE_ERROR,
+				zend_hash_find_ptr(CG(class_table), Z_STR(v[i + 1])));
+			return;
+		}
+		const zend_op_array *prev = CG(active_op_array)->dynamic_func_defs[Z_LVAL(v[i + 1])];
+		zend_error_noreturn(E_COMPILE_ERROR, "Cannot redeclare function %s() (previously declared in %s:%d)",
+			ZSTR_VAL(CG(active_op_array)->dynamic_func_defs[Z_LVAL_P(ref)]->function_name),
+			ZSTR_VAL(prev->filename), prev->line_start);
+	}
+	zval name;
+	ZVAL_STR_COPY(&name, lcname);
+	zend_hash_next_index_insert_new(Z_ARRVAL_P(list), &name);
+	zend_hash_next_index_insert_new(Z_ARRVAL_P(list), ref);
+}
+
 enum func_decl_level {
 	FUNC_DECL_LEVEL_TOPLEVEL,
 	FUNC_DECL_LEVEL_NESTED,
 	FUNC_DECL_LEVEL_CONSTEXPR,
 };
+
+static void zend_emit_module_function_alias(zend_string *canonical, zend_string *alias)
+{
+	znode canon_node, alias_node;
+	canon_node.op_type = IS_CONST;
+	ZVAL_STR_COPY(&canon_node.u.constant, canonical);
+	alias_node.op_type = IS_CONST;
+	ZVAL_STR_COPY(&alias_node.u.constant, alias);
+	zend_emit_op(NULL, ZEND_DECLARE_MODULE_FUNCTION, &canon_node, &alias_node);
+}
 
 static zend_string *zend_begin_func_decl(znode *result, zend_op_array *op_array, const zend_ast_decl *decl, enum func_decl_level level) /* {{{ */
 {
@@ -9218,13 +9845,51 @@ static zend_string *zend_begin_func_decl(znode *result, zend_op_array *op_array,
 			start_lineno
 		);
 
+		if (zend_module_self()) {
+			zend_string *mod = zend_module_self();
+			zend_string *plain = unqualified_name;
+			unqualified_name = zend_concat_names(
+				ZSTR_VAL(mod), ZSTR_LEN(mod), ZSTR_VAL(plain), ZSTR_LEN(plain));
+			zend_string_release(plain);
+			op_array->fn_flags2 |= ZEND_ACC2_FN_MODULE_MEMBER;
+			op_array->module_len = (uint32_t) ZSTR_LEN(mod);
+		}
 		op_array->function_name = name = unqualified_name;
 	} else {
 		unqualified_name = decl->name;
-		op_array->function_name = name = zend_prefix_with_ns(unqualified_name);
+		if (FC(current_module)) {
+			static const char *const magic[] = {
+				"__construct", "__destruct", "__call", "__callstatic", "__get", "__set",
+				"__isset", "__unset", "__sleep", "__wakeup", "__serialize", "__unserialize",
+				"__tostring", "__invoke", "__set_state", "__clone", "__debuginfo", NULL
+			};
+			for (const char *const *m = magic; *m; m++) {
+				if (zend_string_equals_cstr_ci(unqualified_name, *m, strlen(*m))) {
+					zend_error_noreturn(E_COMPILE_ERROR,
+						"Module function cannot be named %s(): magic method names are reserved",
+						ZSTR_VAL(unqualified_name));
+				}
+			}
+			/* ZEND_ACC_STATIC: no $this, and the static-call paths run it unchanged. */
+			name = zend_prefix_with_ns(unqualified_name);
+			op_array->fn_flags |= ZEND_ACC_STATIC;
+			op_array->fn_flags2 |= ZEND_ACC2_FN_MODULE_MEMBER;
+			op_array->module_len = (uint32_t) ZSTR_LEN(FC(current_module));
+			if (FC(current_module_maybe_nested)) {
+				op_array->fn_flags2 |= ZEND_ACC2_FN_MODULE_NESTED;
+			}
+		} else {
+			name = zend_prefix_with_ns(unqualified_name);
+		}
+		op_array->function_name = name;
 	}
 
 	lcname = zend_string_tolower(name);
+
+	if (FC(current_module) && !FC(in_module_block)
+	 && !(op_array->fn_flags & ZEND_ACC_CLOSURE)) {
+		zend_emit_module_function_alias(name, ZSTR_EMPTY_ALLOC());
+	}
 
 	if (FC(imports_function)) {
 		const zend_string *import_name =
@@ -9271,8 +9936,14 @@ static zend_string *zend_begin_func_decl(znode *result, zend_op_array *op_array,
 			}
 			break;
 		}
-		case FUNC_DECL_LEVEL_CONSTEXPR:
 		case FUNC_DECL_LEVEL_TOPLEVEL:
+			if ((op_array->fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER) && zend_module_declares_members()) {
+				zval ref;
+				ZVAL_LONG(&ref, zend_add_dynamic_func_def(op_array));
+				zend_module_add_member_decl(lcname, &ref);
+			}
+			break;
+		case FUNC_DECL_LEVEL_CONSTEXPR:
 			/* Nothing to do. */
 			break;
 	}
@@ -9394,6 +10065,23 @@ static zend_op_array *zend_compile_func_decl_ex(
 
 	zend_compile_params(params_ast, return_type_ast,
 		is_method && zend_string_equals_literal(lcname, ZEND_TOSTRING_FUNC_LCNAME) ? IS_STRING : 0);
+
+	if (decl->kind == ZEND_AST_FUNC_DECL && FC(current_module)
+	 && (op_array->fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER)
+	 && (op_array->fn_flags & ZEND_ACC_HAS_RETURN_TYPE)
+	 && op_array->arg_info) {
+		int vis = zend_module_compiled_member_internal(op_array->function_name, ZEND_MODULE_KIND_FUNCTION);
+		zend_module_reach fr = zend_module_decl_reach(vis == 1, vis < 0);
+		zend_string *w = zend_strpprintf(0, "The return type of %s()",
+			ZSTR_VAL(op_array->function_name));
+		zend_string *dn = zend_strpprintf(0, "%s()", ZSTR_VAL(op_array->function_name));
+		if (zend_module_check_public_surface_type((op_array->arg_info - 1)->type, ZSTR_VAL(w), &fr, ZSTR_VAL(dn))) {
+			op_array->fn_flags2 |= ZEND_ACC2_FN_PUBLICATION_UNVERIFIED;
+		}
+		zend_string_release(dn);
+		zend_string_release(w);
+	}
+
 	if (CG(active_op_array)->fn_flags & ZEND_ACC_GENERATOR) {
 		if (CG(active_class_entry) != NULL) {
 			if (zend_is_constructor(CG(active_op_array)->function_name)) {
@@ -9405,6 +10093,14 @@ static zend_op_array *zend_compile_func_decl_ex(
 
 		zend_mark_function_as_generator();
 		zend_emit_op(NULL, ZEND_GENERATOR_CREATE, NULL, NULL);
+	}
+	if (FC(current_module) && (op_array->fn_flags & ZEND_ACC_HAS_RETURN_TYPE)
+	 && (decl->kind == ZEND_AST_FUNC_DECL
+		? (op_array->fn_flags2 & ZEND_ACC2_FN_PUBLICATION_UNVERIFIED) != 0
+		: (decl->kind == ZEND_AST_METHOD && !is_hook
+			&& !(CG(active_class_entry)->ce_flags2 & ZEND_ACC2_MODULE)))) {
+		zend_op *verify = zend_emit_op(NULL, ZEND_MODULE_VERIFY_DECL, NULL, NULL);
+		verify->extended_value = zend_alloc_cache_slot();
 	}
 	if (decl->kind == ZEND_AST_ARROW_FUNC) {
 		zend_compile_implicit_closure_uses(&info);
@@ -9473,8 +10169,12 @@ static zend_op_array *zend_compile_func_decl_ex(
 		CG(zend_lineno) = decl->start_lineno;
 		zend_check_magic_method_implementation(
 			CG(active_class_entry), (zend_function *) op_array, lcname, E_COMPILE_ERROR);
-	} else if (level == FUNC_DECL_LEVEL_TOPLEVEL) {
+	} else if (level == FUNC_DECL_LEVEL_TOPLEVEL && !(op_array->fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER)) {
 		/* Only register the function after a successful compile */
+		if (UNEXPECTED(EG(module_registry))) {
+			CG(zend_lineno) = decl->start_lineno;
+			zend_module_check_function_claim(lcname, (zend_function *) op_array);
+		}
 		if (UNEXPECTED(zend_hash_add_ptr(CG(function_table), lcname, op_array) == NULL)) {
 			CG(zend_lineno) = decl->start_lineno;
 			do_bind_function_error(lcname, op_array, true);
@@ -9493,7 +10193,7 @@ static zend_op_array *zend_compile_func_decl_ex(
 	/* Pop the loop variable stack separator */
 	zend_stack_del_top(&CG(loop_var_stack));
 
-	if (level == FUNC_DECL_LEVEL_TOPLEVEL) {
+	if (level == FUNC_DECL_LEVEL_TOPLEVEL && !(op_array->fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER)) {
 		zend_observer_function_declared_notify(op_array, lcname);
 	}
 
@@ -9716,6 +10416,21 @@ static void zend_compile_prop_decl(zend_ast *ast, zend_ast *type_ast, uint32_t f
 		zend_error_noreturn(E_COMPILE_ERROR, "Property cannot be both final and private");
 	}
 
+	if (flags & ZEND_ACC_MODULE_INTERNAL_SET) {
+		if (flags & ZEND_ACC_STATIC) {
+			zend_error_noreturn(E_COMPILE_ERROR,
+				"Static property of %s may not have asymmetric visibility", ZSTR_VAL(ce->name));
+		}
+		if (!FC(current_module)) {
+			zend_error_noreturn(E_COMPILE_ERROR,
+				"internal(set) may only be used on a property of a module class");
+		}
+	}
+	if ((flags & ZEND_ACC_MODULE_INTERNAL) && !FC(current_module)) {
+		zend_error_noreturn(E_COMPILE_ERROR,
+			"internal may only be used on a member of a module class");
+	}
+
 	if (ce->ce_flags & ZEND_ACC_INTERFACE) {
 		if (flags & ZEND_ACC_FINAL) {
 			zend_error_noreturn(E_COMPILE_ERROR, "Property in interface cannot be final");
@@ -9853,7 +10568,7 @@ static void zend_compile_prop_group(const zend_ast *ast) /* {{{ */
 	zend_ast *prop_ast = ast->child[1];
 	zend_ast *attr_ast = ast->child[2];
 
-	zend_compile_prop_decl(prop_ast, type_ast, ast->attr, attr_ast);
+	zend_compile_prop_decl(prop_ast, type_ast, zend_member_attr_to_flags(ast->attr), attr_ast);
 }
 /* }}} */
 
@@ -9863,6 +10578,8 @@ static void zend_check_trait_alias_modifiers(uint32_t attr) /* {{{ */
 		zend_error_noreturn(E_COMPILE_ERROR, "Cannot use \"static\" as method modifier in trait alias");
 	} else if (attr & ZEND_ACC_ABSTRACT) {
 		zend_error_noreturn(E_COMPILE_ERROR, "Cannot use \"abstract\" as method modifier in trait alias");
+	} else if ((attr & ZEND_ACC_MODULE_INTERNAL) && !FC(current_module)) {
+		zend_error_noreturn(E_COMPILE_ERROR, "internal may only be used on a member of a module class");
 	}
 }
 /* }}} */
@@ -9872,6 +10589,12 @@ static void zend_compile_class_const_decl(zend_ast *ast, uint32_t flags, zend_as
 	const zend_ast_list *list = zend_ast_get_list(ast);
 	zend_class_entry *ce = CG(active_class_entry);
 	uint32_t i, children = list->children;
+
+	if ((flags & ZEND_ACC_MODULE_INTERNAL) && !FC(current_module)) {
+		zend_error_noreturn(E_COMPILE_ERROR,
+			"internal may only be used on a member of a module class");
+	}
+
 
 	for (i = 0; i < children; ++i) {
 		zend_class_constant *c;
@@ -9917,7 +10640,11 @@ static void zend_compile_class_const_decl(zend_ast *ast, uint32_t flags, zend_as
 
 		c = zend_declare_typed_class_constant(ce, name, &value_zv, flags, doc_comment, type);
 
-		if (attr_ast) {
+		if (attr_ast && (ce->ce_flags2 & ZEND_ACC2_MODULE) && ZSTR_VAL(name)[0] == '\\') {
+			/* An inline module constant: a constant, not a class constant (see
+			 * zend_module_materialize_constant()) */
+			zend_compile_attributes(&c->attributes, attr_ast, 0, ZEND_ATTRIBUTE_TARGET_CONST, 0);
+		} else if (attr_ast) {
 			zend_compile_attributes(&c->attributes, attr_ast, 0, ZEND_ATTRIBUTE_TARGET_CLASS_CONST, 0);
 
 			const zend_attribute *deprecated = zend_get_attribute_str(c->attributes, "deprecated", sizeof("deprecated")-1);
@@ -9948,7 +10675,7 @@ static void zend_compile_class_const_group(const zend_ast *ast) /* {{{ */
 	zend_ast *attr_ast = ast->child[1];
 	zend_ast *type_ast = ast->child[2];
 
-	zend_compile_class_const_decl(const_ast, ast->attr, attr_ast, type_ast);
+	zend_compile_class_const_decl(const_ast, zend_member_attr_to_flags(ast->attr), attr_ast, type_ast);
 }
 /* }}} */
 
@@ -9992,7 +10719,7 @@ static void zend_compile_trait_alias(const zend_ast *ast) /* {{{ */
 {
 	const zend_ast *method_ref_ast = ast->child[0];
 	zend_ast *alias_ast = ast->child[1];
-	uint32_t modifiers = ast->attr;
+	uint32_t modifiers = zend_member_attr_to_flags(ast->attr);
 
 	zend_trait_alias *alias;
 
@@ -10090,6 +10817,16 @@ static zend_string *zend_generate_anon_class_name(const zend_ast_decl *decl)
 		prefix = zend_resolve_const_class_name_reference(list->child[0], "interface name");
 	}
 
+	zend_string *mod = FC(current_module);
+	if (mod && !(ZSTR_LEN(prefix) > ZSTR_LEN(mod) + 1
+			&& ZSTR_VAL(prefix)[ZSTR_LEN(mod)] == '\\'
+			&& zend_binary_strncasecmp(ZSTR_VAL(prefix), ZSTR_LEN(mod), ZSTR_VAL(mod), ZSTR_LEN(mod), ZSTR_LEN(mod)) == 0)) {
+		zend_string *qualified = zend_concat_names(
+			ZSTR_VAL(mod), ZSTR_LEN(mod), ZSTR_VAL(prefix), ZSTR_LEN(prefix));
+		zend_string_release(prefix);
+		prefix = qualified;
+	}
+
 	zend_string *result = zend_strpprintf(0, "%pS@anonymous%c%pS:%" PRIu32 "$%" PRIx32,
 		prefix, '\0', filename, start_lineno, CG(rtd_key_counter)++);
 	zend_string_release(prefix);
@@ -10119,6 +10856,17 @@ static void zend_compile_enum_backing_type(zend_class_entry *ce, zend_ast *enum_
 	zend_type_release(type, 0);
 }
 
+/* Emit on every exit of zend_compile_class_decl(), including the early-binding returns. */
+static void zend_emit_module_member_alias(zend_string *alias, zend_string *name)
+{
+	znode alias_node, name_node;
+	alias_node.op_type = IS_CONST;
+	ZVAL_STR_COPY(&alias_node.u.constant, alias);
+	name_node.op_type = IS_CONST;
+	ZVAL_STR_COPY(&name_node.u.constant, name);
+	zend_emit_op(NULL, ZEND_DECLARE_MODULE_MEMBER_ALIAS, &alias_node, &name_node);
+}
+
 static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool toplevel) /* {{{ */
 {
 	const zend_ast_decl *decl = (const zend_ast_decl *) ast;
@@ -10127,6 +10875,7 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 	zend_ast *stmt_ast = decl->child[2];
 	zend_ast *enum_backing_type_ast = decl->child[4];
 	zend_string *name, *lcname;
+	zend_string *handle = NULL;
 	zend_class_entry *ce = zend_arena_alloc(&CG(arena), sizeof(zend_class_entry));
 	zend_op *opline;
 
@@ -10148,7 +10897,16 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 			type = "a trait name";
 		}
 		zend_assert_valid_class_name(unqualified_name, type);
-		name = zend_prefix_with_ns(unqualified_name);
+		if (decl->attr & ZEND_CLASS_DECL_MODULE) {
+			name = zend_string_copy(unqualified_name);
+		} else {
+			name = zend_prefix_with_ns(unqualified_name);
+			/* The claim may not be loaded yet: the alias is resolved at runtime (empty-name
+			 * sentinel). */
+			if (FC(current_module) && !FC(in_module_block)) {
+				handle = ZSTR_EMPTY_ALLOC();
+			}
+		}
 		name = zend_new_interned_string(name);
 		lcname = zend_string_tolower(name);
 
@@ -10189,6 +10947,27 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 	}
 
 	ce->ce_flags |= decl->flags;
+	if (decl->attr & ZEND_CLASS_DECL_MODULE) {
+		ce->ce_flags2 |= ZEND_ACC2_MODULE;
+		FC(module_backing_ce) = ce;
+	}
+	if (FC(current_module)) {
+		if (decl->attr & ZEND_CLASS_DECL_MODULE) {
+			if (FC(current_module_container_len)) {
+				ce->ce_flags2 |= ZEND_ACC2_MODULE_MEMBER | ZEND_ACC2_MODULE_NESTED;
+				ce->module_len = FC(current_module_container_len);
+			}
+		} else {
+			ce->ce_flags2 |= ZEND_ACC2_MODULE_MEMBER;
+			ce->module_len = (uint32_t) ZSTR_LEN(FC(current_module));
+			if (FC(current_module_maybe_nested)) {
+				ce->ce_flags2 |= ZEND_ACC2_MODULE_NESTED;
+				if (FC(current_module_container_len) <= UINT16_MAX) {
+					ce->module_owner_parent_len = (uint16_t) FC(current_module_container_len);
+				}
+			}
+		}
+	}
 	ce->info.user.filename = zend_string_copy(zend_get_compiled_filename());
 	ce->info.user.line_start = decl->start_lineno;
 	ce->info.user.line_end = decl->end_lineno;
@@ -10236,8 +11015,125 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 
 	CG(active_class_entry) = original_ce;
 
+	if ((ce->ce_flags & ZEND_ACC_TRAIT)
+	 && FC(current_module) && !(ce->ce_flags2 & ZEND_ACC2_MODULE)
+	 && zend_module_compiled_member_internal(ce->name, ZEND_MODULE_KIND_CLASS) == 0) {
+		zend_string *msg = zend_module_public_trait_error(ce);
+		if (msg) {
+			zend_error_noreturn(E_COMPILE_ERROR, "%s", ZSTR_VAL(msg));
+		}
+	}
+
+	/* Parameter types are deliberately not checked. */
+	if (FC(current_module)
+	 && !(ce->ce_flags2 & ZEND_ACC2_MODULE)) {
+		int vis = zend_module_compiled_member_internal(ce->name, ZEND_MODULE_KIND_CLASS);
+		zend_module_reach cr = zend_module_decl_reach(vis == 1, vis < 0);
+		zend_function *_sfn;
+		ZEND_HASH_FOREACH_PTR(&ce->function_table, _sfn) {
+			if (!(_sfn->common.fn_flags & (ZEND_ACC_PRIVATE | ZEND_ACC_PROTECTED))
+			 && !(_sfn->common.fn_flags & ZEND_ACC_MODULE_INTERNAL)
+			 && (_sfn->common.fn_flags & ZEND_ACC_HAS_RETURN_TYPE)
+			 && _sfn->common.arg_info) {
+				zend_string *w = zend_strpprintf(0, "The return type of %s::%s()",
+					ZSTR_VAL(ce->name), ZSTR_VAL(_sfn->common.function_name));
+				if (zend_module_check_public_surface_type(
+						(_sfn->common.arg_info - 1)->type, ZSTR_VAL(w), &cr, ZSTR_VAL(ce->name))) {
+					_sfn->common.fn_flags2 |= ZEND_ACC2_FN_PUBLICATION_UNVERIFIED;
+				}
+				zend_string_release(w);
+			}
+		} ZEND_HASH_FOREACH_END();
+		ZEND_HASH_FOREACH_PTR(&ce->function_table, _sfn) {
+			if (_sfn->type == ZEND_USER_FUNCTION
+			 && !(_sfn->common.fn_flags2 & ZEND_ACC2_FN_PUBLICATION_UNVERIFIED)) {
+				zend_module_drop_verify_decl(&_sfn->op_array);
+			}
+		} ZEND_HASH_FOREACH_END();
+		zend_property_info *_sprop;
+		ZEND_HASH_FOREACH_PTR(&ce->properties_info, _sprop) {
+			if (!(_sprop->flags & (ZEND_ACC_PRIVATE | ZEND_ACC_PROTECTED | ZEND_ACC_MODULE_INTERNAL))
+			 && ZEND_TYPE_IS_SET(_sprop->type)) {
+				zend_string *w = zend_strpprintf(0, "The type of property %s::$%s",
+					ZSTR_VAL(ce->name), ZSTR_VAL(_sprop->name));
+				if (zend_module_check_public_surface_type(_sprop->type, ZSTR_VAL(w), &cr, ZSTR_VAL(ce->name))) {
+					ce->ce_flags2 |= ZEND_ACC2_PROPS_UNVERIFIED;
+					ce->ce_flags &= ~ZEND_ACC_CONSTANTS_UPDATED;
+				}
+				zend_string_release(w);
+			}
+		} ZEND_HASH_FOREACH_END();
+	}
+
 	if (toplevel) {
 		ce->ce_flags |= ZEND_ACC_TOP_LEVEL;
+	}
+
+	/* Inline class members are declared on first lookup (zend_module_bind_pending_class()), not
+	 * when the definition runs. */
+	if (toplevel && FC(in_module_block) && FC(module_block_roster)
+	 && !(decl->attr & ZEND_CLASS_DECL_MODULE) && !(decl->flags & ZEND_ACC_ANON_CLASS)) {
+		if (!extends_ast && !ce->num_interfaces && !ce->num_traits && !ce->num_hooked_prop_variance_checks
+#ifdef ZEND_OPCACHE_SHM_REATTACHMENT
+		 && !ce->num_hooked_props
+#endif
+		 && !(CG(compiler_options) & ZEND_COMPILE_WITHOUT_EXECUTION)) {
+			/* Link unbound simple class: binding it is then only a rename */
+			zend_build_properties_info_table(ce);
+			zend_inheritance_check_override(ce);
+			ce->ce_flags |= ZEND_ACC_LINKED;
+		}
+		zend_string *key = NULL;
+		do {
+			zend_tmp_string_release(key);
+			key = zend_build_runtime_definition_key(lcname, decl->start_lineno);
+		} while (!zend_hash_add_ptr(CG(class_table), key, ce));
+		zend_string *pkey = zend_strpprintf(0, "%%%s", ZSTR_VAL(lcname));
+		const zval *prev = zend_hash_find(FC(module_block_roster), pkey);
+		if (prev) {
+			/* Two declarations of one name, e.g. in namespace blocks `module::A` and `M\A` */
+			zend_class_redeclaration_error(E_COMPILE_ERROR,
+				zend_hash_find_ptr(CG(class_table), Z_STR_P(prev)));
+		}
+		zval kzv;
+		ZVAL_STR(&kzv, key);
+		zend_hash_update(FC(module_block_roster), pkey, &kzv);
+		zend_string_release(pkey);
+		zend_string_release(lcname);
+		ZEND_ASSERT(!handle);
+		return;
+	}
+
+	/* A membership file's classes are declared by its directive's op, once the module is loaded */
+	if (toplevel && !FC(in_module_block) && zend_module_declares_members()
+	 && !(decl->attr & ZEND_CLASS_DECL_MODULE) && !(decl->flags & ZEND_ACC_ANON_CLASS)) {
+		if (!extends_ast && !ce->num_interfaces && !ce->num_traits && !ce->num_hooked_prop_variance_checks
+#ifdef ZEND_OPCACHE_SHM_REATTACHMENT
+		 && !ce->num_hooked_props
+#endif
+		 && !(CG(compiler_options) & ZEND_COMPILE_WITHOUT_EXECUTION)) {
+			zend_build_properties_info_table(ce);
+			zend_inheritance_check_override(ce);
+			ce->ce_flags |= ZEND_ACC_LINKED;
+		}
+		zend_string *key = NULL;
+		do {
+			zend_tmp_string_release(key);
+			key = zend_build_runtime_definition_key(lcname, decl->start_lineno);
+		} while (!zend_hash_add_ptr(CG(class_table), key, ce));
+		zval kzv;
+		ZVAL_STR(&kzv, key);
+		zend_module_add_member_decl(lcname, &kzv);
+		zend_string_release(lcname);
+		if (handle) {
+			zend_emit_module_member_alias(handle, name);
+			zend_string_release(handle);
+		}
+		return;
+	}
+
+	if (toplevel && !(decl->flags & ZEND_ACC_ANON_CLASS) && UNEXPECTED(EG(module_registry))) {
+		zend_module_check_class_claim(lcname, name, ce);
 	}
 
 	/* We currently don't early-bind classes that implement interfaces or use traits */
@@ -10256,6 +11152,10 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 				 && !zend_compile_ignore_class(parent_ce, ce->info.user.filename)) {
 					if (zend_try_early_bind(ce, parent_ce, lcname, NULL)) {
 						zend_string_release(lcname);
+						if (handle) {
+							zend_emit_module_member_alias(handle, name);
+							zend_string_release(handle);
+						}
 						return;
 					}
 				}
@@ -10265,6 +11165,10 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 				zend_inheritance_check_override(ce);
 				ce->ce_flags |= ZEND_ACC_LINKED;
 				zend_observer_class_linked_notify(ce, lcname);
+				if (handle) {
+					zend_emit_module_member_alias(handle, name);
+					zend_string_release(handle);
+				}
 				return;
 			} else {
 				goto link_unbound;
@@ -10334,6 +11238,11 @@ link_unbound:
 			opline->result_type = IS_UNUSED;
 			opline->result.opline_num = -1;
 		}
+	}
+
+	if (handle) {
+		zend_emit_module_member_alias(handle, name);
+		zend_string_release(handle);
 	}
 }
 /* }}} */
@@ -10483,6 +11392,21 @@ static void zend_compile_use(zend_ast *ast) /* {{{ */
 		zend_ast *new_name_ast = use_ast->child[1];
 		zend_string *old_name = zend_ast_get_str(old_name_ast);
 		zend_string *new_name, *lookup_name;
+		zend_string *module_self_name = NULL;
+
+		if (old_name_ast->attr == ZEND_NAME_MODULE_SELF) {
+			if (!zend_module_self()) {
+				zend_error_noreturn(E_COMPILE_ERROR,
+					"Cannot use \"%s\" outside a module", ZSTR_VAL(old_name));
+			}
+			const char *self_sep = zend_memnstr(ZSTR_VAL(old_name), "::", 2,
+				ZSTR_VAL(old_name) + ZSTR_LEN(old_name));
+			ZEND_ASSERT(self_sep);
+			module_self_name = zend_concat_names(
+				ZSTR_VAL(zend_module_self()), ZSTR_LEN(zend_module_self()),
+				self_sep + 2, ZSTR_VAL(old_name) + ZSTR_LEN(old_name) - (self_sep + 2));
+			old_name = module_self_name;
+		}
 
 		if (new_name_ast) {
 			new_name = zend_string_copy(zend_ast_get_str(new_name_ast));
@@ -10550,7 +11474,9 @@ static void zend_compile_use(zend_ast *ast) /* {{{ */
 			zend_check_already_in_use(type, old_name, new_name, lookup_name);
 		}
 
-		zend_string_addref(old_name);
+		if (!module_self_name) {
+			zend_string_addref(old_name);
+		}
 		old_name = zend_new_interned_string(old_name);
 		if (!zend_hash_add_ptr(current_import, lookup_name, old_name)) {
 			zend_error_noreturn(E_COMPILE_ERROR, "Cannot use%s %pS as %pS because the name "
@@ -10613,8 +11539,8 @@ static void zend_compile_const_decl(zend_ast *ast) /* {{{ */
 				"Cannot redeclare constant '%pS'", unqualified_name);
 		}
 
-		name = zend_prefix_with_ns(unqualified_name);
-		name = zend_new_interned_string(name);
+		bool is_module_const = FC(current_module) != NULL;
+		name = zend_new_interned_string(zend_prefix_with_ns(unqualified_name));
 
 		if (FC(imports_const)) {
 			zend_string *import_name = zend_hash_find_ptr(FC(imports_const), unqualified_name);
@@ -10632,7 +11558,12 @@ static void zend_compile_const_decl(zend_ast *ast) /* {{{ */
 		name_node.op_type = IS_CONST;
 		ZVAL_STR(&name_node.u.constant, name);
 
-		last_op = zend_emit_op(NULL, ZEND_DECLARE_CONST, &name_node, &value_node);
+		last_op = zend_emit_op(NULL,
+			is_module_const ? ZEND_DECLARE_MODULE_CONST : ZEND_DECLARE_CONST,
+			&name_node, &value_node);
+		if (is_module_const) {
+			last_op->extended_value = (uint32_t) ZSTR_LEN(FC(current_module));
+		}
 	}
 	if (attributes_ast == NULL) {
 		return;
@@ -10655,10 +11586,52 @@ static void zend_compile_const_decl(zend_ast *ast) /* {{{ */
 	zend_compile_attributes(attributes, list->child[1], offset, ZEND_ATTRIBUTE_TARGET_CONST, 0);
 
 	ZEND_ASSERT(last_op != NULL);
-	last_op->opcode = ZEND_DECLARE_ATTRIBUTED_CONST;
-	last_op->extended_value = offset;
+	if (last_op->opcode == ZEND_DECLARE_MODULE_CONST) {
+		/* The op has no result: its slot holds the offset, as INIT_FCALL's holds a cache slot */
+		last_op->extended_value |= ZEND_MODULE_CONST_ATTRIBUTED;
+		last_op->result.num = offset;
+	} else {
+		last_op->opcode = ZEND_DECLARE_ATTRIBUTED_CONST;
+		last_op->extended_value = offset;
+	}
 }
 /* }}}*/
+
+/* A namespace name inside module `mod`: "module::" plus an optional tail, or a name contained in
+ * the module. Unbracketed, naming the module itself is an error: the statement is omitted. */
+static zend_string *zend_module_namespace_name(const zend_ast *name_ast, zend_string *mod, bool with_bracket)
+{
+	if (!name_ast) {
+		zend_error_noreturn(E_COMPILE_ERROR,
+			"Namespace {} is not contained in module %s; write namespace module:: {} for the "
+			"module's own namespace", ZSTR_VAL(mod));
+	}
+	zend_string *name = zend_ast_get_str((zend_ast *) name_ast);
+	zend_string *full;
+	if (name_ast->attr == ZEND_NAME_MODULE_SELF) {
+		const char *sep = zend_memnstr(ZSTR_VAL(name), "::", 2, ZSTR_VAL(name) + ZSTR_LEN(name));
+		ZEND_ASSERT(sep);
+		const char *tail = sep + 2;
+		size_t tail_len = ZSTR_VAL(name) + ZSTR_LEN(name) - tail;
+		full = tail_len
+			? zend_concat_names(ZSTR_VAL(mod), ZSTR_LEN(mod), tail, tail_len)
+			: zend_string_copy(mod);
+	} else {
+		size_t ml = ZSTR_LEN(mod);
+		bool same = zend_string_equals_ci(name, mod);
+		if (!same && !(ZSTR_LEN(name) > ml && ZSTR_VAL(name)[ml] == '\\'
+		 && zend_binary_strncasecmp(ZSTR_VAL(name), ml, ZSTR_VAL(mod), ml, ml) == 0)) {
+			zend_error_noreturn(E_COMPILE_ERROR,
+				"Namespace %s is not contained in module %s", ZSTR_VAL(name), ZSTR_VAL(mod));
+		}
+		full = zend_string_copy(name);
+	}
+	if (!with_bracket && zend_string_equals_ci(full, mod)) {
+		zend_error_noreturn(E_COMPILE_ERROR,
+			"A namespace statement cannot name its own module (%s); omit it", ZSTR_VAL(mod));
+	}
+	return full;
+}
 
 static void zend_compile_namespace(const zend_ast *ast) /* {{{ */
 {
@@ -10666,6 +11639,16 @@ static void zend_compile_namespace(const zend_ast *ast) /* {{{ */
 	zend_ast *stmt_ast = ast->child[1];
 	zend_string *name;
 	bool with_bracket = stmt_ast != NULL;
+
+	if (FC(module_file) && !with_bracket) {
+		zend_error_noreturn(E_COMPILE_ERROR,
+			"A module file cannot contain a namespace statement (\"namespace %s;\"); use a "
+			"namespace {} block, or name the module in full", ZSTR_VAL(zend_ast_get_str(name_ast)));
+	}
+	if (name_ast && name_ast->attr == ZEND_NAME_MODULE_SELF && !FC(current_module)) {
+		zend_error_noreturn(E_COMPILE_ERROR, "Cannot use \"%s\" outside a module",
+			ZSTR_VAL(zend_ast_get_str(name_ast)));
+	}
 
 	/* handle mixed syntax declaration or nested namespaces */
 	if (!FC(has_bracketed_namespaces)) {
@@ -10688,28 +11671,42 @@ static void zend_compile_namespace(const zend_ast *ast) /* {{{ */
 
 	bool is_first_namespace = (!with_bracket && !FC(current_namespace))
 		|| (with_bracket && !FC(has_bracketed_namespaces));
-	if (is_first_namespace && FAILURE == zend_is_first_statement(ast, /* allow_nop */ true)) {
+	/* In a module file, what may precede a block is checked statement by statement. */
+	if (is_first_namespace && !FC(module_file)
+	 && FAILURE == zend_is_first_statement(ast, /* allow_nop */ true, /* allow_leading_module */ true, /* allow_leading_namespace */ false)) {
 		zend_error_noreturn(E_COMPILE_ERROR, "Namespace declaration statement has to be "
 			"the very first statement or after any declare call in the script");
 	}
+
 
 	if (FC(current_namespace)) {
 		zend_string_release_ex(FC(current_namespace), 0);
 	}
 
-	if (name_ast) {
+	if (name_ast && name_ast->attr != ZEND_NAME_MODULE_SELF) {
 		name = zend_ast_get_str(name_ast);
 
 		if (zend_string_equals_literal_ci(name, "namespace")) {
 			zend_error_noreturn(E_COMPILE_ERROR, "Cannot use '%pS' as namespace name", name);
 		}
+	}
 
-		FC(current_namespace) = zend_string_copy(name);
+	if (FC(current_module)) {
+		/* A membership file's namespace is in its module (D17). */
+		FC(current_namespace) = zend_module_namespace_name(name_ast, FC(current_module), with_bracket);
+	} else if (name_ast) {
+		FC(current_namespace) = zend_string_copy(zend_ast_get_str(name_ast));
 	} else {
 		FC(current_namespace) = NULL;
 	}
 
-	zend_reset_import_tables();
+	/* A module file's top-level imports outlast its blocks. */
+	zend_import_scope top_scope;
+	if (FC(module_file)) {
+		zend_import_scope_enter(&top_scope);
+	} else {
+		zend_reset_import_tables();
+	}
 
 	FC(in_namespace) = 1;
 	if (with_bracket) {
@@ -10718,8 +11715,1193 @@ static void zend_compile_namespace(const zend_ast *ast) /* {{{ */
 
 	if (stmt_ast) {
 		zend_compile_top_stmt(stmt_ast);
-		zend_end_namespace();
+		if (FC(module_file)) {
+			FC(in_namespace) = 0;
+			if (FC(current_namespace)) {
+				zend_string_release_ex(FC(current_namespace), 0);
+				FC(current_namespace) = NULL;
+			}
+			zend_import_scope_leave(&top_scope);
+		} else {
+			zend_end_namespace();
+		}
 	}
+}
+/* }}} */
+
+/* {{{ Modules registry */
+static void zend_module_alias_dtor(zval *zv) {
+	zend_string_release((zend_string *) Z_PTR_P(zv));
+}
+
+static void zend_php_module_dtor(zval *zv) {
+	zend_php_module *mod = Z_PTR_P(zv);
+	zend_string_release(mod->name);
+	zend_string_release(mod->lc_name);
+	zend_hash_destroy(&mod->members);
+	zend_hash_destroy(&mod->member_handles);
+	zend_hash_destroy(&mod->member_names);
+	zend_hash_destroy(&mod->claim_names);
+	efree(mod);
+}
+
+ZEND_API zend_string *zend_module_member_key(const char *name, size_t len, uint32_t kind)
+{
+	if (kind == ZEND_MODULE_KIND_CONST) {
+		const char *bs = zend_memrchr(name, '\\', len);
+		size_t ns = bs ? (size_t) (bs - name) : 0;
+		zend_string *key = zend_string_alloc(len + 1, 0);
+		zend_str_tolower_copy(ZSTR_VAL(key), name, ns);
+		memcpy(ZSTR_VAL(key) + ns, name + ns, len - ns);
+		ZSTR_VAL(key)[len] = '=';
+		ZSTR_VAL(key)[len + 1] = '\0';
+		return key;
+	}
+	if (kind == ZEND_MODULE_KIND_FUNCTION) {
+		zend_string *key = zend_string_alloc(len + 2, 0);
+		zend_str_tolower_copy(ZSTR_VAL(key), name, len);
+		memcpy(ZSTR_VAL(key) + len, "()", sizeof("()"));
+		return key;
+	}
+	zend_string *key = zend_string_alloc(len, 0);
+	zend_str_tolower_copy(ZSTR_VAL(key), name, len);
+	return key;
+}
+
+zend_ast *zend_module_function_claim(uint32_t returns_ref, zend_ast *claim)
+{
+	if (returns_ref) {
+		zend_error_noreturn(E_COMPILE_ERROR, "A function claim cannot be by-reference; place \"&\" on the function's definition");
+	}
+	claim->attr = ZEND_MODULE_CLAIM_FUNCTION;
+	return claim;
+}
+
+ZEND_API zend_php_module *zend_lookup_module_str(const char *name, size_t len) {
+	if (!EG(module_registry)) {
+		return NULL;
+	}
+	return zend_hash_str_find_ptr_lc(EG(module_registry), name, len);
+}
+
+ZEND_API bool zend_module_claims_internal(const zend_php_module *m, zend_string *name, uint32_t kind) {
+	if (!m) {
+		return true;
+	}
+	void *vis;
+	if (kind == ZEND_MODULE_KIND_CLASS) {
+		vis = zend_hash_find_ptr_lc(&m->members, name);
+	} else {
+		zend_string *key = zend_module_member_key_str(name, kind);
+		vis = zend_hash_find_ptr(&m->members, key);
+		zend_string_release(key);
+	}
+	return !vis || (uintptr_t) vis == ZEND_MODULE_MEMBER_INTERNAL;
+}
+
+/* Cached per request under `member`: a module's claims are all recorded before its members exist. */
+ZEND_API bool zend_module_member_claims_internal(const void *member, zend_string *name,
+		const char *mod, size_t mlen, uint32_t kind)
+{
+	/* One-entry memo in front of the per-request table: a hot loop asks about one member. */
+	if (EG(module_resolved_last) == member) {
+		return EG(module_resolved_last_internal);
+	}
+	zend_ulong key = (zend_ulong) (uintptr_t) member >> 3;
+	void *known;
+	if (EG(module_resolved) && (known = zend_hash_index_find_ptr(EG(module_resolved), key))) {
+		EG(module_resolved_last) = member;
+		EG(module_resolved_last_internal) = (uintptr_t) known == ZEND_MODULE_MEMBER_INTERNAL;
+		return EG(module_resolved_last_internal);
+	}
+	bool internal = zend_module_claims_internal(zend_lookup_module_str(mod, mlen), name, kind);
+	EG(module_resolved_last) = member;
+	EG(module_resolved_last_internal) = internal;
+	if (!EG(module_resolved)) {
+		EG(module_resolved) = emalloc(sizeof(HashTable));
+		zend_hash_init(EG(module_resolved), 16, NULL, NULL, 0);
+	}
+	zend_hash_index_update_ptr(EG(module_resolved), key,
+		(void *) (uintptr_t) (internal ? ZEND_MODULE_MEMBER_INTERNAL : ZEND_MODULE_MEMBER_PUBLIC));
+	return internal;
+}
+
+static void zend_module_claim(zend_php_module *mod, zend_string *key, uintptr_t visibility)
+{
+	zend_hash_update_ptr(&mod->members, key, (void *) visibility);
+}
+
+static zend_php_module *zend_register_module(zend_string *name) {
+	zend_php_module *mod;
+	zend_string *lc_name = zend_string_tolower(name);
+
+	if (!EG(module_registry)) {
+		EG(module_registry) = pemalloc(sizeof(HashTable), 0);
+		zend_hash_init(EG(module_registry), 8, NULL, zend_php_module_dtor, 0);
+	}
+
+	mod = zend_hash_find_ptr(EG(module_registry), lc_name);
+	if (mod) {
+		zend_string_release(lc_name);
+		return mod;
+	}
+
+	mod = emalloc(sizeof(zend_php_module));
+	mod->name = zend_string_copy(name);
+	mod->lc_name = lc_name;
+	mod->declared = false;
+	zend_hash_init(&mod->members, 8, NULL, NULL, 0);
+	zend_hash_init(&mod->member_handles, 8, NULL, zend_module_alias_dtor, 0);
+	zend_hash_init(&mod->member_names, 8, NULL, zend_module_alias_dtor, 0);
+	zend_hash_init(&mod->claim_names, 8, NULL, zend_module_alias_dtor, 0);
+	mod->container_len = ZEND_MODULE_CONTAINER_UNKNOWN;
+	zend_hash_add_ptr(EG(module_registry), lc_name, mod);
+	return mod;
+}
+
+/* A nested module may be defined in its parent's files: on a miss, load enclosing names, longest
+ * first. */
+static void zend_module_ensure_loaded(zend_string *name, zend_string *lc_name)
+{
+	zend_class_entry *ce = zend_lookup_class(name);
+	if ((ce && (ce->ce_flags2 & ZEND_ACC2_MODULE)) || EG(exception)) {
+		return;
+	}
+	for (const char *bs = zend_memrchr(ZSTR_VAL(name), '\\', ZSTR_LEN(name)); bs;
+			bs = zend_memrchr(ZSTR_VAL(name), '\\', (size_t) (bs - ZSTR_VAL(name)))) {
+		zend_string *prefix = zend_string_init(ZSTR_VAL(name), (size_t) (bs - ZSTR_VAL(name)), 0);
+		zend_lookup_class(prefix);
+		zend_string_release(prefix);
+		if (EG(exception)) {
+			return;
+		}
+		ce = zend_hash_find_ptr(EG(class_table), lc_name);
+		if (ce && (ce->ce_flags2 & ZEND_ACC2_MODULE)) {
+			return;
+		}
+	}
+}
+
+ZEND_API void zend_declare_module_runtime(zend_string *name, HashTable *members) {
+	/* A member file loads its module's definition before anything else in it runs, so claims are
+	 * registered before its members bind. The module must exist: loaded already, or autoloadable. */
+	zend_string *lc_ensure = zend_string_tolower(name);
+	zend_class_entry *bce = zend_hash_find_ptr(EG(class_table), lc_ensure);
+	if (!bce || !(bce->ce_flags2 & ZEND_ACC2_MODULE)) {
+		zend_module_ensure_loaded(name, lc_ensure);
+		if (EG(exception)) {
+			/* Nothing of the file is declared yet: it may be loaded again */
+			zend_string_release(lc_ensure);
+			return;
+		}
+		bce = zend_hash_find_ptr(EG(class_table), lc_ensure);
+		if (!bce) {
+			zend_string_release(lc_ensure);
+			zend_throw_error(NULL, "Module \"%s\" not found", ZSTR_VAL(name));
+			return;
+		}
+		if (!(bce->ce_flags2 & ZEND_ACC2_MODULE)) {
+			zend_string_release(lc_ensure);
+			zend_module_name_clash_error(name, bce);
+		}
+	}
+	zend_php_module *mod = zend_register_module(name);
+	if (mod->container_len == ZEND_MODULE_CONTAINER_UNKNOWN) {
+		bce = zend_hash_find_ptr(EG(class_table), lc_ensure);
+		if (bce && (bce->ce_flags2 & ZEND_ACC2_MODULE)) {
+			mod->container_len = bce->module_len;
+		}
+	}
+	zend_string_release(lc_ensure);
+
+	/* Populated already when compiled this request; rebuilt here on a cache hit. */
+	if (zend_hash_num_elements(&mod->members) == 0 && members) {
+		zend_string *mkey;
+		zval *mval;
+		ZEND_HASH_FOREACH_STR_KEY_VAL(members, mkey, mval) {
+			if (ZSTR_LEN(mkey) > 0 && ZSTR_VAL(mkey)[0] == '@') {
+				zend_string *canon = zend_string_init(ZSTR_VAL(mkey) + 1, ZSTR_LEN(mkey) - 1, 0);
+				zend_hash_update_ptr(&mod->member_handles, canon, zend_string_copy(Z_STR_P(mval)));
+				zend_string_release(canon);
+			} else if (ZSTR_LEN(mkey) > 0 && ZSTR_VAL(mkey)[0] == '#') {
+				zend_string *mn = zend_string_init(ZSTR_VAL(mkey) + 1, ZSTR_LEN(mkey) - 1, 0);
+				zend_hash_update_ptr(&mod->member_names, mn, zend_string_copy(Z_STR_P(mval)));
+				zend_string_release(mn);
+			} else if (ZSTR_LEN(mkey) > 0 && (ZSTR_VAL(mkey)[0] == '%' || ZSTR_VAL(mkey)[0] == '&')) {
+				continue;
+			} else if (ZSTR_LEN(mkey) > 0 && ZSTR_VAL(mkey)[0] == '!') {
+				zend_string *ck = zend_string_init(ZSTR_VAL(mkey) + 1, ZSTR_LEN(mkey) - 1, 0);
+				zend_hash_update_ptr(&mod->claim_names, ck, zend_string_copy(Z_STR_P(mval)));
+				zend_string_release(ck);
+			} else {
+				zend_module_claim(mod, mkey, (uintptr_t) Z_LVAL_P(mval));
+			}
+		} ZEND_HASH_FOREACH_END();
+	}
+
+	if (members) {
+		zend_string *mkey;
+		zval *mval;
+		ZEND_HASH_FOREACH_STR_KEY_VAL(members, mkey, mval) {
+			if (ZSTR_LEN(mkey) > 1 && ZSTR_VAL(mkey)[0] == '%') {
+				zend_string *lc = zend_string_init(ZSTR_VAL(mkey) + 1, ZSTR_LEN(mkey) - 1, 0);
+				zend_module_pend_class(lc, Z_STR_P(mval));
+				zend_string_release(lc);
+			}
+		} ZEND_HASH_FOREACH_END();
+	}
+
+	zend_module_check_claims_free(mod->lc_name);
+}
+
+/* Whether a class must wait for one the same file declares: its parent, an interface or a trait */
+static bool zend_module_member_waits(const zend_class_entry *ce, const zval *list, uint32_t n, const bool *done)
+{
+	if (ce->ce_flags & ZEND_ACC_LINKED) {
+		return false;
+	}
+	for (uint32_t j = 0; j < n; j += 2) {
+		if (done[j / 2] || Z_TYPE(list[j + 1]) != IS_STRING) {
+			continue;
+		}
+		zend_string *other = Z_STR(list[j]);
+		if (ce->parent_name && zend_string_equals_ci(ce->parent_name, other)) {
+			return true;
+		}
+		for (uint32_t i = 0; i < ce->num_interfaces; i++) {
+			if (zend_string_equals(ce->interface_names[i].lc_name, other)) {
+				return true;
+			}
+		}
+		for (uint32_t i = 0; i < ce->num_traits; i++) {
+			if (zend_string_equals(ce->trait_names[i].lc_name, other)) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+/* Functions first, then classes, each after a same-file parent, interface or trait. */
+ZEND_API void zend_declare_module_members_runtime(const zend_op_array *op_array, HashTable *roster)
+{
+	zval *entry = zend_hash_str_find(roster, "&", 1);
+	/* Preloading may have bound them all */
+	if (!entry || !zend_hash_num_elements(Z_ARRVAL_P(entry))) {
+		return;
+	}
+	HashTable *ht = Z_ARRVAL_P(entry);
+	ZEND_ASSERT(HT_IS_PACKED(ht));
+	zval *list = ht->arPacked;
+	uint32_t n = ht->nNumUsed;
+	uint32_t classes = 0;
+	for (uint32_t i = 0; i < n; i += 2) {
+		if (Z_TYPE(list[i + 1]) == IS_LONG) {
+			do_bind_function((zend_function *) op_array->dynamic_func_defs[Z_LVAL(list[i + 1])], &list[i]);
+			if (EG(exception)) {
+				return;
+			}
+		} else {
+			classes++;
+		}
+	}
+	if (!classes) {
+		return;
+	}
+	bool *done = ecalloc(n / 2, sizeof(bool));
+	for (uint32_t i = 0; i < n; i += 2) {
+		done[i / 2] = Z_TYPE(list[i + 1]) != IS_STRING;
+	}
+	/* A pass that binds nothing leaves a cycle: then bind in file order, and linking reports it */
+	for (bool wait = true; classes; ) {
+		bool progress = false;
+		for (uint32_t i = 0; i < n && classes; i += 2) {
+			if (done[i / 2]) {
+				continue;
+			}
+			zval *slot = zend_hash_find(EG(class_table), Z_STR(list[i + 1]));
+			if (slot && wait && zend_module_member_waits(Z_PTR_P(slot), list, n, done)) {
+				continue;
+			}
+			done[i / 2] = true;
+			classes--;
+			progress = true;
+			if (slot) {
+				zend_bind_class_in_slot(slot, &list[i], NULL);
+				if (EG(exception)) {
+					efree(done);
+					return;
+				}
+			}
+		}
+		if (!progress) {
+			wait = false;
+		}
+	}
+	efree(done);
+}
+
+ZEND_API void zend_declare_module_member_alias_runtime(zend_string *given, zend_string *canonical) {
+	zend_class_entry *ce = zend_lookup_class_ex(canonical, NULL, ZEND_FETCH_CLASS_NO_AUTOLOAD);
+	if (!ce) {
+		return;
+	}
+	zend_string *alias;
+	if (ZSTR_LEN(given) == 0) {
+		if (!ce->module_len) {
+			return;
+		}
+		zend_php_module *hmod = zend_lookup_module_str(ZSTR_VAL(ce->name), ce->module_len);
+		if (!hmod) {
+			return;
+		}
+		zend_string *lc_hcanon = zend_string_tolower(canonical);
+		zend_string *h = zend_hash_find_ptr(&hmod->member_handles, lc_hcanon);
+		zend_string_release(lc_hcanon);
+		if (!h) {
+			return;
+		}
+		alias = zend_string_concat3(
+			ZSTR_VAL(hmod->name), ZSTR_LEN(hmod->name), "\\", 1, ZSTR_VAL(h), ZSTR_LEN(h));
+		if (zend_string_equals_ci(alias, canonical)) {
+			zend_string_release(alias);
+			return;
+		}
+	} else {
+		alias = zend_string_copy(given);
+	}
+	/* Taken already by another member of the module: claims keep everyone else out */
+	if (zend_register_class_alias_ex(ZSTR_VAL(alias), ZSTR_LEN(alias), ce, /* persistent */ false) != SUCCESS) {
+		const zend_class_entry *existing = zend_hash_str_find_ptr_lc(EG(class_table), ZSTR_VAL(alias), ZSTR_LEN(alias));
+		if (existing && existing != ce) {
+			zend_class_redeclaration_error_ex(E_COMPILE_ERROR, alias, existing);
+		}
+	}
+	zend_string_release(alias);
+}
+
+/* Extra keys share one zend_function: one op_array refcount and function_name ref per entry, as in
+ * do_bind_function(). */
+ZEND_API void zend_declare_module_function_runtime(zend_string *canonical, zend_string *alias) {
+	zend_string *lc_canon = zend_string_tolower(canonical);
+	zend_function *fn = zend_hash_find_ptr(EG(function_table), lc_canon);
+	if (!fn || fn->type != ZEND_USER_FUNCTION) {
+		zend_string_release(lc_canon);
+		return;
+	}
+	zend_string *alias_full;
+	if (ZSTR_LEN(alias) == 0) {
+		if (!fn->op_array.module_len) {
+			zend_string_release(lc_canon);
+			return;
+		}
+		zend_php_module *hmod = zend_lookup_module_str(ZSTR_VAL(lc_canon), fn->op_array.module_len);
+		zend_string *fkey = zend_module_member_key_str(canonical, ZEND_MODULE_KIND_FUNCTION);
+		zend_string *h = hmod ? zend_hash_find_ptr(&hmod->member_handles, fkey) : NULL;
+		zend_string_release(fkey);
+		if (!h) {
+			zend_string_release(lc_canon);
+			return;
+		}
+		alias_full = zend_string_concat3(
+			ZSTR_VAL(hmod->name), ZSTR_LEN(hmod->name), "\\", 1, ZSTR_VAL(h), ZSTR_LEN(h));
+	} else {
+		alias_full = zend_string_copy(alias);
+	}
+	zend_string *lc_alias = zend_string_tolower(alias_full);
+	if (zend_string_equals(lc_alias, lc_canon)) {
+		goto done;
+	}
+	{
+		zend_function *existing = zend_hash_find_ptr(EG(function_table), lc_alias);
+		if (existing == fn) {
+			goto done;
+		}
+		if (existing) {
+			/* Another member of the module: claims keep everyone else out */
+			do_bind_function_error(lc_alias, NULL, false);
+		}
+		zend_hash_add_ptr(EG(function_table), lc_alias, fn);
+		if (fn->op_array.refcount) {
+			++*fn->op_array.refcount;
+		}
+		if (fn->common.function_name) {
+			zend_string_addref(fn->common.function_name);
+		}
+	}
+done:
+	zend_string_release(lc_alias);
+	zend_string_release(alias_full);
+	zend_string_release(lc_canon);
+}
+
+/* `attributes`: the declaring file's table, holding this constant's at `attributes_offset` */
+ZEND_API zend_constant *zend_declare_module_const_runtime(zend_string *name, zval *value, uint32_t mlen,
+		HashTable *attributes, uint32_t attributes_offset)
+{
+	uint32_t mflags = CONST_MODULE_MEMBER;
+	zend_class_entry *mce = zend_hash_str_find_ptr_lc(EG(class_table), ZSTR_VAL(name), mlen);
+	bool def_seen = mce && (mce->ce_flags2 & ZEND_ACC2_MODULE);
+	if (!def_seen || mce->module_len) {
+		mflags |= CONST_MODULE_NESTED;
+	}
+
+	zend_attributed_constant c;
+	ZVAL_COPY(&c.constant.value, value);
+	ZEND_CONSTANT_SET_FLAGS(&c.constant, mflags | (attributes ? CONST_ATTRIBUTED : 0), PHP_USER_CONSTANT);
+	c.constant.name = zend_string_copy(name);
+	c.attributes_offset = attributes_offset;
+	zend_constant *creg = zend_register_constant(&c.constant);
+	if (!creg) {
+		return NULL;
+	}
+	if (attributes) {
+		zend_constant_add_attributes(creg, attributes);
+	}
+	if (!EG(module_const_owners)) {
+		EG(module_const_owners) = emalloc(sizeof(HashTable));
+		zend_hash_init(EG(module_const_owners), 8, NULL, NULL, 0);
+	}
+	zend_hash_update_ptr(EG(module_const_owners), creg->name, (void *) (uintptr_t) mlen);
+
+	zend_php_module *hm = zend_lookup_module_str(ZSTR_VAL(name), mlen);
+	if (hm && zend_hash_num_elements(&hm->member_handles)) {
+		zend_string *ckey = zend_module_member_key_str(name, ZEND_MODULE_KIND_CONST);
+		zend_string *h = zend_hash_find_ptr(&hm->member_handles, ckey);
+		zend_string_release(ckey);
+		if (h) {
+			zend_string *alias = zend_string_concat3(ZSTR_VAL(name), mlen, "\\", 1, ZSTR_VAL(h), ZSTR_LEN(h));
+			zend_string *akey = zend_module_const_key(alias);
+			bool exists = zend_hash_exists(EG(zend_constants), akey);
+			zend_string_release(akey);
+			if (exists) {
+				/* Another member of the module: claims keep everyone else out */
+				zend_error(E_WARNING, "Constant %s already defined, this will be an error in PHP 9", ZSTR_VAL(alias));
+			} else {
+				/* The same constant under its member name: attributes too */
+				zend_attributed_constant ac;
+				ZVAL_COPY(&ac.constant.value, &creg->value);
+				ZEND_CONSTANT_SET_FLAGS(&ac.constant, ZEND_CONSTANT_FLAGS(creg) & ~CONST_DEPRECATED, PHP_USER_CONSTANT);
+				ac.constant.name = zend_string_copy(alias);
+				ac.attributes_offset = zend_constant_attributes_offset(creg);
+				zend_constant *areg = zend_register_constant(&ac.constant);
+				if (areg) {
+					zend_hash_update_ptr(EG(module_const_owners), areg->name, (void *) (uintptr_t) mlen);
+					if (attributes) {
+						zend_constant_add_attributes(areg, attributes);
+					}
+				}
+			}
+			zend_string_release(alias);
+		}
+	}
+	return creg;
+}
+
+/* Inline module constants live on the backing class as "\K" and are registered as "M\K" on first
+ * lookup. */
+ZEND_API zend_constant *zend_module_materialize_constant(const char *name, size_t len, bool autoload)
+{
+	/* Not while preloading links: the preload request's constants are already destroyed. */
+	if (UNEXPECTED((CG(compiler_options) & ZEND_COMPILE_PRELOAD)
+	 && (EG(flags) & EG_FLAGS_IN_SHUTDOWN))) {
+		return NULL;
+	}
+	if (len && name[0] == '\\') {
+		name++;
+		len--;
+	}
+	const char *last = zend_memrchr(name, '\\', len);
+	if (!last || last == name || last == name + len - 1) {
+		return NULL;
+	}
+	/* The nearest enclosing module: a constant may be in a sub-namespace of it ("\\Sub\\K") */
+	const char *sep = last;
+	size_t mlen;
+	zend_class_entry *ce = NULL;
+	for (; sep; sep = sep > name ? zend_memrchr(name, '\\', (size_t) (sep - name)) : NULL) {
+		mlen = (size_t) (sep - name);
+		if (!mlen) {
+			break;
+		}
+		if (autoload) {
+			zend_string *mname = zend_string_init(name, mlen, 0);
+			ce = zend_lookup_class(mname);
+			zend_string_release(mname);
+			if (EG(exception)) {
+				return NULL;
+			}
+		} else {
+			ce = zend_hash_str_find_ptr_lc(EG(class_table), name, mlen);
+		}
+		if (ce && (ce->ce_flags2 & ZEND_ACC2_MODULE)) {
+			break;
+		}
+		ce = NULL;
+	}
+	if (!ce) {
+		return NULL;
+	}
+	zend_string *key = zend_string_init(sep, len - mlen, 0);
+	zend_class_constant *cc = zend_hash_find_ptr(&ce->constants_table, key);
+	if (!cc && sep != last) {
+		/* A sub-namespace ("\\Sub\\K") is case-insensitive; the constant's own name is not */
+		size_t ns_len = (size_t) (last - sep);
+		zend_string *k;
+		zend_class_constant *v;
+		ZEND_HASH_MAP_FOREACH_STR_KEY_PTR(&ce->constants_table, k, v) {
+			if (k && ZSTR_LEN(k) == ZSTR_LEN(key) && ZSTR_VAL(k)[0] == '\\'
+			 && zend_binary_strcasecmp(ZSTR_VAL(k), ns_len, sep, ns_len) == 0
+			 && memcmp(ZSTR_VAL(k) + ns_len, last, ZSTR_LEN(key) - ns_len) == 0) {
+				zend_string_release(key);
+				key = zend_string_copy(k);
+				cc = v;
+				break;
+			}
+		} ZEND_HASH_FOREACH_END();
+	}
+	if (!cc) {
+		zend_string_release(key);
+		/* A member name from `as` (`public const Sub\K as L;`): materializing the constant it
+		 * names registers it too */
+		zend_php_module *m = zend_lookup_module_str(ZSTR_VAL(ce->name), ZSTR_LEN(ce->name));
+		zend_string *mkey = m ? zend_module_member_key(name, len, ZEND_MODULE_KIND_CONST) : NULL;
+		const zend_string *canonical = mkey ? zend_hash_find_ptr(&m->member_names, mkey) : NULL;
+		if (mkey) {
+			zend_string_release(mkey);
+		}
+		if (!canonical || zend_binary_strcasecmp(ZSTR_VAL(canonical), ZSTR_LEN(canonical), name, len) == 0
+		 || !zend_module_materialize_constant(ZSTR_VAL(canonical), ZSTR_LEN(canonical), false)) {
+			return NULL;
+		}
+		zend_string *full = zend_string_init(name, len, 0);
+		zend_string *akey = zend_module_const_key(full);
+		zend_constant *c = zend_hash_find_ptr(EG(zend_constants), akey);
+		zend_string_release(akey);
+		zend_string_release(full);
+		return c;
+	}
+	zval *value = zend_get_class_constant_ex(ce->name, key, ce,
+		ZEND_FETCH_CLASS_SILENT | ZEND_FETCH_CLASS_NO_MODULE_GATE);
+	if (!value) {
+		zend_string_release(key);
+		return NULL;
+	}
+	zend_string *full = zend_string_concat2(ZSTR_VAL(ce->name), ZSTR_LEN(ce->name), ZSTR_VAL(key), ZSTR_LEN(key));
+	zend_string_release(key);
+	zend_constant *c = zend_declare_module_const_runtime(full, value, (uint32_t) ZSTR_LEN(ce->name),
+		cc->attributes, 0);
+	zend_string_release(full);
+	if (c) {
+		if (c->filename) {
+			zend_string_release(c->filename);
+		}
+		c->filename = ce->info.user.filename ? zend_string_copy(ce->info.user.filename) : NULL;
+	}
+	return c;
+}
+
+ZEND_API void zend_module_materialize_constants_of(zend_class_entry *ce)
+{
+	zend_string *key;
+	ZEND_HASH_MAP_FOREACH_STR_KEY(&ce->constants_table, key) {
+		if (!key || ZSTR_VAL(key)[0] != '\\') {
+			continue;
+		}
+		zend_string *full = zend_string_concat2(ZSTR_VAL(ce->name), ZSTR_LEN(ce->name), ZSTR_VAL(key), ZSTR_LEN(key));
+		zend_string *lc = zend_module_const_key(full);
+		if (!zend_hash_exists(EG(zend_constants), lc)) {
+			zend_module_materialize_constant(ZSTR_VAL(full), ZSTR_LEN(full), false);
+		}
+		zend_string_release(lc);
+		zend_string_release(full);
+		if (EG(exception)) {
+			return;
+		}
+	} ZEND_HASH_FOREACH_END();
+}
+
+ZEND_API uint32_t zend_module_const_owner_len(const zend_constant *c)
+{
+	void *len = EG(module_const_owners) ? zend_hash_find_ptr(EG(module_const_owners), c->name) : NULL;
+	return (uint32_t) (uintptr_t) len;
+}
+
+ZEND_API zend_ast *zend_ast_create_module_qualified_name(zend_ast *module_ast, zend_ast *member_ast) /* {{{ */
+{
+	if (module_ast->kind != ZEND_AST_ZVAL
+	 || Z_TYPE_P(zend_ast_get_zval(module_ast)) != IS_STRING) {
+		zend_error_noreturn(E_COMPILE_ERROR, "Illegal class name");
+	}
+
+	zend_string *m = zend_ast_get_str(module_ast);
+	zend_string *n = zend_ast_get_str(member_ast);
+	zend_string *combined = zend_string_concat3(ZSTR_VAL(m), ZSTR_LEN(m), "::", 2, ZSTR_VAL(n), ZSTR_LEN(n));
+	uint32_t attr = module_ast->attr;
+	zval zv;
+	ZVAL_STR(&zv, combined);
+	zend_ast *result = zend_ast_create_zval_ex(&zv, attr);
+	zend_ast_destroy(module_ast);
+	zend_ast_destroy(member_ast);
+	return result;
+}
+/* }}} */
+
+
+static zend_string *zend_module_member_tail(zend_string *source)
+{
+	const char *tail;
+	size_t tail_len;
+	if (zend_get_unqualified_name(source, &tail, &tail_len)) {
+		return zend_string_init(tail, tail_len, 0);
+	}
+	return zend_string_copy(source);
+}
+
+static void zend_module_record_claim_name(zend_php_module *mod, HashTable *roster,
+		zend_string *key, zend_string *member_name)
+{
+	zend_hash_update_ptr(&mod->claim_names, key, zend_string_copy(member_name));
+	zend_string *rkey = zend_strpprintf(0, "!%s", ZSTR_VAL(key));
+	zval zv;
+	ZVAL_STR_COPY(&zv, member_name);
+	zend_hash_update(roster, rkey, &zv);
+	zend_string_release(rkey);
+}
+
+static void zend_module_roster_claim(zend_php_module *mod, HashTable *roster, zend_string *key,
+		uint32_t visibility, zend_string *member_name)
+{
+	zend_module_claim(mod, key, visibility);
+	zval zv;
+	ZVAL_LONG(&zv, (zend_long) visibility);
+	zend_hash_update(roster, key, &zv);
+	zend_module_record_claim_name(mod, roster, key, member_name);
+}
+
+static void zend_module_roster_add_str(HashTable *roster, char prefix, zend_string *key, zend_string *value)
+{
+	zend_string *rkey = zend_strpprintf(0, "%c%s", prefix, ZSTR_VAL(key));
+	zval zv;
+	ZVAL_STR_COPY(&zv, value);
+	zend_hash_update(roster, rkey, &zv);
+	zend_string_release(rkey);
+}
+
+static void zend_module_check_member_name_unique(HashTable *seen, zend_string *key, zend_string *shown,
+		zend_string *mod_name)
+{
+	if (!zend_hash_add_empty_element(seen, key)) {
+		zend_error_noreturn(E_COMPILE_ERROR,
+			"Duplicate module member name \"%s\" in module \"%s\"; two members resolve to it - "
+			"disambiguate one with `as`", ZSTR_VAL(shown), ZSTR_VAL(mod_name));
+	}
+}
+
+/* Records the claims of a definition and of the modules nested in it, in the registry and in each
+ * block's roster, before any member compiles: module:: references resolve in any order. */
+static void zend_preregister_module_subtree(zend_string *mod_name, zend_ast *stmt_ast)
+{
+	zend_php_module *mod = zend_register_module(mod_name);
+	zend_array *roster = zend_new_array(8);
+	zend_hash_update_ptr(FC(module_subtree_rosters), mod->lc_name, roster);
+	HashTable seen;
+	zend_hash_init(&seen, 8, NULL, NULL, 0);
+
+	const zend_ast_list *members = zend_ast_get_list(stmt_ast);
+	for (uint32_t i = 0; i < members->children; i++) {
+		const zend_ast *member = members->child[i];
+		ZEND_ASSERT(member->kind == ZEND_AST_MODULE_MEMBER);
+		uint32_t visibility = member->attr;
+		zend_ast *decl = member->child[0];
+
+		if (decl->kind == ZEND_AST_MODULE_CLAIM || decl->kind == ZEND_AST_MODULE_CLAIM_AS) {
+			zend_string *source = zend_ast_get_str(decl->child[0]);
+			uint32_t kind = zend_module_claim_kind(decl->attr);
+			/* `internal;` is a visibility without a member, not a claim of "internal". */
+			if (decl->kind == ZEND_AST_MODULE_CLAIM && (decl->attr & ZEND_MODULE_CLAIM_IMPLICIT)
+			 && kind == ZEND_MODULE_KIND_CLASS && zend_string_equals_literal_ci(source, "internal")) {
+				zend_error_noreturn(E_COMPILE_ERROR,
+					"Missing member name after \"internal\" in module %s (to claim a member named Internal, write \"public Internal;\" or \"internal Internal;\")",
+					ZSTR_VAL(mod_name));
+			}
+			zend_string *canonical = zend_concat_names(
+				ZSTR_VAL(mod_name), ZSTR_LEN(mod_name), ZSTR_VAL(source), ZSTR_LEN(source));
+			zend_string *lc = zend_module_member_key_str(canonical, kind);
+			zend_string *handle = decl->kind == ZEND_AST_MODULE_CLAIM_AS
+				? zend_string_copy(zend_ast_get_str(decl->child[1]))
+				: kind == ZEND_MODULE_KIND_CONST ? zend_string_copy(source)
+				: zend_module_member_tail(source);
+			zend_string *handle_full = zend_concat_names(
+				ZSTR_VAL(mod_name), ZSTR_LEN(mod_name), ZSTR_VAL(handle), ZSTR_LEN(handle));
+			zend_string *lc_hf = zend_module_member_key_str(handle_full, kind);
+			zend_module_check_member_name_unique(&seen, lc_hf, handle_full, mod_name);
+			zend_module_claim(mod, lc, visibility);
+			zval vzv;
+			ZVAL_LONG(&vzv, (zend_long) visibility);
+			zend_hash_update(roster, lc, &vzv);
+			if (zend_string_equals(lc_hf, lc)) {
+				zend_module_record_claim_name(mod, roster, lc, handle_full);
+			} else {
+				/* The member name: an alias of the member, claimed with it */
+				zend_module_roster_claim(mod, roster, lc_hf, visibility, handle_full);
+				zend_hash_update_ptr(&mod->member_handles, lc, zend_string_copy(handle));
+				zend_module_roster_add_str(roster, '@', lc, handle);
+				zend_hash_update_ptr(&mod->member_names, lc_hf, zend_string_copy(canonical));
+				zend_module_roster_add_str(roster, '#', lc_hf, canonical);
+			}
+			zend_string_release(lc_hf);
+			zend_string_release(handle_full);
+			zend_string_release(handle);
+			zend_string_release(lc);
+			zend_string_release(canonical);
+		} else if (decl->kind == ZEND_AST_MODULE) {
+			zend_string *simple = zend_ast_get_str(decl->child[0]);
+			zend_string *canonical = zend_concat_names(
+				ZSTR_VAL(mod_name), ZSTR_LEN(mod_name), ZSTR_VAL(simple), ZSTR_LEN(simple));
+			zend_string *lc = zend_string_tolower(canonical);
+			zend_module_roster_claim(mod, roster, lc, visibility, canonical);
+			if (decl->child[1]) {
+				zend_register_module(canonical)->container_len = (uint32_t) ZSTR_LEN(mod_name);
+				zend_preregister_module_subtree(canonical, decl->child[1]);
+			}
+			zend_string_release(lc);
+			zend_string_release(canonical);
+		} else if (decl->kind == ZEND_AST_CLASS_CONST_GROUP) {
+			const zend_ast_list *consts = zend_ast_get_list(decl->child[0]);
+			for (uint32_t j = 0; j < consts->children; j++) {
+				zend_string *cname = zend_ast_get_str(consts->child[j]->child[0]);
+				zend_string *cfull = zend_concat_names(
+					ZSTR_VAL(mod_name), ZSTR_LEN(mod_name), ZSTR_VAL(cname), ZSTR_LEN(cname));
+				zend_string *ckey = zend_module_member_key_str(cfull, ZEND_MODULE_KIND_CONST);
+				zend_module_roster_claim(mod, roster, ckey, visibility, cfull);
+				zend_string_release(ckey);
+				zend_string_release(cfull);
+			}
+		} else if (zend_ast_is_decl(decl) && ((zend_ast_decl *) decl)->name) {
+			zend_string *simple = ((zend_ast_decl *) decl)->name;
+			zend_string *canonical = zend_concat_names(
+				ZSTR_VAL(mod_name), ZSTR_LEN(mod_name), ZSTR_VAL(simple), ZSTR_LEN(simple));
+			zend_string *lc = zend_module_member_key_str(canonical,
+				decl->kind == ZEND_AST_FUNC_DECL ? ZEND_MODULE_KIND_FUNCTION : ZEND_MODULE_KIND_CLASS);
+			zend_module_check_member_name_unique(&seen, lc, canonical, mod_name);
+			zend_module_roster_claim(mod, roster, lc, visibility, canonical);
+			zend_string_release(lc);
+			zend_string_release(canonical);
+		}
+	}
+	zend_hash_destroy(&seen);
+}
+
+/* A namespace block inside a module block: declarations and use, members of the module, visible as
+ * its claims say (internal unless claimed). Constants join the backing class as "\Sub\K". */
+static void zend_compile_module_namespace_block(zend_ast *ns_ast, zend_string *mod, zend_ast **backing_stmts)
+{
+	zend_string *ns = zend_module_namespace_name(ns_ast->child[0], mod, true);
+	zend_string *saved_ns = FC(current_namespace);
+	FC(current_namespace) = ns;
+	zend_import_scope scope;
+	zend_import_scope_enter(&scope);
+
+	/* The constant key's prefix: "\" or "\Sub\" */
+	size_t sub_len = ZSTR_LEN(ns) > ZSTR_LEN(mod) ? ZSTR_LEN(ns) - ZSTR_LEN(mod) : 0;
+
+	zend_ast_list *list = zend_ast_get_list(ns_ast->child[1]);
+	for (uint32_t i = 0; i < list->children; i++) {
+		zend_ast *s = list->child[i];
+		if (!s) {
+			continue;
+		}
+		switch (s->kind) {
+			case ZEND_AST_FUNC_DECL: {
+				zend_compile_top_stmt(s);
+				/* Its member name (claim tail or `as`), as a member file's function gets */
+				zend_string *fname = zend_string_concat3(ZSTR_VAL(ns), ZSTR_LEN(ns), "\\", 1,
+					ZSTR_VAL(((zend_ast_decl *) s)->name), ZSTR_LEN(((zend_ast_decl *) s)->name));
+				zend_emit_module_function_alias(fname, ZSTR_EMPTY_ALLOC());
+				zend_string_release(fname);
+				break;
+			}
+			case ZEND_AST_CLASS:
+			case ZEND_AST_USE:
+			case ZEND_AST_GROUP_USE:
+				zend_compile_top_stmt(s);
+				break;
+			case ZEND_AST_CONST_DECL: {
+				/* The declaration stays in the file's tree, which destroys it; the backing class
+				 * compiles a list sharing its elements, without the attributes */
+				const zend_ast_list *cl = zend_ast_get_list(s);
+				uint32_t n = cl->children;
+				zend_ast *attr = NULL;
+				if (n > 1 && cl->child[n - 1]->kind == ZEND_AST_ATTRIBUTE_LIST) {
+					attr = cl->child[--n];
+					if (n > 1) {
+						zend_error_noreturn(E_COMPILE_ERROR,
+							"Cannot apply attributes to multiple constants at once");
+					}
+				}
+				zend_ast *consts = zend_ast_create_list(0, s->kind);
+				for (uint32_t j = 0; j < n; j++) {
+					zval *nzv = zend_ast_get_zval(cl->child[j]->child[0]);
+					zend_string *mangled = zend_string_concat3(
+						ZSTR_VAL(ns) + ZSTR_LEN(mod), sub_len, "\\", 1,
+						Z_STRVAL_P(nzv), Z_STRLEN_P(nzv));
+					zval_ptr_dtor_str(nzv);
+					ZVAL_STR(nzv, mangled);
+					consts = zend_ast_list_add(consts, cl->child[j]);
+				}
+				zend_ast *g = zend_ast_create(ZEND_AST_CLASS_CONST_GROUP, consts, attr, NULL);
+				g->attr = ZEND_ACC_PRIVATE;
+				*backing_stmts = zend_ast_list_add(*backing_stmts, g);
+				break;
+			}
+			case ZEND_AST_MODULE:
+				zend_error_noreturn(E_COMPILE_ERROR,
+					"A module cannot be declared inside a namespace block; qualify its name instead "
+					"(module A\\I {})");
+			case ZEND_AST_NAMESPACE:
+				zend_error_noreturn(E_COMPILE_ERROR, "Namespace declarations cannot be nested");
+			default:
+				zend_error_noreturn(E_COMPILE_ERROR,
+					"Only declarations (class, interface, enum, trait, function, const) and use are "
+					"allowed in a namespace block inside module %s", ZSTR_VAL(mod));
+		}
+	}
+
+	zend_import_scope_leave(&scope);
+	FC(current_namespace) = saved_ns;
+	zend_string_release(ns);
+}
+
+static void zend_compile_module(const zend_ast *ast) /* {{{ */
+{
+	zend_ast *name_ast = ast->child[0];
+	zend_ast *stmt_ast = ast->child[1];
+	zend_string *raw_name = zend_ast_get_str(name_ast);
+
+	/* A membership declaration takes the last slot: its op may throw, and must not skip a
+	 * definition's op. */
+	uint32_t my_decl_slot = (uint32_t) -1;
+	if (FC(module_decl_slot) < FC(module_decl_slots_end)) {
+		my_decl_slot = ast->child[1] ? FC(module_decl_slot)++ : --FC(module_decl_slots_end);
+	}
+
+
+	if (stmt_ast && !FC(current_module)) {
+		/* A top-level definition names the module in full and is a braced namespace. */
+		if (FC(in_namespace) && FC(has_bracketed_namespaces)) {
+			zend_error_noreturn(E_COMPILE_ERROR,
+				"A module cannot be declared inside a namespace block; name it in full "
+				"(module %s\\%s {})", FC(current_namespace) ? ZSTR_VAL(FC(current_namespace)) : "N",
+				ZSTR_VAL(raw_name));
+		}
+		if (FC(current_namespace)) {
+			zend_error_noreturn(E_COMPILE_ERROR,
+				"A module definition cannot follow a namespace statement; name the module in full "
+				"(module %s\\%s {})", ZSTR_VAL(FC(current_namespace)), ZSTR_VAL(raw_name));
+		}
+	} else if (FC(current_namespace) && !FC(current_module)) {
+		{
+			zend_error_noreturn(E_COMPILE_ERROR,
+				"A module membership declaration (\"module %s;\") must be the file's first "
+				"statement; its namespace is derived from the module, and any `namespace` must "
+				"follow it, not precede it", ZSTR_VAL(raw_name));
+		}
+	}
+
+	zend_string *parent_module = FC(current_module);
+
+	if (!stmt_ast && parent_module) {
+		zend_error_noreturn(E_COMPILE_ERROR,
+			"This file already declares membership in module \"%s\"",
+			ZSTR_VAL(parent_module));
+	}
+
+	if (!stmt_ast
+	 && FAILURE == zend_is_first_statement(ast, /* allow_nop */ true, /* allow_leading_module */ false, /* allow_leading_namespace */ true)) {
+		zend_error_noreturn(E_COMPILE_ERROR,
+			"A module membership declaration (\"module %s;\") must be the first statement in "
+			"the file", ZSTR_VAL(raw_name));
+	}
+
+	if (!stmt_ast) {
+		const zend_ast_list *file_ast = zend_ast_get_list(CG(ast));
+		/* Block form: nested module blocks only, as in a module file. */
+		bool block_form = false;
+		for (uint32_t i = 0; i < file_ast->children; i++) {
+			const zend_ast *s = file_ast->child[i];
+			if (s && s->kind == ZEND_AST_MODULE && s->child[1]) {
+				block_form = true;
+				break;
+			}
+		}
+		for (uint32_t i = 0; block_form && i < file_ast->children; i++) {
+			const zend_ast *s = file_ast->child[i];
+			if (s == NULL || s == ast) {
+				continue;
+			}
+			switch (s->kind) {
+				case ZEND_AST_MODULE:
+				case ZEND_AST_USE:
+				case ZEND_AST_GROUP_USE:
+				case ZEND_AST_HALT_COMPILER:
+					break;
+				case ZEND_AST_DECLARE:
+					if (!s->child[1]) {
+						break;
+					}
+					ZEND_FALLTHROUGH;
+				case ZEND_AST_NAMESPACE:
+					if (s->kind == ZEND_AST_NAMESPACE) {
+						zend_error_noreturn(E_COMPILE_ERROR,
+							"A module membership file that declares nested modules cannot have a "
+							"namespace; qualify the nested module's name instead (module A\\I {})");
+					}
+					ZEND_FALLTHROUGH;
+				default:
+					zend_error_noreturn(E_COMPILE_ERROR,
+						"Only module {} blocks, use and declare are allowed in a module membership "
+						"file that declares nested modules (\"module %s;\")", ZSTR_VAL(raw_name));
+			}
+		}
+		/* The directive's next statement: the only place for the file's `namespace` */
+		bool after_directive = false;
+		for (uint32_t i = 0; !block_form && i < file_ast->children; i++) {
+			const zend_ast *s = file_ast->child[i];
+			if (s == NULL) {
+				continue;
+			}
+			bool next_to_directive = after_directive;
+			after_directive = s == ast;
+			switch (s->kind) {
+				case ZEND_AST_NAMESPACE:
+					if (s->child[1]) {
+						zend_error_noreturn(E_COMPILE_ERROR,
+							"A module membership file's namespace must be unbracketed (\"namespace %s;\")",
+							s->child[0] ? ZSTR_VAL(zend_ast_get_str(s->child[0])) : "");
+					}
+					if (!next_to_directive) {
+						zend_error_noreturn(E_COMPILE_ERROR,
+							"A module membership file's namespace (\"namespace %s;\") must immediately "
+							"follow its \"module %s;\" declaration",
+							s->child[0] ? ZSTR_VAL(zend_ast_get_str(s->child[0])) : "",
+							ZSTR_VAL(raw_name));
+					}
+					break;
+				case ZEND_AST_CLASS:
+				case ZEND_AST_FUNC_DECL:
+				case ZEND_AST_CONST_DECL:
+				case ZEND_AST_MODULE:
+				case ZEND_AST_USE:
+				case ZEND_AST_GROUP_USE:
+				case ZEND_AST_DECLARE:
+					break;
+				default:
+					zend_error_noreturn(E_COMPILE_ERROR,
+						"Only declarations (module, class, interface, enum, trait, function, "
+						"const), use, declare, and a namespace are allowed in a module "
+						"membership file (\"module %s;\")", ZSTR_VAL(raw_name));
+			}
+		}
+	}
+
+	zend_string *name;
+	if (parent_module) {
+		/* Relative to the parent, and may be qualified */
+		name = zend_concat_names(
+			ZSTR_VAL(parent_module), ZSTR_LEN(parent_module),
+			ZSTR_VAL(raw_name), ZSTR_LEN(raw_name));
+	} else {
+		name = zend_string_copy(raw_name);
+	}
+
+	zend_string *lc_name = zend_string_tolower(name);
+	zend_class_entry *existing_ce = zend_hash_find_ptr(CG(class_table), lc_name);
+	if (existing_ce && !(existing_ce->ce_flags2 & ZEND_ACC2_MODULE)) {
+		zend_string_release(lc_name);
+		zend_module_name_clash_error(name, existing_ce);
+	}
+	zend_string_release(lc_name);
+
+	zend_php_module *mod = zend_register_module(name);
+	if (stmt_ast) {
+		mod->container_len = parent_module ? (uint32_t) ZSTR_LEN(parent_module) : 0;
+	}
+
+	FC(current_module) = zend_string_copy(name);
+
+	uint32_t saved_container_len = FC(current_module_container_len);
+	bool saved_maybe_nested = FC(current_module_maybe_nested);
+	if (!stmt_ast) {
+		ZEND_ASSERT(FC(current_namespace) == NULL);
+		FC(current_namespace) = zend_string_copy(name);
+		zend_string *lc_def = zend_string_tolower(name);
+		const zend_class_entry *def = zend_hash_find_ptr(CG(class_table), lc_def);
+		zend_string_release(lc_def);
+		if (def && (def->ce_flags2 & ZEND_ACC2_MODULE)) {
+			FC(current_module_container_len) = def->module_len;
+			FC(current_module_maybe_nested) = def->module_len != 0;
+			if (mod->container_len == ZEND_MODULE_CONTAINER_UNKNOWN) {
+				mod->container_len = def->module_len;
+			}
+		} else {
+			FC(current_module_container_len) = 0;
+			FC(current_module_maybe_nested) = true;
+		}
+	} else {
+		FC(current_module_container_len) = parent_module ? (uint32_t) ZSTR_LEN(parent_module) : 0;
+		FC(current_module_maybe_nested) = parent_module != NULL;
+	}
+
+	/* The roster rides in the op_array's literals: opcache persists it, and a cache hit rebuilds
+	 * the registry from it. A definition's are made with its claims, for its whole subtree. */
+	HashTable subtree_rosters;
+	HashTable *saved_subtree_rosters = FC(module_subtree_rosters);
+	zend_array *roster;
+	if (!stmt_ast) {
+		roster = zend_new_array(0);
+	} else {
+		if (!saved_subtree_rosters) {
+			zend_hash_init(&subtree_rosters, 8, NULL, NULL, 0);
+			FC(module_subtree_rosters) = &subtree_rosters;
+			zend_preregister_module_subtree(name, stmt_ast);
+		}
+		roster = zend_hash_find_ptr(FC(module_subtree_rosters), mod->lc_name);
+		ZEND_ASSERT(roster);
+	}
+
+	zend_ast *backing_stmts = zend_ast_create_list(0, ZEND_AST_STMT_LIST);
+
+	if (stmt_ast) {
+		zend_string *saved_namespace = FC(current_namespace);
+		FC(current_namespace) = zend_string_copy(name);
+
+		/* Each block has its own imports (B2); a top-level one is a braced namespace. */
+		zend_import_scope import_scope;
+		zend_import_scope_enter(&import_scope);
+		bool top_level = !parent_module;
+		if (top_level) {
+			FC(has_bracketed_namespaces) = 1;
+			FC(in_namespace) = 1;
+		}
+
+		bool saved_in_module_block = FC(in_module_block);
+		FC(in_module_block) = true;
+		zend_array *saved_block_roster = FC(module_block_roster);
+		FC(module_block_roster) = roster;
+
+		HashTable *saved_block_consts = FC(module_block_consts);
+		HashTable block_consts;
+		zend_hash_init(&block_consts, 8, NULL, NULL, 0);
+		{
+			const zend_ast_list *ml = zend_ast_get_list(stmt_ast);
+			for (uint32_t i = 0; i < ml->children; i++) {
+				const zend_ast *d = ml->child[i]->child[0];
+				if (d->kind == ZEND_AST_CLASS_CONST_GROUP) {
+					const zend_ast_list *cl = zend_ast_get_list(d->child[0]);
+					for (uint32_t j = 0; j < cl->children; j++) {
+						zend_hash_add_empty_element(&block_consts, zend_ast_get_str(cl->child[j]->child[0]));
+					}
+				}
+			}
+		}
+		FC(module_block_consts) = &block_consts;
+
+		const zend_ast_list *members = zend_ast_get_list(stmt_ast);
+		for (uint32_t i = 0; i < members->children; i++) {
+			zend_ast *decl = members->child[i]->child[0];
+			if (decl->kind == ZEND_AST_MODULE_CLAIM || decl->kind == ZEND_AST_MODULE_CLAIM_AS
+			 || (decl->kind == ZEND_AST_MODULE && !decl->child[1])) {
+				continue;
+			}
+			if (decl->kind == ZEND_AST_CLASS_CONST_GROUP) {
+				const zend_ast_list *consts = zend_ast_get_list(decl->child[0]);
+				for (uint32_t j = 0; j < consts->children; j++) {
+					zval *nzv = zend_ast_get_zval(consts->child[j]->child[0]);
+					zend_string *mangled = zend_string_concat2("\\", 1, Z_STRVAL_P(nzv), Z_STRLEN_P(nzv));
+					zval_ptr_dtor_str(nzv);
+					ZVAL_STR(nzv, mangled);
+				}
+				decl->attr = ZEND_ACC_PRIVATE;
+				backing_stmts = zend_ast_list_add(backing_stmts, decl);
+				continue;
+			}
+			if (decl->kind == ZEND_AST_PROP_GROUP) {
+				zend_error_noreturn(E_COMPILE_ERROR,
+					"Module %s cannot include properties", ZSTR_VAL(name));
+			}
+			if (decl->kind == ZEND_AST_NAMESPACE) {
+				zend_compile_module_namespace_block(decl, name, &backing_stmts);
+				continue;
+			}
+			zend_compile_top_stmt(decl);
+		}
+
+		/* Created for every module: it is the module's runtime presence marker (autoload,
+		 * reflection, name reservation). */
+		{
+			zend_string *backing_name = zend_string_copy(name);
+			zend_ast *backing = zend_ast_create_decl(ZEND_AST_CLASS,
+				ZEND_ACC_EXPLICIT_ABSTRACT_CLASS, ast->lineno, NULL,
+				backing_name, NULL, NULL, backing_stmts, NULL, NULL);
+			backing->attr = ZEND_CLASS_DECL_MODULE;
+			FC(module_backing_ce) = NULL;
+			zend_compile_top_stmt(backing);
+			zend_string_release(backing_name);
+		}
+
+		zend_string_release(FC(current_module));
+		FC(current_module) = parent_module;
+		zend_string_release(FC(current_namespace));
+		FC(current_namespace) = saved_namespace;
+		if (top_level) {
+			FC(in_namespace) = 0;
+		}
+		zend_import_scope_leave(&import_scope);
+		FC(in_module_block) = saved_in_module_block;
+		FC(module_block_roster) = saved_block_roster;
+		FC(current_module_container_len) = saved_container_len;
+		FC(current_module_maybe_nested) = saved_maybe_nested;
+		FC(module_block_consts) = saved_block_consts;
+		zend_hash_destroy(&block_consts);
+		if (!saved_subtree_rosters) {
+			/* Each roster is owned by its block's op */
+			zend_hash_destroy(&subtree_rosters);
+			FC(module_subtree_rosters) = NULL;
+		}
+
+		/* Module attributes resolve in the enclosing scope, not the module. */
+		if (ast->child[2]) {
+			zend_class_entry *bce = FC(module_backing_ce);
+			FC(module_backing_ce) = NULL;
+			ZEND_ASSERT(bce && (bce->ce_flags2 & ZEND_ACC2_MODULE));
+			zend_class_entry *prev_ce = CG(active_class_entry);
+			CG(active_class_entry) = bce;
+			zend_compile_attributes(&bce->attributes, ast->child[2], 0,
+				ZEND_ATTRIBUTE_TARGET_MODULE, 0);
+			CG(active_class_entry) = prev_ce;
+		}
+	}
+
+	znode name_node, roster_node;
+	name_node.op_type = IS_CONST;
+	ZVAL_STR_COPY(&name_node.u.constant, name);
+	roster_node.op_type = IS_CONST;
+	ZVAL_ARR(&roster_node.u.constant, roster);
+	zend_op *decl_op = zend_emit_op(NULL, ZEND_DECLARE_MODULE, &name_node, &roster_node);
+	if (!stmt_ast) {
+		/* The literal owns it; the file's members are added as they compile */
+		FC(module_directive_roster) = roster;
+	}
+	if (my_decl_slot != (uint32_t) -1) {
+		/* Before pass_two() operands are literal indexes, so the op can be moved as is. */
+		zend_op *slot = &CG(active_op_array)->opcodes[my_decl_slot];
+		ZEND_ASSERT(slot->opcode == ZEND_NOP);
+		*slot = *decl_op;
+		MAKE_NOP(decl_op);
+	}
+
+	zend_string_release(name);
 }
 /* }}} */
 
@@ -12009,6 +14191,16 @@ static void zend_compile_class_const(znode *result, zend_ast *ast, uint8_t type)
 	class_ast = ast->child[0];
 	const_ast = ast->child[1];
 
+	{
+		zend_ast *cname = zend_module_self_member_name(class_ast, const_ast);
+		if (cname) {
+			zend_ast *c = zend_ast_create(ZEND_AST_CONST, cname);
+			zend_compile_const(result, c, type);
+			zend_ast_destroy(c);
+			return;
+		}
+	}
+
 	if (class_ast->kind == ZEND_AST_ZVAL && const_ast->kind == ZEND_AST_ZVAL) {
 		zval *const_zv = zend_ast_get_zval(const_ast);
 		if (Z_TYPE_P(const_zv) == IS_STRING) {
@@ -12046,6 +14238,13 @@ static void zend_compile_class_name(znode *result, const zend_ast *ast) /* {{{ *
 	zend_ast *class_ast = ast->child[0];
 
 	if (zend_try_compile_const_expr_resolve_class_name(&result->u.constant, class_ast)) {
+		result->op_type = IS_CONST;
+		return;
+	}
+
+	zend_string *module_chain = zend_try_module_chain_class(class_ast);
+	if (module_chain) {
+		ZVAL_STR(&result->u.constant, module_chain);
 		result->op_type = IS_CONST;
 		return;
 	}
@@ -12278,6 +14477,8 @@ static bool zend_is_allowed_in_const_expr(zend_ast_kind kind) /* {{{ */
 }
 /* }}} */
 
+static void zend_compile_const_expr_const(zend_ast **ast_ptr);
+
 static void zend_compile_const_expr_class_const(zend_ast **ast_ptr) /* {{{ */
 {
 	zend_ast *ast = *ast_ptr;
@@ -12285,9 +14486,26 @@ static void zend_compile_const_expr_class_const(zend_ast **ast_ptr) /* {{{ */
 	zend_string *class_name;
 	int fetch_type;
 
+	zend_ast *module_const = zend_module_self_member_name(class_ast, ast->child[1]);
+	if (module_const) {
+		zend_ast_destroy(ast);
+		*ast_ptr = zend_ast_create(ZEND_AST_CONST, module_const);
+		zend_compile_const_expr_const(ast_ptr);
+		return;
+	}
+
 	if (class_ast->kind != ZEND_AST_ZVAL) {
-		zend_error_noreturn(E_COMPILE_ERROR,
-			"Dynamic class names are not allowed in compile-time class constant references");
+		zend_string *module_chain = zend_try_module_chain_class(class_ast);
+		if (module_chain) {
+			zend_ast_destroy(class_ast);
+			zval zv;
+			ZVAL_STR(&zv, module_chain);
+			class_ast = zend_ast_create_zval(&zv);
+			ast->child[0] = class_ast;
+		} else {
+			zend_error_noreturn(E_COMPILE_ERROR,
+				"Dynamic class names are not allowed in compile-time class constant references");
+		}
 	}
 	if (Z_TYPE_P(zend_ast_get_zval(class_ast)) != IS_STRING) {
 		zend_throw_error(NULL, "Class name must be a valid object or a string");
@@ -12321,6 +14539,14 @@ static void zend_compile_const_expr_class_name(zend_ast **ast_ptr) /* {{{ */
 	zend_ast *ast = *ast_ptr;
 	zend_ast *class_ast = ast->child[0];
 	if (class_ast->kind != ZEND_AST_ZVAL) {
+		zend_string *module_chain = zend_try_module_chain_class(class_ast);
+		if (module_chain) {
+			zval zv;
+			ZVAL_STR(&zv, module_chain);
+			zend_ast_destroy(ast);
+			*ast_ptr = zend_ast_create_zval(&zv);
+			return;
+		}
 		zend_error_noreturn(E_COMPILE_ERROR,
 			"(expression)::class cannot be used in constant expressions");
 	}
@@ -12612,10 +14838,78 @@ void zend_const_expr_to_zval(zval *result, zend_ast **ast_ptr, bool allow_dynami
 /* }}} */
 
 /* Same as compile_stmt, but with early binding */
+static uint32_t zend_module_count_decls(const zend_ast *ast, bool in_block)
+{
+	if (!ast) {
+		return 0;
+	}
+	switch (ast->kind) {
+		case ZEND_AST_STMT_LIST: {
+			const zend_ast_list *list = zend_ast_get_list((zend_ast *) ast);
+			uint32_t n = 0;
+			for (uint32_t i = 0; i < list->children; i++) {
+				n += zend_module_count_decls(list->child[i], in_block);
+			}
+			return n;
+		}
+		case ZEND_AST_NAMESPACE:
+			return in_block ? 0 : zend_module_count_decls(ast->child[1], false);
+		case ZEND_AST_MODULE_MEMBER:
+			return in_block ? zend_module_count_decls(ast->child[0], true) : 0;
+		case ZEND_AST_MODULE:
+			if (!ast->child[1]) {
+				return in_block ? 0 : 1;
+			}
+			return 1 + zend_module_count_decls(ast->child[1], true);
+		default:
+			return 0;
+	}
+}
+
+/* A module file has a top-level module block and no membership declaration. */
+static void zend_module_detect_file(const zend_ast *ast)
+{
+	if (ast->kind != ZEND_AST_STMT_LIST) {
+		return;
+	}
+	const zend_ast_list *list = zend_ast_get_list((zend_ast *) ast);
+	bool block = false;
+	for (uint32_t i = 0; i < list->children; i++) {
+		const zend_ast *s = list->child[i];
+		if (s && s->kind == ZEND_AST_MODULE) {
+			if (!s->child[1]) {
+				return;
+			}
+			block = true;
+		}
+	}
+	FC(module_file) = block;
+}
+
+/* ZEND_DECLARE_MODULE ops must run first, so a cache hit behaves like a fresh compile. */
+static void zend_module_reserve_decl_slots(const zend_ast *ast)
+{
+	uint32_t n = zend_module_count_decls(ast, false);
+	if (!n) {
+		return;
+	}
+	ZEND_ASSERT(get_next_op_number() == 0);
+	FC(module_decl_slot) = get_next_op_number();
+	for (uint32_t i = 0; i < n; i++) {
+		zend_emit_op(NULL, ZEND_NOP, NULL, NULL);
+	}
+	FC(module_decl_slots_end) = get_next_op_number();
+}
+
 void zend_compile_top_stmt(zend_ast *ast) /* {{{ */
 {
 	if (!ast) {
 		return;
+	}
+
+	if (ast == CG(ast) && get_next_op_number() == 0) {
+		zend_module_reserve_decl_slots(ast);
+		zend_module_detect_file(ast);
 	}
 
 	if (ast->kind == ZEND_AST_STMT_LIST) {
@@ -12625,6 +14919,13 @@ void zend_compile_top_stmt(zend_ast *ast) /* {{{ */
 			zend_compile_top_stmt(list->child[i]);
 		}
 		return;
+	}
+
+	/* Before compiling: a declaration's own errors (early binding) must not depend on opcache */
+	if (FC(module_file) && !FC(in_namespace) && ast->kind != ZEND_AST_NAMESPACE
+	 && ast->kind != ZEND_AST_HALT_COMPILER && ast->kind != ZEND_AST_MODULE) {
+		CG(zend_lineno) = ast->lineno;
+		zend_verify_namespace(ast);
 	}
 
 	if (ast->kind == ZEND_AST_FUNC_DECL) {
@@ -12638,8 +14939,9 @@ void zend_compile_top_stmt(zend_ast *ast) /* {{{ */
 	} else {
 		zend_compile_stmt(ast);
 	}
-	if (ast->kind != ZEND_AST_NAMESPACE && ast->kind != ZEND_AST_HALT_COMPILER) {
-		zend_verify_namespace();
+	if (ast->kind != ZEND_AST_NAMESPACE && ast->kind != ZEND_AST_HALT_COMPILER
+	 && !(ast->kind == ZEND_AST_MODULE && ast->child[1] && !FC(current_module))) {
+		zend_verify_namespace(ast);
 	}
 }
 /* }}} */
@@ -12739,6 +15041,9 @@ static void zend_compile_stmt(zend_ast *ast) /* {{{ */
 			break;
 		case ZEND_AST_NAMESPACE:
 			zend_compile_namespace(ast);
+			break;
+		case ZEND_AST_MODULE:
+			zend_compile_module(ast);
 			break;
 		case ZEND_AST_HALT_COMPILER:
 			zend_compile_halt_compiler(ast);

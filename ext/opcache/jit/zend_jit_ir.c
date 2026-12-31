@@ -2188,6 +2188,8 @@ static int zend_jit_undefined_function_stub(zend_jit_ctx *jit)
 		arg3 = ir_LOAD_A(arg3);
 	}
 
+	ir_GUARD_NOT(ir_LOAD_A(jit_EG(exception)), jit_STUB_ADDR(jit, jit_stub_exception_handler));
+
 	ir_CALL_3(IR_VOID,
 		ir_CONST_FUNC_PROTO(zend_throw_error,
 			ir_proto_2(&jit->ctx, IR_VARARG_FUNC, IR_VOID, IR_ADDR, IR_ADDR)),
@@ -8971,6 +8973,12 @@ static int zend_jit_init_fcall(zend_jit_ctx *jit, const zend_op *opline, uint32_
 #endif
 	}
 
+	/* Only the lookup helpers fill a module function's cache slot: they run the access gate. */
+	bool gated_module_func = func
+	 && func->type == ZEND_USER_FUNCTION
+	 && (func->common.fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER)
+	 && op_array != &func->op_array;
+
 #ifdef ZEND_OPCACHE_SHM_REATTACHMENT
 	if (0) {
 #else
@@ -9007,13 +9015,16 @@ static int zend_jit_init_fcall(zend_jit_ctx *jit, const zend_op *opline, uint32_
 		if (opline->opcode == ZEND_INIT_FCALL
 		 && func
 		 && func->type == ZEND_USER_FUNCTION
-		 && (func->op_array.fn_flags & ZEND_ACC_IMMUTABLE)) {
+		 && (func->op_array.fn_flags & ZEND_ACC_IMMUTABLE)
+		 && !gated_module_func) {
 			ref = ir_HARD_COPY_A(ir_CONST_ADDR(func)); /* load constant once */
 		    ir_STORE(cache_slot_ref, ref);
 			ref = ir_CALL_1(IR_ADDR, ir_CONST_FC_FUNC(zend_jit_init_func_run_time_cache_helper), ref);
 		} else {
 			zval *zv = RT_CONSTANT(opline, opline->op2);
 
+			/* The lookup helpers may throw: EX(opline) must be current. */
+			jit_SET_EX_OPLINE(jit, opline);
 			if (opline->opcode == ZEND_INIT_FCALL) {
 				ref = ir_CALL_2(IR_ADDR, ir_CONST_FC_FUNC(zend_jit_find_func_helper),
 					ir_CONST_ADDR(Z_STR_P(zv)),
@@ -9029,6 +9040,7 @@ static int zend_jit_init_fcall(zend_jit_ctx *jit, const zend_op *opline, uint32_
 			} else {
 				ZEND_UNREACHABLE();
 			}
+			ir_GUARD_NOT(ir_LOAD_A(jit_EG(exception)), jit_STUB_ADDR(jit, jit_stub_exception_handler));
 			if (JIT_G(trigger) == ZEND_JIT_ON_HOT_TRACE) {
 				int32_t exit_point = zend_jit_trace_get_exit_point(opline,
 					func && (func->common.fn_flags & ZEND_ACC_IMMUTABLE) ? ZEND_JIT_EXIT_INVALIDATE : 0);
@@ -9442,7 +9454,6 @@ static int zend_jit_init_static_method_call(zend_jit_ctx         *jit,
 	} else {
 		scope_ref = ir_LOAD_A(ir_ADD_OFFSET(ir_LOAD_A(jit_EX(run_time_cache)), opline->result.num));
 	}
-
 	ir_MERGE_2(cold_path, ir_END());
 	func_ref = ir_PHI_2(IR_ADDR, func_ref2, func_ref);
 	scope_ref = ir_PHI_2(IR_ADDR, scope_ref2, scope_ref);
@@ -14752,7 +14763,7 @@ static int zend_jit_fetch_obj(zend_jit_ctx         *jit,
 			ir_IF_TRUE_cold(if_has_prop_info);
 
 			ir_ref prop_flags = ir_LOAD_U32(ir_ADD_OFFSET(prop_info_ref, offsetof(zend_property_info, flags)));
-			ir_ref if_readonly_or_avis = ir_IF(ir_AND_U32(prop_flags, ir_CONST_U32(ZEND_ACC_READONLY|ZEND_ACC_PPP_SET_MASK)));
+			ir_ref if_readonly_or_avis = ir_IF(ir_AND_U32(prop_flags, ir_CONST_U32(ZEND_ACC_READONLY|ZEND_ACC_ALL_SET_MASK)));
 
 			ir_IF_FALSE(if_readonly_or_avis);
 			ir_END_list(allowed_inputs);
@@ -14862,7 +14873,7 @@ static int zend_jit_fetch_obj(zend_jit_ctx         *jit,
 			ir_END_list(end_inputs);
 
 			goto result_fetched;
-		} else if (opline->opcode == ZEND_FETCH_OBJ_W && (prop_info->flags & ZEND_ACC_PPP_SET_MASK)) {
+		} else if (opline->opcode == ZEND_FETCH_OBJ_W && (prop_info->flags & ZEND_ACC_ALL_SET_MASK)) {
 			/* Readonly properties which are also asymmetric are never mutable indirectly, which is
 			 * handled by the previous branch. */
 			ir_ref has_access = ir_CALL_1(IR_BOOL, ir_CONST_FC_FUNC(zend_asymmetric_property_has_set_access), ir_CONST_ADDR(prop_info));

@@ -333,7 +333,12 @@ END_EXTERN_C()
 #define ZEND_TYPE_ASSERT                    211
 #define ZEND_CALLABLE_CONVERT_PARTIAL       212
 #define ZEND_SEND_PLACEHOLDER               213
+#define ZEND_DECLARE_MODULE                 214
+#define ZEND_DECLARE_MODULE_MEMBER_ALIAS    215
+#define ZEND_DECLARE_MODULE_FUNCTION        216
+#define ZEND_DECLARE_MODULE_CONST           217
+#define ZEND_MODULE_VERIFY_DECL             218
 
-#define ZEND_VM_LAST_OPCODE                 213
+#define ZEND_VM_LAST_OPCODE                 218
 
 #endif

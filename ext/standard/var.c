@@ -78,6 +78,8 @@ static void php_object_property_dump(zend_property_info *prop_info, zval *zv, ze
 		if (class_name && unmangle == SUCCESS) {
 			if (class_name[0] == '*') {
 				php_printf("\"%s\":protected", prop_name);
+			} else if (ZEND_IS_MODULE_INTERNAL_MANGLE(class_name)) {
+				php_printf("\"%s\":internal", prop_name);
 			} else {
 				php_printf("\"%s\":\"%s\":private", prop_name, class_name);
 			}
@@ -302,6 +304,8 @@ static void zval_object_property_dump(zend_property_info *prop_info, zval *zv, z
 		if (class_name) {
 			if (class_name[0] == '*') {
 				php_printf("\"%s\":protected", prop_name);
+			} else if (ZEND_IS_MODULE_INTERNAL_MANGLE(class_name)) {
+				php_printf("\"%s\":internal", prop_name);
 			} else {
 				php_printf("\"%s\":\"%s\":private", prop_name, class_name);
 			}

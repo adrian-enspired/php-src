@@ -3571,6 +3571,7 @@ ZEND_VM_HANDLER(109, ZEND_FETCH_CLASS, UNUSED|CLASS_FETCH, CONST|TMP|UNUSED|CV, 
 	SAVE_OPLINE();
 	if (OP2_TYPE == IS_UNUSED) {
 		Z_CE_P(EX_VAR(opline->result.var)) = zend_fetch_class(NULL, opline->op1.num);
+		Z_EXTRA_P(EX_VAR(opline->result.var)) = 0;
 		ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
 	} else if (OP2_TYPE == IS_CONST) {
 		zend_class_entry *ce = CACHED_PTR(opline->extended_value);
@@ -3578,16 +3579,22 @@ ZEND_VM_HANDLER(109, ZEND_FETCH_CLASS, UNUSED|CLASS_FETCH, CONST|TMP|UNUSED|CV, 
 		if (UNEXPECTED(ce == NULL)) {
 			class_name = GET_OP2_ZVAL_PTR_UNDEF(BP_VAR_R);
 			ce = zend_fetch_class_by_name(Z_STR_P(class_name), Z_STR_P(class_name + 1), opline->op1.num);
-			CACHE_PTR(opline->extended_value, ce);
+			if (!(opline->op1.num & ZEND_FETCH_CLASS_SILENT) || ZEND_MODULE_CLASS_SLOT_CACHEABLE(ce)) {
+				CACHE_PTR(opline->extended_value, ce);
+			}
 		}
 		Z_CE_P(EX_VAR(opline->result.var)) = ce;
+		Z_EXTRA_P(EX_VAR(opline->result.var)) = 0;
 	} else {
 		class_name = GET_OP2_ZVAL_PTR_UNDEF(BP_VAR_R);
 ZEND_VM_C_LABEL(try_class_name):
 		if (Z_TYPE_P(class_name) == IS_OBJECT) {
 			Z_CE_P(EX_VAR(opline->result.var)) = Z_OBJCE_P(class_name);
+			Z_EXTRA_P(EX_VAR(opline->result.var)) = 0;
 		} else if (Z_TYPE_P(class_name) == IS_STRING) {
 			Z_CE_P(EX_VAR(opline->result.var)) = zend_fetch_class(Z_STR_P(class_name), opline->op1.num);
+			/* Fetched by name, so already gated: NEW need not gate it again. */
+			Z_EXTRA_P(EX_VAR(opline->result.var)) = !(opline->op1.num & ZEND_FETCH_CLASS_SILENT);
 		} else if ((OP2_TYPE & (IS_VAR|IS_CV)) && Z_TYPE_P(class_name) == IS_REFERENCE) {
 			class_name = Z_REFVAL_P(class_name);
 			ZEND_VM_C_GOTO(try_class_name);
@@ -3840,7 +3847,8 @@ ZEND_VM_HANDLER(113, ZEND_INIT_STATIC_METHOD_CALL, UNUSED|CLASS_FETCH|CONST|VAR,
 		}
 		if (OP2_TYPE == IS_CONST &&
 		    EXPECTED(!(fbc->common.fn_flags & (ZEND_ACC_CALL_VIA_TRAMPOLINE|ZEND_ACC_NEVER_CACHE))) &&
-			EXPECTED(!(fbc->common.scope->ce_flags & ZEND_ACC_TRAIT))) {
+			/* A module function has no class scope. */
+			EXPECTED(!fbc->common.scope || !(fbc->common.scope->ce_flags & ZEND_ACC_TRAIT))) {
 			CACHE_POLYMORPHIC_PTR(opline->result.num, ce, fbc);
 		}
 		if (EXPECTED(fbc->type == ZEND_USER_FUNCTION) && UNEXPECTED(!RUN_TIME_CACHE(&fbc->op_array))) {
@@ -3905,10 +3913,23 @@ ZEND_VM_HOT_HANDLER(59, ZEND_INIT_FCALL_BY_NAME, ANY, CONST, NUM|CACHE_SLOT)
 	if (UNEXPECTED(fbc == NULL)) {
 		function_name = (zval*)RT_CONSTANT(opline, opline->op2);
 		func = zend_hash_find_known_hash(EG(function_table), Z_STR_P(function_name+1));
-		if (UNEXPECTED(func == NULL)) {
-			ZEND_VM_DISPATCH_TO_HELPER(zend_undefined_function_helper);
+		if (EXPECTED(func != NULL)) {
+			fbc = Z_FUNC_P(func);
+		} else {
+			SAVE_OPLINE();
+			fbc = zend_module_function_autoload(Z_STR_P(function_name));
+			if (UNEXPECTED(fbc == NULL)) {
+				if (UNEXPECTED(EG(exception))) {
+					HANDLE_EXCEPTION();
+				}
+				ZEND_VM_DISPATCH_TO_HELPER(zend_undefined_function_helper);
+			}
 		}
-		fbc = Z_FUNC_P(func);
+		if (ZEND_MODULE_FN_DENIED(fbc)) {
+			SAVE_OPLINE();
+			zend_throw_module_function_access_error(fbc);
+			HANDLE_EXCEPTION();
+		}
 		if (EXPECTED(fbc->type == ZEND_USER_FUNCTION) && UNEXPECTED(!RUN_TIME_CACHE(&fbc->op_array))) {
 			init_func_run_time_cache(&fbc->op_array);
 		}
@@ -4066,6 +4087,11 @@ ZEND_VM_HOT_HANDLER(69, ZEND_INIT_NS_FCALL_BY_NAME, ANY, CONST, NUM|CACHE_SLOT)
 			}
 		}
 		fbc = Z_FUNC_P(func);
+		if (ZEND_MODULE_FN_DENIED(fbc)) {
+			SAVE_OPLINE();
+			zend_throw_module_function_access_error(fbc);
+			HANDLE_EXCEPTION();
+		}
 		if (EXPECTED(fbc->type == ZEND_USER_FUNCTION) && UNEXPECTED(!RUN_TIME_CACHE(&fbc->op_array))) {
 			init_func_run_time_cache(&fbc->op_array);
 		}
@@ -4094,6 +4120,12 @@ ZEND_VM_HOT_HANDLER(61, ZEND_INIT_FCALL, NUM, CONST, NUM|CACHE_SLOT)
 		func = zend_hash_find_known_hash(EG(function_table), Z_STR_P(fname));
 		ZEND_ASSERT(func != NULL && "Function existence must be checked at compile time");
 		fbc = Z_FUNC_P(func);
+		/* Module functions can be known at compile time: gate here too. */
+		if (ZEND_MODULE_FN_DENIED(fbc)) {
+			SAVE_OPLINE();
+			zend_throw_module_function_access_error(fbc);
+			HANDLE_EXCEPTION();
+		}
 		if (EXPECTED(fbc->type == ZEND_USER_FUNCTION) && UNEXPECTED(!RUN_TIME_CACHE(&fbc->op_array))) {
 			init_func_run_time_cache(&fbc->op_array);
 		}
@@ -4117,6 +4149,12 @@ ZEND_VM_HOT_TYPE_SPEC_HANDLER(ZEND_INIT_FCALL, Z_EXTRA_P(RT_CONSTANT(op, op->op2
 	fbc = CACHED_PTR(opline->result.num);
 	if (UNEXPECTED(fbc == NULL)) {
 		fbc = Z_PTR(EG(function_table)->arData[Z_EXTRA_P(RT_CONSTANT(opline, opline->op2))].val);
+		/* Preloading can resolve module functions at optimization time: gate here too. */
+		if (ZEND_MODULE_FN_DENIED(fbc)) {
+			SAVE_OPLINE();
+			zend_throw_module_function_access_error(fbc);
+			HANDLE_EXCEPTION();
+		}
 		CACHE_PTR(opline->result.num, fbc);
 	}
 	call = _zend_vm_stack_push_call_frame_ex(
@@ -4863,7 +4901,9 @@ ZEND_VM_HANDLER(107, ZEND_CATCH, CONST, JMP_ADDR, LAST_CATCH|CACHE_SLOT)
 	if (UNEXPECTED(catch_ce == NULL)) {
 		catch_ce = zend_fetch_class_by_name(Z_STR_P(RT_CONSTANT(opline, opline->op1)), Z_STR_P(RT_CONSTANT(opline, opline->op1) + 1), ZEND_FETCH_CLASS_NO_AUTOLOAD | ZEND_FETCH_CLASS_SILENT);
 
-		CACHE_PTR(opline->extended_value & ~ZEND_LAST_CATCH, catch_ce);
+		if (ZEND_MODULE_CLASS_SLOT_CACHEABLE(catch_ce)) {
+			CACHE_PTR(opline->extended_value & ~ZEND_LAST_CATCH, catch_ce);
+		}
 	}
 	ce = EG(exception)->ce;
 
@@ -6032,6 +6072,13 @@ ZEND_VM_HANDLER(68, ZEND_NEW, UNUSED|CLASS_FETCH|CONST|VAR, UNUSED|CACHE_SLOT, N
 		}
 	} else {
 		ce = Z_CE_P(EX_VAR(opline->op1.var));
+		/* A CE from an object bypassed the fetch gate; one fetched by name did not. */
+		if (!Z_EXTRA_P(EX_VAR(opline->op1.var)) && ZEND_MODULE_CE_DENIED(ce)) {
+			zend_throw_error(NULL,
+				"Cannot instantiate internal module member \"%s\" from outside its module", ZSTR_VAL(ce->name));
+			ZVAL_UNDEF(EX_VAR(opline->result.var));
+			HANDLE_EXCEPTION();
+		}
 	}
 
 	result = EX_VAR(opline->result.var);
@@ -6122,9 +6169,8 @@ ZEND_VM_COLD_CONST_HANDLER(110, ZEND_CLONE, CONST|TMP|UNUSED|THIS|CV, ANY)
 		HANDLE_EXCEPTION();
 	}
 
-	if (clone && !(clone->common.fn_flags & ZEND_ACC_PUBLIC)) {
+	if (clone && !ZEND_METHOD_UNRESTRICTED(clone)) {
 		scope = EX(func)->op_array.scope;
-		ZEND_ASSERT(!(clone->common.fn_flags & ZEND_ACC_PUBLIC));
 		if (!zend_check_method_accessible(clone, scope)) {
 			zend_bad_method_call(clone, clone->common.function_name, scope);
 			FREE_OP1();
@@ -6230,7 +6276,7 @@ ZEND_VM_HANDLER(181, ZEND_FETCH_CLASS_CONSTANT, VAR|CONST|UNUSED|CLASS_FETCH, CO
 			c = Z_PTR_P(zv);
 			scope = EX(func)->op_array.scope;
 			if (!zend_verify_const_access(c, scope)) {
-				zend_throw_error(NULL, "Cannot access %s constant %pS::%pS", zend_visibility_string(ZEND_CLASS_CONST_FLAGS(c)), ce->name, constant_name);
+				zend_bad_class_constant_access(c, ce->name, constant_name);
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				FREE_OP2();
 				HANDLE_EXCEPTION();
@@ -8093,6 +8139,7 @@ ZEND_VM_HANDLER(146, ZEND_DECLARE_ANON_CLASS, ANY, ANY, CACHE_SLOT)
 		CACHE_PTR(opline->extended_value, ce);
 	}
 	Z_CE_P(EX_VAR(opline->result.var)) = ce;
+	Z_EXTRA_P(EX_VAR(opline->result.var)) = 1; /* declared here: NEW need not gate it */
 	ZEND_VM_NEXT_OPCODE();
 }
 
@@ -8141,7 +8188,7 @@ ZEND_VM_C_LABEL(try_instanceof):
 			ce = CACHED_PTR(opline->extended_value);
 			if (UNEXPECTED(ce == NULL)) {
 				ce = zend_lookup_class_ex(Z_STR_P(RT_CONSTANT(opline, opline->op2)), Z_STR_P(RT_CONSTANT(opline, opline->op2) + 1), ZEND_FETCH_CLASS_NO_AUTOLOAD);
-				if (EXPECTED(ce)) {
+				if (EXPECTED(ce) && ZEND_MODULE_CLASS_SLOT_CACHEABLE(ce)) {
 					CACHE_PTR(opline->extended_value, ce);
 				}
 			}
@@ -8386,6 +8433,103 @@ ZEND_VM_HANDLER(143, ZEND_DECLARE_CONST, CONST, CONST)
 	FREE_OP1();
 	FREE_OP2();
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
+}
+
+ZEND_VM_HANDLER(214, ZEND_DECLARE_MODULE, CONST, CONST)
+{
+	USE_OPLINE
+	zval *name;
+	zval *roster;
+
+	SAVE_OPLINE();
+	name   = GET_OP1_ZVAL_PTR(BP_VAR_R);
+	roster = GET_OP2_ZVAL_PTR(BP_VAR_R);
+	zend_declare_module_runtime(Z_STR_P(name), Z_ARRVAL_P(roster));
+	if (!EG(exception)) {
+		zend_declare_module_members_runtime(&EX(func)->op_array, Z_ARRVAL_P(roster));
+	}
+	FREE_OP1();
+	FREE_OP2();
+	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
+}
+
+ZEND_VM_HANDLER(215, ZEND_DECLARE_MODULE_MEMBER_ALIAS, CONST, CONST)
+{
+	USE_OPLINE
+	zval *alias;
+	zval *canonical;
+
+	SAVE_OPLINE();
+	alias = GET_OP1_ZVAL_PTR(BP_VAR_R);
+	canonical  = GET_OP2_ZVAL_PTR(BP_VAR_R);
+	zend_declare_module_member_alias_runtime(Z_STR_P(alias), Z_STR_P(canonical));
+	FREE_OP1();
+	FREE_OP2();
+	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
+}
+
+ZEND_VM_HANDLER(217, ZEND_DECLARE_MODULE_CONST, CONST, CONST, NUM)
+{
+	USE_OPLINE
+	zval *name;
+	zval *val;
+	zval value;
+
+	SAVE_OPLINE();
+	name = GET_OP1_ZVAL_PTR(BP_VAR_R);
+	val  = GET_OP2_ZVAL_PTR(BP_VAR_R);
+	ZVAL_COPY(&value, val);
+	if (Z_OPT_TYPE(value) == IS_CONSTANT_AST) {
+		if (UNEXPECTED(zval_update_constant_ex(&value, EX(func)->op_array.scope) != SUCCESS)) {
+			zval_ptr_dtor_nogc(&value);
+			FREE_OP1();
+			FREE_OP2();
+			HANDLE_EXCEPTION();
+		}
+	}
+	if (opline->extended_value & ZEND_MODULE_CONST_ATTRIBUTED) {
+		/* The attributes are stored in the main op_array, see zend_compile_const_decl() */
+		zend_declare_module_const_runtime(Z_STR_P(name), &value,
+			opline->extended_value & ZEND_MODULE_CONST_LEN_MASK, EX(func)->op_array.attributes,
+			opline->result.num);
+	} else {
+		zend_declare_module_const_runtime(Z_STR_P(name), &value,
+			opline->extended_value & ZEND_MODULE_CONST_LEN_MASK, NULL, 0);
+	}
+	zval_ptr_dtor_nogc(&value);
+	FREE_OP1();
+	FREE_OP2();
+	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
+}
+
+ZEND_VM_HANDLER(216, ZEND_DECLARE_MODULE_FUNCTION, CONST, CONST)
+{
+	USE_OPLINE
+	zval *canonical;
+	zval *alias;
+
+	SAVE_OPLINE();
+	canonical = GET_OP1_ZVAL_PTR(BP_VAR_R);
+	alias     = GET_OP2_ZVAL_PTR(BP_VAR_R);
+	zend_declare_module_function_runtime(Z_STR_P(canonical), Z_STR_P(alias));
+	FREE_OP1();
+	FREE_OP2();
+	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
+}
+
+ZEND_VM_HANDLER(218, ZEND_MODULE_VERIFY_DECL, ANY, ANY, CACHE_SLOT)
+{
+	USE_OPLINE
+
+	if (UNEXPECTED(EX(func)->common.fn_flags2 & ZEND_ACC2_FN_PUBLICATION_UNVERIFIED)
+	 && !CACHED_PTR(opline->extended_value)) {
+		SAVE_OPLINE();
+		if (zend_module_verify_declared_return(EX(func))) {
+			CACHE_PTR(opline->extended_value, (void *) 1);
+		}
+		ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
+	}
+	ZEND_VM_NEXT_OPCODE();
 }
 
 ZEND_VM_HANDLER(210, ZEND_DECLARE_ATTRIBUTED_CONST, CONST, CONST, NUM)

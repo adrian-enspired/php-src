@@ -128,6 +128,12 @@ class ReflectionFunction extends ReflectionFunctionAbstract
 
     public function isAnonymous(): bool {}
 
+    /** PHP Modules: true for a module function declared (or, unclaimed, defaulted) `internal`. */
+    public function isModuleInternal(): bool {}
+
+    /** PHP Modules: the module that owns this function (a module function or a closure born in a module). */
+    public function getModule(): ?ReflectionModule {}
+
     /**
      * @tentative-return-type
      */
@@ -166,6 +172,8 @@ final class ReflectionGenerator
 
 class ReflectionMethod extends ReflectionFunctionAbstract
 {
+    /** PHP Modules: distinct from isInternal() (extension/core-defined). */
+    public function isModuleInternal(): bool {}
     /** @cvalue ZEND_ACC_STATIC */
     public const int IS_STATIC = UNKNOWN;
     /** @cvalue ZEND_ACC_PUBLIC */
@@ -174,6 +182,8 @@ class ReflectionMethod extends ReflectionFunctionAbstract
     public const int IS_PROTECTED = UNKNOWN;
     /** @cvalue ZEND_ACC_PRIVATE */
     public const int IS_PRIVATE = UNKNOWN;
+    /** @cvalue ZEND_ACC_MODULE_INTERNAL */
+    public const int IS_MODULE_INTERNAL = UNKNOWN;
     /** @cvalue ZEND_ACC_ABSTRACT */
     public const int IS_ABSTRACT = UNKNOWN;
     /** @cvalue ZEND_ACC_FINAL */
@@ -436,11 +446,28 @@ class ReflectionClass implements Reflector
     public function getShortName(): string {}
 
     public function getAttributes(?string $name = null, int $flags = 0): array {}
+
+    /**
+     * PHP Modules: true for a module member (class-like or nested module) whose module
+     * declares it `internal` (or leaves it unclaimed). A property of the declaration.
+     */
+    public function isModuleInternal(): bool {}
+
+    /** PHP Modules: the module this class-like is a member of, or null. */
+    public function getModule(): ?ReflectionModule {}
 }
 
 class ReflectionObject extends ReflectionClass
 {
     public function __construct(object $object) {}
+}
+
+/** PHP Modules: which symbol table a module member is in. */
+enum ModuleMemberKind
+{
+    case ClassLike;
+    case Function;
+    case Constant;
 }
 
 enum PropertyHookType: string
@@ -452,6 +479,8 @@ enum PropertyHookType: string
 /** @not-serializable */
 class ReflectionProperty implements Reflector
 {
+    /** PHP Modules: distinct from isInternal() (extension/core-defined). */
+    public function isModuleInternal(): bool {}
     /** @cvalue ZEND_ACC_STATIC */
     public const int IS_STATIC = UNKNOWN;
     /** @cvalue ZEND_ACC_READONLY */
@@ -468,6 +497,10 @@ class ReflectionProperty implements Reflector
     public const int IS_PROTECTED_SET = UNKNOWN;
     /** @cvalue ZEND_ACC_PRIVATE_SET */
     public const int IS_PRIVATE_SET = UNKNOWN;
+    /** @cvalue ZEND_ACC_MODULE_INTERNAL */
+    public const int IS_MODULE_INTERNAL = UNKNOWN;
+    /** @cvalue ZEND_ACC_MODULE_INTERNAL_SET */
+    public const int IS_MODULE_INTERNAL_SET = UNKNOWN;
     /** @cvalue ZEND_ACC_VIRTUAL */
     public const int IS_VIRTUAL = UNKNOWN;
     /** @cvalue ZEND_ACC_FINAL */
@@ -519,6 +552,9 @@ class ReflectionProperty implements Reflector
     public function isPrivateSet(): bool {}
 
     public function isProtectedSet(): bool {}
+
+    /** PHP Modules: `internal(set)`. */
+    public function isModuleInternalSet(): bool {}
 
     /** @tentative-return-type */
     public function isStatic(): bool {}
@@ -583,12 +619,16 @@ class ReflectionProperty implements Reflector
 /** @not-serializable */
 class ReflectionClassConstant implements Reflector
 {
+    /** PHP Modules: distinct from isInternal() (extension/core-defined). */
+    public function isModuleInternal(): bool {}
     /** @cvalue ZEND_ACC_PUBLIC */
     public const int IS_PUBLIC = UNKNOWN;
     /** @cvalue ZEND_ACC_PROTECTED */
     public const int IS_PROTECTED = UNKNOWN;
     /** @cvalue ZEND_ACC_PRIVATE */
     public const int IS_PRIVATE = UNKNOWN;
+    /** @cvalue ZEND_ACC_MODULE_INTERNAL */
+    public const int IS_MODULE_INTERNAL = UNKNOWN;
     /** @cvalue ZEND_ACC_FINAL */
     public const int IS_FINAL = UNKNOWN;
 
@@ -941,6 +981,108 @@ class ReflectionConstant implements Reflector
     public function getExtensionName(): string|false {}
 
     public function __toString(): string {}
+
+    public function getAttributes(?string $name = null, int $flags = 0): array {}
+
+    public function isModuleInternal(): bool {}
+
+    public function getModule(): ?ReflectionModule {}
+}
+
+/**
+ * PHP Modules: reflection of a module. Mirrors ReflectionClass/ReflectionExtension:
+ * get<Kind>s() returns reflection objects keyed by canonical name, get<Kind>Names()
+ * returns the canonical names. Reflection reports declarations; it neither applies nor
+ * reports per-caller access.
+ * @strict-properties
+ * @not-serializable
+ */
+final class ReflectionModule implements Reflector
+{
+    /** @cvalue ZEND_ACC_PUBLIC */
+    public const int IS_PUBLIC = UNKNOWN;
+    /** @cvalue ZEND_ACC_MODULE_INTERNAL */
+    public const int IS_MODULE_INTERNAL = UNKNOWN;
+
+    public string $name;
+
+    public function __construct(string $module) {}
+
+    public function __toString(): string {}
+
+    public function getName(): string {}
+
+    public function getShortName(): string {}
+
+    public function getNamespaceName(): string {}
+
+    public function inNamespace(): bool {}
+
+    public function getParentModule(): ?ReflectionModule {}
+
+    public function getFileName(): string|false {}
+
+    public function getStartLine(): int|false {}
+
+    public function getEndLine(): int|false {}
+
+    /** @return array<string, ReflectionClass> */
+    public function getClasses(): array {}
+
+    /** @return list<string> */
+    public function getClassNames(): array {}
+
+    /** @return array<string, ReflectionClass> */
+    public function getInterfaces(): array {}
+
+    /** @return list<string> */
+    public function getInterfaceNames(): array {}
+
+    /** @return array<string, ReflectionClass> */
+    public function getTraits(): array {}
+
+    /** @return list<string> */
+    public function getTraitNames(): array {}
+
+    /** @return array<string, ReflectionEnum> */
+    public function getEnums(): array {}
+
+    /** @return list<string> */
+    public function getEnumNames(): array {}
+
+    /** @return array<string, ReflectionModule> */
+    public function getModules(): array {}
+
+    /** @return list<string> */
+    public function getModuleNames(): array {}
+
+    /** @return array<string, ReflectionFunction> */
+    public function getFunctions(): array {}
+
+    /** @return list<string> */
+    public function getFunctionNames(): array {}
+
+    /** @return array<string, mixed> */
+    public function getConstants(): array {}
+
+    /**
+     * The class-like members (classes, interfaces, traits, enums, nested modules) the module
+     * definition declares, by member name; never an unclaimed member, loaded or not.
+     * @return list<string>
+     */
+    public function getMemberClasses(int $filter = ReflectionModule::IS_PUBLIC): array {}
+
+    /** @return list<string> */
+    public function getMemberFunctions(int $filter = ReflectionModule::IS_PUBLIC): array {}
+
+    /** @return list<string> */
+    public function getMemberConstants(int $filter = ReflectionModule::IS_PUBLIC): array {}
+
+    public function hasMember(string $name, ?ModuleMemberKind $kind = null): bool {}
+
+    public function getSymbolVisibility(string $symbolName, ?ModuleMemberKind $kind = null): string {}
+
+    public function isMemberLoaded(string $symbolName, ?ModuleMemberKind $kind = null): bool {}
 
     public function getAttributes(?string $name = null, int $flags = 0): array {}
 }

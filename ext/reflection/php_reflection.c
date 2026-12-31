@@ -98,11 +98,13 @@ PHPAPI zend_class_entry *reflection_zend_extension_ptr;
 PHPAPI zend_class_entry *reflection_reference_ptr;
 PHPAPI zend_class_entry *reflection_attribute_ptr;
 PHPAPI zend_class_entry *reflection_enum_ptr;
+static zend_class_entry *reflection_module_ptr;
 PHPAPI zend_class_entry *reflection_enum_unit_case_ptr;
 PHPAPI zend_class_entry *reflection_enum_backed_case_ptr;
 PHPAPI zend_class_entry *reflection_fiber_ptr;
 PHPAPI zend_class_entry *reflection_constant_ptr;
 PHPAPI zend_class_entry *reflection_property_hook_type_ptr;
+static zend_class_entry *reflection_module_member_kind_ptr;
 
 #define GET_REFLECTION_OBJECT() do { \
 	intern = Z_REFLECTION_P(ZEND_THIS); \
@@ -180,6 +182,13 @@ typedef struct {
 /* }}} */
 
 static zend_object_handlers reflection_object_handlers;
+
+/* A module's backing class is not a class. */
+static zend_class_entry *reflection_lookup_class(zend_string *name)
+{
+	zend_class_entry *ce = zend_lookup_class(name);
+	return (ce && (ce->ce_flags2 & ZEND_ACC2_MODULE)) ? NULL : ce;
+}
 
 static zend_always_inline uint32_t prop_get_flags(const property_reference *ref) {
 	return ref->prop ? ref->prop->flags : ZEND_ACC_PUBLIC;
@@ -917,6 +926,9 @@ static void _function_string(smart_str *str, const zend_function *fptr, const ze
 			case ZEND_ACC_PUBLIC:
 				smart_str_appends(str, "public ");
 				break;
+			case ZEND_ACC_MODULE_INTERNAL:
+				smart_str_appends(str, "internal ");
+				break;
 			case ZEND_ACC_PRIVATE:
 				smart_str_appends(str, "private ");
 				break;
@@ -1006,12 +1018,18 @@ static void _property_string(smart_str *str, const zend_property_info *prop, con
 		case ZEND_ACC_PUBLIC:
 			smart_str_appends(str, "public ");
 			break;
+		case ZEND_ACC_MODULE_INTERNAL:
+			smart_str_appends(str, "internal ");
+			break;
 		case ZEND_ACC_PRIVATE:
 			smart_str_appends(str, "private ");
 			break;
 		case ZEND_ACC_PROTECTED:
 			smart_str_appends(str, "protected ");
 			break;
+	}
+	if (prop->flags & ZEND_ACC_MODULE_INTERNAL_SET) {
+		smart_str_appends(str, "internal(set) ");
 	}
 	switch (prop->flags & ZEND_ACC_PPP_SET_MASK) {
 		case ZEND_ACC_PRIVATE_SET:
@@ -1348,7 +1366,7 @@ static void reflect_attributes(INTERNAL_FUNCTION_PARAMETERS, HashTable *attribut
 	}
 
 	if (name && (flags & REFLECTION_ATTRIBUTE_IS_INSTANCEOF)) {
-		if (NULL == (base = zend_lookup_class(name))) {
+		if (NULL == (base = reflection_lookup_class(name))) {
 			if (!EG(exception)) {
 				zend_throw_error(NULL, "Class \"%pS\" not found", name);
 			}
@@ -1676,6 +1694,13 @@ ZEND_METHOD(Reflection, getModifierNames)
 		case ZEND_ACC_PRIVATE_SET:
 			add_next_index_stringl(return_value, "private(set)", sizeof("private(set)")-1);
 			break;
+	}
+
+	if (modifiers & ZEND_ACC_MODULE_INTERNAL) {
+		add_next_index_stringl(return_value, "internal", sizeof("internal")-1);
+	}
+	if (modifiers & ZEND_ACC_MODULE_INTERNAL_SET) {
+		add_next_index_stringl(return_value, "internal(set)", sizeof("internal(set)")-1);
 	}
 
 	if (modifiers & ZEND_ACC_STATIC) {
@@ -2454,7 +2479,7 @@ ZEND_METHOD(ReflectionParameter, __construct)
 				if (UNEXPECTED(!name)) {
 					return;
 				}
-				if ((ce = zend_lookup_class(name)) == NULL) {
+				if ((ce = reflection_lookup_class(name)) == NULL) {
 					zend_throw_exception_ex(reflection_exception_ptr, 0,
 							"Class \"%pS\" does not exist", name);
 					zend_string_release(name);
@@ -2698,7 +2723,7 @@ ZEND_METHOD(ReflectionParameter, getClass)
 			}
 			ce = ce->parent;
 		} else {
-			ce = zend_lookup_class(class_name);
+			ce = reflection_lookup_class(class_name);
 			if (!ce) {
 				zend_throw_exception_ex(reflection_exception_ptr, 0,
 					"Class \"%pS\" does not exist", class_name);
@@ -3222,7 +3247,7 @@ static void instantiate_reflection_method(INTERNAL_FUNCTION_PARAMETERS, bool is_
 	}
 
 	if (class_name) {
-		if ((ce = zend_lookup_class(class_name)) == NULL) {
+		if ((ce = reflection_lookup_class(class_name)) == NULL) {
 			if (!EG(exception)) {
 				zend_throw_exception_ex(reflection_exception_ptr, 0, "Class \"%pS\" does not exist", class_name);
 			}
@@ -3498,7 +3523,12 @@ ZEND_METHOD(ReflectionMethod, isAbstract)
 /* {{{ Returns whether this method is public */
 ZEND_METHOD(ReflectionMethod, isPublic)
 {
-	_function_check_flag(INTERNAL_FUNCTION_PARAM_PASSTHRU, ZEND_ACC_PUBLIC);
+	const reflection_object *intern;
+	const zend_function *mptr;
+
+	ZEND_PARSE_PARAMETERS_NONE();
+	GET_REFLECTION_OBJECT_PTR(mptr);
+	RETURN_BOOL(mptr->common.fn_flags & ZEND_ACC_PUBLIC);
 }
 /* }}} */
 
@@ -3712,7 +3742,7 @@ ZEND_METHOD(ReflectionMethod, getModifiers)
 	ZEND_PARSE_PARAMETERS_NONE();
 	GET_REFLECTION_OBJECT_PTR(mptr);
 
-	RETURN_LONG((mptr->common.fn_flags & keep_flags));
+	RETURN_LONG(mptr->common.fn_flags & keep_flags);
 }
 /* }}} */
 
@@ -3790,7 +3820,7 @@ ZEND_METHOD(ReflectionClassConstant, __construct)
 	zend_class_entry *ce;
 	if (classname_obj) {
 		ce = classname_obj->ce;
-	} else if ((ce = zend_lookup_class(classname_str)) == NULL) {
+	} else if ((ce = reflection_lookup_class(classname_str)) == NULL) {
 		zend_throw_exception_ex(reflection_exception_ptr, 0, "Class \"%pS\" does not exist", classname_str);
 		RETURN_THROWS();
 	}
@@ -3914,7 +3944,12 @@ static void _class_constant_check_flag(INTERNAL_FUNCTION_PARAMETERS, int mask) /
 /* {{{ Returns whether this constant is public */
 ZEND_METHOD(ReflectionClassConstant, isPublic)
 {
-	_class_constant_check_flag(INTERNAL_FUNCTION_PARAM_PASSTHRU, ZEND_ACC_PUBLIC);
+	const reflection_object *intern;
+	const zend_class_constant *ref;
+
+	ZEND_PARSE_PARAMETERS_NONE();
+	GET_REFLECTION_OBJECT_PTR(ref);
+	RETURN_BOOL(ZEND_CLASS_CONST_FLAGS(ref) & ZEND_ACC_PUBLIC);
 }
 /* }}} */
 
@@ -4061,7 +4096,7 @@ static void reflection_class_object_ctor(INTERNAL_FUNCTION_PARAMETERS, bool is_o
 		}
 	} else {
 		zend_class_entry *ce;
-		if ((ce = zend_lookup_class(arg_class)) == NULL) {
+		if ((ce = reflection_lookup_class(arg_class)) == NULL) {
 			if (!EG(exception)) {
 				zend_throw_exception_ex(reflection_exception_ptr, -1, "Class \"%pS\" does not exist", arg_class);
 			}
@@ -4615,7 +4650,7 @@ ZEND_METHOD(ReflectionClass, getProperty)
 		str_name_len = ZSTR_LEN(name) - (classname_len + 2);
 		str_name = tmp + 2;
 
-		zend_class_entry *ce2 = zend_lookup_class(classname);
+		zend_class_entry *ce2 = reflection_lookup_class(classname);
 		if (!ce2) {
 			if (!EG(exception)) {
 				zend_throw_exception_ex(reflection_exception_ptr, -1, "Class \"%pS\" does not exist", classname);
@@ -5473,7 +5508,7 @@ ZEND_METHOD(ReflectionClass, isSubclassOf)
 
 		class_ce = argument->ptr;
 	} else {
-		if ((class_ce = zend_lookup_class(class_str)) == NULL) {
+		if ((class_ce = reflection_lookup_class(class_str)) == NULL) {
 			zend_throw_exception_ex(reflection_exception_ptr, 0, "Class \"%pS\" does not exist", class_str);
 			RETURN_THROWS();
 		}
@@ -5505,7 +5540,7 @@ ZEND_METHOD(ReflectionClass, implementsInterface)
 		}
 
 		interface_ce = argument->ptr;
-	} else if ((interface_ce = zend_lookup_class(interface_str)) == NULL) {
+	} else if ((interface_ce = reflection_lookup_class(interface_str)) == NULL) {
 		zend_throw_exception_ex(reflection_exception_ptr, 0, "Interface \"%pS\" does not exist", interface_str);
 		RETURN_THROWS();
 	}
@@ -5654,7 +5689,7 @@ ZEND_METHOD(ReflectionProperty, __construct)
 
 	if (classname_obj) {
 		ce = classname_obj->ce;
-	} else if ((ce = zend_lookup_class(classname_str)) == NULL) {
+	} else if ((ce = reflection_lookup_class(classname_str)) == NULL) {
 		zend_throw_exception_ex(reflection_exception_ptr, 0, "Class \"%pS\" does not exist", classname_str);
 		RETURN_THROWS();
 	}
@@ -5757,7 +5792,12 @@ static void _property_check_flag(INTERNAL_FUNCTION_PARAMETERS, int mask) /* {{{ 
 /* {{{ Returns whether this property is public */
 ZEND_METHOD(ReflectionProperty, isPublic)
 {
-	_property_check_flag(INTERNAL_FUNCTION_PARAM_PASSTHRU, ZEND_ACC_PUBLIC);
+	const reflection_object *intern;
+	const property_reference *ref;
+
+	ZEND_PARSE_PARAMETERS_NONE();
+	GET_REFLECTION_OBJECT_PTR(ref);
+	RETURN_BOOL(prop_get_flags(ref) & ZEND_ACC_PUBLIC);
 }
 /* }}} */
 
@@ -5783,6 +5823,11 @@ ZEND_METHOD(ReflectionProperty, isPrivateSet)
 ZEND_METHOD(ReflectionProperty, isProtectedSet)
 {
 	_property_check_flag(INTERNAL_FUNCTION_PARAM_PASSTHRU, ZEND_ACC_PROTECTED_SET);
+}
+
+ZEND_METHOD(ReflectionProperty, isModuleInternalSet)
+{
+	_property_check_flag(INTERNAL_FUNCTION_PARAM_PASSTHRU, ZEND_ACC_MODULE_INTERNAL_SET);
 }
 
 /* {{{ Returns whether this property is static */
@@ -5844,7 +5889,8 @@ ZEND_METHOD(ReflectionProperty, getModifiers)
 {
 	const reflection_object *intern;
 	const property_reference *ref;
-	uint32_t keep_flags = ZEND_ACC_PPP_MASK | ZEND_ACC_PPP_SET_MASK | ZEND_ACC_STATIC | ZEND_ACC_READONLY | ZEND_ACC_ABSTRACT | ZEND_ACC_VIRTUAL | ZEND_ACC_FINAL;
+	uint32_t keep_flags = ZEND_ACC_PPP_MASK | ZEND_ACC_PPP_SET_MASK | ZEND_ACC_STATIC | ZEND_ACC_READONLY | ZEND_ACC_ABSTRACT | ZEND_ACC_VIRTUAL | ZEND_ACC_FINAL
+		| ZEND_ACC_MODULE_INTERNAL_SET;
 
 	ZEND_PARSE_PARAMETERS_NONE();
 	GET_REFLECTION_OBJECT_PTR(ref);
@@ -6641,7 +6687,7 @@ static zend_result get_ce_from_scope_name(zend_class_entry **scope, zend_string 
 		return SUCCESS;
 	}
 
-	*scope = zend_lookup_class(scope_name);
+	*scope = reflection_lookup_class(scope_name);
 	if (!*scope) {
 		zend_throw_error(NULL, "Class \"%pS\" not found", scope_name);
 		return FAILURE;
@@ -6658,12 +6704,17 @@ static zend_always_inline uint32_t set_visibility_to_visibility(uint32_t set_vis
 			return ZEND_ACC_PROTECTED;
 		case ZEND_ACC_PRIVATE_SET:
 			return ZEND_ACC_PRIVATE;
+		case ZEND_ACC_MODULE_INTERNAL_SET:
+			return ZEND_ACC_MODULE_INTERNAL;
 		default: ZEND_UNREACHABLE();
 	}
 }
 
 static bool check_visibility(uint32_t visibility, const zend_class_entry *ce, const zend_class_entry *scope)
 {
+	if (visibility & ZEND_ACC_MODULE_INTERNAL) {
+		return scope && zend_module_scope_allows(ce, scope);
+	}
 	if (!(visibility & ZEND_ACC_PUBLIC) && (scope != ce)) {
 		if (!scope) {
 			return false;
@@ -6844,7 +6895,7 @@ handle_magic_set:
 		}
 		RETURN_FALSE;
 	}
-	uint32_t set_visibility = prop->flags & ZEND_ACC_PPP_SET_MASK;
+	uint32_t set_visibility = prop->flags & ZEND_ACC_ALL_SET_MASK;
 	if (!set_visibility) {
 		set_visibility = zend_visibility_to_set_visibility(prop->flags & ZEND_ACC_PPP_MASK);
 	}
@@ -8159,6 +8210,771 @@ ZEND_METHOD(ReflectionConstant, __toString)
 	RETURN_STR(smart_str_extract(&str));
 }
 
+/* Not on ReflectionClass: a class's module visibility is its module's claim
+ * (ReflectionModule::getSymbolVisibility()). */
+ZEND_METHOD(ReflectionMethod, isModuleInternal)
+{
+	const reflection_object *intern;
+	const zend_function *mptr;
+
+	ZEND_PARSE_PARAMETERS_NONE();
+	GET_REFLECTION_OBJECT_PTR(mptr);
+	RETURN_BOOL(mptr->common.fn_flags & ZEND_ACC_MODULE_INTERNAL);
+}
+
+ZEND_METHOD(ReflectionProperty, isModuleInternal)
+{
+	_property_check_flag(INTERNAL_FUNCTION_PARAM_PASSTHRU, ZEND_ACC_MODULE_INTERNAL);
+}
+
+ZEND_METHOD(ReflectionClassConstant, isModuleInternal)
+{
+	_class_constant_check_flag(INTERNAL_FUNCTION_PARAM_PASSTHRU, ZEND_ACC_MODULE_INTERNAL);
+}
+
+/* {{{ Module reflection helpers */
+
+static zend_class_entry *reflection_module_lookup(const char *name, size_t len)
+{
+	if (len && name[0] == '\\') {
+		name++;
+		len--;
+	}
+	zend_string *lc = zend_string_alloc(len, 0);
+	zend_str_tolower_copy(ZSTR_VAL(lc), name, len);
+	zend_class_entry *ce = zend_hash_find_ptr(EG(class_table), lc);
+	zend_string_release(lc);
+	return (ce && (ce->ce_flags2 & ZEND_ACC2_MODULE)) ? ce : NULL;
+}
+
+static void reflection_module_factory(zend_class_entry *bce, zval *object)
+{
+	object_init_ex(object, reflection_module_ptr);
+	reflection_object *intern = Z_REFLECTION_P(object);
+	intern->ptr = bce;
+	intern->ref_type = REF_TYPE_OTHER;
+	intern->ce = bce;
+	ZVAL_STR_COPY(reflection_prop_name(Z_OBJ_P(object)), bce->name);
+}
+
+static zend_class_entry *reflection_module_owner_of(const zend_class_entry *ce)
+{
+	return ce->module_len ? reflection_module_lookup(ZSTR_VAL(ce->name), ce->module_len) : NULL;
+}
+
+static bool reflection_module_owns_class(const zend_class_entry *bce, const zend_string *key, const zend_class_entry *ce)
+{
+	if (!key || ZSTR_VAL(key)[0] == '\0' || ce == bce
+	 || ZSTR_LEN(key) != ZSTR_LEN(ce->name)
+	 || !zend_string_equals_ci(key, ce->name)) {
+		return false;
+	}
+	size_t ml = ZSTR_LEN(bce->name);
+	return ce->module_len == ml
+		&& zend_binary_strncasecmp(ZSTR_VAL(ce->name), ml, ZSTR_VAL(bce->name), ml, ml) == 0;
+}
+
+static bool reflection_module_owns_function(const zend_class_entry *bce, const zend_string *key, const zend_function *fn)
+{
+	const char *pv;
+	size_t pl;
+	if (!key || fn->type != ZEND_USER_FUNCTION
+	 || !(fn->common.fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER)
+	 || !zend_module_function_owner_prefix(fn, &pv, &pl)
+	 || pl != ZSTR_LEN(bce->name)
+	 || zend_binary_strncasecmp(pv, pl, ZSTR_VAL(bce->name), pl, pl) != 0) {
+		return false;
+	}
+	const zend_string *fname = fn->common.function_name;
+	if (fn->common.fn_flags & ZEND_ACC_CLOSURE) {
+		return false;
+	}
+	return ZSTR_LEN(key) == ZSTR_LEN(fname) && zend_string_equals_ci(key, fname);
+}
+
+static bool reflection_module_class_is_internal(const zend_class_entry *ce)
+{
+	if (!(ce->ce_flags2 & ZEND_ACC2_MODULE_MEMBER) && !(ce->ce_flags2 & ZEND_ACC2_MODULE)) {
+		return false;
+	}
+	return reflection_module_owner_of(ce) && zend_module_member_is_internal(ce);
+}
+
+typedef enum { RM_CLASS, RM_INTERFACE, RM_TRAIT, RM_ENUM, RM_MODULE } reflection_module_kind;
+
+static bool reflection_module_kind_matches(const zend_class_entry *m, reflection_module_kind kind)
+{
+	switch (kind) {
+		case RM_MODULE:    return (m->ce_flags2 & ZEND_ACC2_MODULE) != 0;
+		case RM_INTERFACE: return (m->ce_flags & ZEND_ACC_INTERFACE) != 0;
+		case RM_TRAIT:     return (m->ce_flags & ZEND_ACC_TRAIT) != 0;
+		case RM_ENUM:      return (m->ce_flags & ZEND_ACC_ENUM) != 0;
+		case RM_CLASS:
+		default:
+			return (m->ce_flags & (ZEND_ACC_INTERFACE | ZEND_ACC_TRAIT | ZEND_ACC_ENUM)) == 0
+				&& !(m->ce_flags2 & ZEND_ACC2_MODULE);
+	}
+}
+
+static void reflection_module_list_kind(zval *return_value, zend_class_entry *bce, reflection_module_kind kind, bool names)
+{
+	zend_module_bind_pending_classes_of(bce);
+	if (EG(exception)) {
+		RETURN_THROWS();
+	}
+	array_init(return_value);
+	zend_string *key;
+	zval *val;
+	ZEND_HASH_MAP_FOREACH_STR_KEY_VAL(EG(class_table), key, val) {
+		zend_class_entry *m = Z_CE_P(val);
+		if (Z_TYPE_P(val) != IS_PTR || !reflection_module_owns_class(bce, key, m)
+		 || !reflection_module_kind_matches(m, kind)) {
+			continue;
+		}
+		if (names) {
+			add_next_index_str(return_value, zend_string_copy(m->name));
+		} else {
+			zval obj;
+			if (kind == RM_MODULE) {
+				reflection_module_factory(m, &obj);
+			} else {
+				zend_reflection_class_factory(m, &obj);
+			}
+			zend_hash_update(Z_ARRVAL_P(return_value), m->name, &obj);
+		}
+	} ZEND_HASH_FOREACH_END();
+}
+
+static void reflection_module_list_functions(zval *return_value, zend_class_entry *bce, bool names)
+{
+	array_init(return_value);
+	zend_string *key;
+	zend_function *fn;
+	ZEND_HASH_MAP_FOREACH_STR_KEY_PTR(EG(function_table), key, fn) {
+		if (!reflection_module_owns_function(bce, key, fn)) {
+			continue;
+		}
+		if (names) {
+			add_next_index_str(return_value, zend_string_copy(fn->common.function_name));
+		} else {
+			zval obj;
+			reflection_function_factory(fn, NULL, &obj);
+			zend_hash_update(Z_ARRVAL_P(return_value), fn->common.function_name, &obj);
+		}
+	} ZEND_HASH_FOREACH_END();
+}
+
+static zend_constant *reflection_module_find_constant(const zend_class_entry *bce, const zend_string *tail)
+{
+	zend_string *name = zend_string_concat3(
+		ZSTR_VAL(bce->name), ZSTR_LEN(bce->name), "\\", 1, ZSTR_VAL(tail), ZSTR_LEN(tail));
+	zend_string *key = zend_module_const_key(name);
+	zend_constant *c = zend_get_constant_ptr(key);
+	zend_string_release(key);
+	if (!c) {
+		/* An inline constant not used yet, including one in a namespace block ("\\Sub\\K") */
+		c = zend_module_materialize_constant(ZSTR_VAL(name), ZSTR_LEN(name), false);
+	}
+	zend_string_release(name);
+	return (c && zend_module_const_owner_len(c) == ZSTR_LEN(bce->name)) ? c : NULL;
+}
+
+static bool reflection_module_constant_is_internal(const zend_constant *c)
+{
+	uint32_t mlen = zend_module_const_owner_len(c);
+	return zend_module_member_claims_internal(c, c->name, ZSTR_VAL(c->name), mlen,
+		ZEND_MODULE_KIND_CONST);
+}
+
+static bool reflection_module_const_is_alias(const zend_class_entry *bce, const zend_string *name)
+{
+	zend_php_module *m = zend_lookup_module_str(ZSTR_VAL(bce->name), ZSTR_LEN(bce->name));
+	if (!m || !zend_hash_num_elements(&m->member_names)) {
+		return false;
+	}
+	zend_string *key = zend_module_member_key_str(name, ZEND_MODULE_KIND_CONST);
+	bool alias = zend_hash_exists(&m->member_names, key);
+	zend_string_release(key);
+	return alias;
+}
+
+static void reflection_module_collect_constants(const zend_class_entry *bce, HashTable *out)
+{
+	zend_hash_init(out, 8, NULL, NULL, 0);
+	zend_module_materialize_constants_of((zend_class_entry *) bce);
+	zend_string *key;
+	ZEND_HASH_MAP_FOREACH_STR_KEY(&bce->constants_table, key) {
+		if (key && ZSTR_VAL(key)[0] == '\\') {
+			zend_string *tail = zend_string_init(ZSTR_VAL(key) + 1, ZSTR_LEN(key) - 1, 0);
+			zend_constant *c = reflection_module_find_constant(bce, tail);
+			zend_string_release(tail);
+			if (c && !reflection_module_const_is_alias(bce, c->name)) {
+				zend_hash_add_ptr(out, c->name, c);
+			}
+		}
+	} ZEND_HASH_FOREACH_END();
+	if (EG(module_const_owners)) {
+		zend_string *cn;
+		void *len;
+		size_t ml = ZSTR_LEN(bce->name);
+		ZEND_HASH_MAP_FOREACH_STR_KEY_PTR(EG(module_const_owners), cn, len) {
+			if ((uintptr_t) len != ml
+			 || zend_binary_strncasecmp(ZSTR_VAL(cn), ml, ZSTR_VAL(bce->name), ml, ml) != 0) {
+				continue;
+			}
+			zend_string *ckey = zend_module_const_key(cn);
+			zend_constant *c = zend_hash_find_ptr(EG(zend_constants), ckey);
+			zend_string_release(ckey);
+			if (c && !reflection_module_const_is_alias(bce, c->name)) {
+				zend_hash_add_ptr(out, c->name, c);
+			}
+		} ZEND_HASH_FOREACH_END();
+	}
+}
+
+#define REFLECTION_MODULE_FOREACH_CONSTANT(bce, cn, c) do { \
+		HashTable _consts; \
+		zend_string *cn; \
+		zend_constant *c; \
+		reflection_module_collect_constants((bce), &_consts); \
+		ZEND_HASH_MAP_FOREACH_STR_KEY_PTR(&_consts, cn, c) {
+#define REFLECTION_MODULE_FOREACH_CONSTANT_END() \
+		} ZEND_HASH_FOREACH_END(); \
+		zend_hash_destroy(&_consts); \
+	} while (0)
+
+typedef enum { RMV_NONE, RMV_PUBLIC, RMV_INTERNAL } reflection_module_visibility;
+
+static reflection_module_visibility reflection_module_member_visibility_ex(zend_class_entry *bce, zend_string *symbol, bool *loaded, int kind)
+{
+	const char *sv = ZSTR_VAL(symbol);
+	size_t sl = ZSTR_LEN(symbol);
+	if (sl && sv[0] == '\\') {
+		sv++;
+		sl--;
+	}
+	size_t ml = ZSTR_LEN(bce->name);
+	zend_string *tail;
+	if (sl > ml + 1 && sv[ml] == '\\'
+	 && zend_binary_strncasecmp(sv, ml, ZSTR_VAL(bce->name), ml, ml) == 0) {
+		tail = zend_string_init(sv + ml + 1, sl - ml - 1, 0);
+	} else {
+		tail = zend_string_init(sv, sl, 0);
+	}
+	if (ZSTR_LEN(tail) == 0) {
+		zend_string_release(tail);
+		return RMV_NONE;
+	}
+	reflection_module_visibility result = RMV_NONE;
+	zend_string *canonical = zend_string_concat3(
+		ZSTR_VAL(bce->name), ZSTR_LEN(bce->name), "\\", 1, ZSTR_VAL(tail), ZSTR_LEN(tail));
+	zend_string *lc = zend_string_tolower(canonical);
+
+	zend_class_entry *member_ce = (kind < 0 || kind == ZEND_MODULE_KIND_CLASS)
+		? zend_hash_find_ptr(EG(class_table), lc) : NULL;
+	if (member_ce && member_ce != bce && reflection_module_owner_of(member_ce) == bce) {
+		result = reflection_module_class_is_internal(member_ce) ? RMV_INTERNAL : RMV_PUBLIC;
+		goto done;
+	}
+	zval *pending = (!member_ce && (kind < 0 || kind == ZEND_MODULE_KIND_CLASS) && EG(module_pending_classes))
+		? zend_hash_find(EG(module_pending_classes), lc) : NULL;
+	zval *pending_slot = pending ? zend_hash_find(EG(class_table), Z_STR_P(pending)) : NULL;
+	if (pending_slot && ((zend_class_entry *) Z_PTR_P(pending_slot))->module_len == ml) {
+		zend_php_module *mod = zend_lookup_module_str(ZSTR_VAL(bce->name), ZSTR_LEN(bce->name));
+		zend_string *key = zend_module_member_key_str(canonical, ZEND_MODULE_KIND_CLASS);
+		void *vis = mod ? zend_hash_find_ptr(&mod->members, key) : NULL;
+		zend_string_release(key);
+		if (loaded) {
+			*loaded = false;
+		}
+		result = (!vis || (uintptr_t) vis == ZEND_MODULE_MEMBER_INTERNAL) ? RMV_INTERNAL : RMV_PUBLIC;
+		goto claimed;
+	}
+	zend_function *fn = (kind < 0 || kind == ZEND_MODULE_KIND_FUNCTION)
+		? zend_hash_find_ptr(EG(function_table), lc) : NULL;
+	if (fn && fn->type == ZEND_USER_FUNCTION && (fn->common.fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER)) {
+		const char *pv;
+		size_t pl;
+		if (zend_module_function_owner_prefix(fn, &pv, &pl) && pl == ml
+		 && zend_binary_strncasecmp(pv, pl, ZSTR_VAL(bce->name), pl, pl) == 0) {
+			result = zend_module_function_is_internal(fn) ? RMV_INTERNAL : RMV_PUBLIC;
+			goto done;
+		}
+	}
+	zend_constant *mc = (kind < 0 || kind == ZEND_MODULE_KIND_CONST)
+		? reflection_module_find_constant(bce, tail) : NULL;
+	if (mc) {
+		result = reflection_module_constant_is_internal(mc) ? RMV_INTERNAL : RMV_PUBLIC;
+		goto done;
+	}
+	{
+		zend_php_module *mod = zend_lookup_module_str(ZSTR_VAL(bce->name), ZSTR_LEN(bce->name));
+		void *vis = NULL;
+		for (uint32_t k = ZEND_MODULE_KIND_CLASS; mod && !vis && k <= ZEND_MODULE_KIND_CONST; k++) {
+			if (kind >= 0 && (uint32_t) kind != k) {
+				continue;
+			}
+			zend_string *key = zend_module_member_key_str(canonical, k);
+			vis = zend_hash_find_ptr(&mod->members, key);
+			zend_string_release(key);
+		}
+		if (vis) {
+			if (loaded) {
+				*loaded = false;
+			}
+			result = (uintptr_t) vis == ZEND_MODULE_MEMBER_INTERNAL ? RMV_INTERNAL : RMV_PUBLIC;
+			goto claimed;
+		}
+	}
+done:
+	if (loaded) {
+		*loaded = result != RMV_NONE;
+	}
+claimed:
+	zend_string_release(lc);
+	zend_string_release(canonical);
+	zend_string_release(tail);
+	return result;
+}
+
+#define GET_REFLECTION_MODULE(bce) do { \
+		reflection_object *_intern = Z_REFLECTION_P(ZEND_THIS); \
+		if (UNEXPECTED(_intern->ptr == NULL)) { \
+			zend_throw_error(NULL, "Internal error: Failed to retrieve the reflection object"); \
+			RETURN_THROWS(); \
+		} \
+		(bce) = _intern->ptr; \
+	} while (0)
+/* }}} */
+
+/* {{{ ReflectionModule */
+ZEND_METHOD(ReflectionModule, __construct)
+{
+	zend_string *module_name;
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_STR(module_name)
+	ZEND_PARSE_PARAMETERS_END();
+
+	zend_class_entry *bce = reflection_module_lookup(ZSTR_VAL(module_name), ZSTR_LEN(module_name));
+	if (!bce && !EG(exception)) {
+		zend_class_entry *ce = zend_lookup_class(module_name);
+		if (ce && (ce->ce_flags2 & ZEND_ACC2_MODULE)) {
+			bce = ce;
+		}
+	}
+	if (!bce) {
+		if (EG(exception)) {
+			RETURN_THROWS();
+		}
+		zend_throw_exception_ex(reflection_exception_ptr, 0,
+			"Module \"%s\" does not exist", ZSTR_VAL(module_name));
+		RETURN_THROWS();
+	}
+	reflection_object *intern = Z_REFLECTION_P(ZEND_THIS);
+	intern->ptr = bce;
+	intern->ref_type = REF_TYPE_OTHER;
+	intern->ce = bce;
+	zval *prop = reflection_prop_name(Z_OBJ_P(ZEND_THIS));
+	zval_ptr_dtor(prop);
+	ZVAL_STR_COPY(prop, bce->name);
+}
+
+static void reflection_module_member_lines(smart_str *str, zend_class_entry *bce)
+{
+	zend_module_bind_pending_classes_of(bce);
+	zend_string *key;
+	zval *val;
+	ZEND_HASH_MAP_FOREACH_STR_KEY_VAL(EG(class_table), key, val) {
+		zend_class_entry *m = Z_CE_P(val);
+		if (Z_TYPE_P(val) != IS_PTR || !reflection_module_owns_class(bce, key, m)) {
+			continue;
+		}
+		const char *kind = (m->ce_flags2 & ZEND_ACC2_MODULE) ? "module" : zend_get_object_type_case(m, false);
+		smart_str_append_printf(str, "    %s %s %s\n",
+			reflection_module_class_is_internal(m) ? "internal" : "public", kind, ZSTR_VAL(m->name));
+	} ZEND_HASH_FOREACH_END();
+	zend_function *fn;
+	ZEND_HASH_MAP_FOREACH_STR_KEY_PTR(EG(function_table), key, fn) {
+		if (reflection_module_owns_function(bce, key, fn)) {
+			smart_str_append_printf(str, "    %s function %s\n",
+				zend_module_function_is_internal(fn) ? "internal" : "public", ZSTR_VAL(fn->common.function_name));
+		}
+	} ZEND_HASH_FOREACH_END();
+	REFLECTION_MODULE_FOREACH_CONSTANT(bce, cname, c) {
+		smart_str_append_printf(str, "    %s const %s\n",
+			reflection_module_constant_is_internal(c) ? "internal" : "public", ZSTR_VAL(cname));
+	} REFLECTION_MODULE_FOREACH_CONSTANT_END();
+}
+
+ZEND_METHOD(ReflectionModule, __toString)
+{
+	zend_class_entry *bce;
+	ZEND_PARSE_PARAMETERS_NONE();
+	GET_REFLECTION_MODULE(bce);
+
+	smart_str str = {0};
+	zend_class_entry *parent = reflection_module_owner_of(bce);
+	smart_str_append_printf(&str, "Module [ <user> %s%s ] {\n",
+		parent && zend_module_member_is_internal(bce) ? "internal " : "", ZSTR_VAL(bce->name));
+	if (bce->type == ZEND_USER_CLASS && bce->info.user.filename) {
+		smart_str_append_printf(&str, "  @@ %s %d-%d\n", ZSTR_VAL(bce->info.user.filename),
+			bce->info.user.line_start, bce->info.user.line_end);
+	}
+	smart_str_appends(&str, "\n  - Members {\n");
+	reflection_module_member_lines(&str, bce);
+	smart_str_appends(&str, "  }\n}\n");
+	RETURN_STR(smart_str_extract(&str));
+}
+
+ZEND_METHOD(ReflectionModule, getName)
+{
+	zend_class_entry *bce;
+	ZEND_PARSE_PARAMETERS_NONE();
+	GET_REFLECTION_MODULE(bce);
+	RETURN_STR_COPY(bce->name);
+}
+
+ZEND_METHOD(ReflectionModule, getShortName)
+{
+	zend_class_entry *bce;
+	ZEND_PARSE_PARAMETERS_NONE();
+	GET_REFLECTION_MODULE(bce);
+	const char *v = ZSTR_VAL(bce->name), *end = v + ZSTR_LEN(bce->name);
+	const char *bs = zend_memrchr(v, '\\', ZSTR_LEN(bce->name));
+	const char *start = bs ? bs + 1 : v;
+	RETURN_STRINGL(start, end - start);
+}
+
+static size_t reflection_module_ns_len(const zend_class_entry *bce)
+{
+	const zend_class_entry *root = bce;
+	while (root->module_len) {
+		const zend_class_entry *up = zend_hash_str_find_ptr_lc(EG(class_table), ZSTR_VAL(bce->name), root->module_len);
+		if (!up) {
+			break;
+		}
+		root = up;
+	}
+	size_t root_len = root == bce ? ZSTR_LEN(bce->name) : ZSTR_LEN(root->name);
+	const char *bs = zend_memrchr(ZSTR_VAL(bce->name), '\\', root_len);
+	return bs ? (size_t) (bs - ZSTR_VAL(bce->name)) : 0;
+}
+
+ZEND_METHOD(ReflectionModule, getNamespaceName)
+{
+	zend_class_entry *bce;
+	ZEND_PARSE_PARAMETERS_NONE();
+	GET_REFLECTION_MODULE(bce);
+	RETURN_STRINGL(ZSTR_VAL(bce->name), reflection_module_ns_len(bce));
+}
+
+ZEND_METHOD(ReflectionModule, inNamespace)
+{
+	zend_class_entry *bce;
+	ZEND_PARSE_PARAMETERS_NONE();
+	GET_REFLECTION_MODULE(bce);
+	RETURN_BOOL(reflection_module_ns_len(bce) > 0);
+}
+
+ZEND_METHOD(ReflectionModule, getParentModule)
+{
+	zend_class_entry *bce;
+	ZEND_PARSE_PARAMETERS_NONE();
+	GET_REFLECTION_MODULE(bce);
+	zend_class_entry *parent = reflection_module_owner_of(bce);
+	if (!parent) {
+		RETURN_NULL();
+	}
+	reflection_module_factory(parent, return_value);
+}
+
+ZEND_METHOD(ReflectionModule, getFileName)
+{
+	zend_class_entry *bce;
+	ZEND_PARSE_PARAMETERS_NONE();
+	GET_REFLECTION_MODULE(bce);
+	if (bce->type == ZEND_USER_CLASS && bce->info.user.filename) {
+		RETURN_STR_COPY(bce->info.user.filename);
+	}
+	RETURN_FALSE;
+}
+
+ZEND_METHOD(ReflectionModule, getStartLine)
+{
+	zend_class_entry *bce;
+	ZEND_PARSE_PARAMETERS_NONE();
+	GET_REFLECTION_MODULE(bce);
+	if (bce->type == ZEND_USER_CLASS) {
+		RETURN_LONG(bce->info.user.line_start);
+	}
+	RETURN_FALSE;
+}
+
+ZEND_METHOD(ReflectionModule, getEndLine)
+{
+	zend_class_entry *bce;
+	ZEND_PARSE_PARAMETERS_NONE();
+	GET_REFLECTION_MODULE(bce);
+	if (bce->type == ZEND_USER_CLASS) {
+		RETURN_LONG(bce->info.user.line_end);
+	}
+	RETURN_FALSE;
+}
+
+#define REFLECTION_MODULE_LIST(method, kind, names) \
+	ZEND_METHOD(ReflectionModule, method) \
+	{ \
+		zend_class_entry *bce; \
+		ZEND_PARSE_PARAMETERS_NONE(); \
+		GET_REFLECTION_MODULE(bce); \
+		reflection_module_list_kind(return_value, bce, kind, names); \
+	}
+
+REFLECTION_MODULE_LIST(getClasses, RM_CLASS, false)
+REFLECTION_MODULE_LIST(getClassNames, RM_CLASS, true)
+REFLECTION_MODULE_LIST(getInterfaces, RM_INTERFACE, false)
+REFLECTION_MODULE_LIST(getInterfaceNames, RM_INTERFACE, true)
+REFLECTION_MODULE_LIST(getTraits, RM_TRAIT, false)
+REFLECTION_MODULE_LIST(getTraitNames, RM_TRAIT, true)
+REFLECTION_MODULE_LIST(getEnums, RM_ENUM, false)
+REFLECTION_MODULE_LIST(getEnumNames, RM_ENUM, true)
+REFLECTION_MODULE_LIST(getModules, RM_MODULE, false)
+REFLECTION_MODULE_LIST(getModuleNames, RM_MODULE, true)
+
+ZEND_METHOD(ReflectionModule, getFunctions)
+{
+	zend_class_entry *bce;
+	ZEND_PARSE_PARAMETERS_NONE();
+	GET_REFLECTION_MODULE(bce);
+	reflection_module_list_functions(return_value, bce, false);
+}
+
+ZEND_METHOD(ReflectionModule, getFunctionNames)
+{
+	zend_class_entry *bce;
+	ZEND_PARSE_PARAMETERS_NONE();
+	GET_REFLECTION_MODULE(bce);
+	reflection_module_list_functions(return_value, bce, true);
+}
+
+/* Reflection bypasses `internal`, as it does `private`. */
+ZEND_METHOD(ReflectionModule, getConstants)
+{
+	zend_class_entry *bce;
+	ZEND_PARSE_PARAMETERS_NONE();
+	GET_REFLECTION_MODULE(bce);
+	array_init(return_value);
+
+	size_t ml = ZSTR_LEN(bce->name);
+	REFLECTION_MODULE_FOREACH_CONSTANT(bce, cname, c) {
+		zval val;
+		ZVAL_COPY_OR_DUP(&val, &c->value);
+		zend_hash_str_update(Z_ARRVAL_P(return_value),
+			ZSTR_VAL(cname) + ml + 1, ZSTR_LEN(cname) - ml - 1, &val);
+	} REFLECTION_MODULE_FOREACH_CONSTANT_END();
+}
+
+static void reflection_module_member_names(INTERNAL_FUNCTION_PARAMETERS, uint32_t kind)
+{
+	zend_class_entry *bce;
+	zend_long filter = ZEND_ACC_PUBLIC;
+	ZEND_PARSE_PARAMETERS_START(0, 1)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_LONG(filter)
+	ZEND_PARSE_PARAMETERS_END();
+	GET_REFLECTION_MODULE(bce);
+
+	array_init(return_value);
+	zend_php_module *m = zend_lookup_module_str(ZSTR_VAL(bce->name), ZSTR_LEN(bce->name));
+	if (!m) {
+		return;
+	}
+	size_t ml = ZSTR_LEN(bce->name);
+	zend_string *key;
+	zend_string *member_name;
+	ZEND_HASH_MAP_FOREACH_STR_KEY_PTR(&m->claim_names, key, member_name) {
+		char last = ZSTR_LEN(key) ? ZSTR_VAL(key)[ZSTR_LEN(key) - 1] : 0;
+		uint32_t k = last == '=' ? ZEND_MODULE_KIND_CONST
+			: (last == ')' ? ZEND_MODULE_KIND_FUNCTION : ZEND_MODULE_KIND_CLASS);
+		if (k != kind) {
+			continue;
+		}
+		bool internal;
+		void *vis = zend_hash_find_ptr(&m->members, key);
+		if (vis) {
+			internal = (uintptr_t) vis == ZEND_MODULE_MEMBER_INTERNAL;
+		} else {
+			zend_string *ckey = zend_string_init(ZSTR_VAL(member_name) + ml, ZSTR_LEN(member_name) - ml, 0);
+			zend_class_constant *cc = zend_hash_find_ptr(&bce->constants_table, ckey);
+			zend_string_release(ckey);
+			internal = cc && (ZEND_CLASS_CONST_FLAGS(cc) & ZEND_ACC_MODULE_INTERNAL);
+		}
+		if (filter & (internal ? ZEND_ACC_MODULE_INTERNAL : ZEND_ACC_PUBLIC)) {
+			add_next_index_str(return_value, zend_string_copy(member_name));
+		}
+	} ZEND_HASH_FOREACH_END();
+}
+
+ZEND_METHOD(ReflectionModule, getMemberClasses)
+{
+	reflection_module_member_names(INTERNAL_FUNCTION_PARAM_PASSTHRU, ZEND_MODULE_KIND_CLASS);
+}
+
+ZEND_METHOD(ReflectionModule, getMemberFunctions)
+{
+	reflection_module_member_names(INTERNAL_FUNCTION_PARAM_PASSTHRU, ZEND_MODULE_KIND_FUNCTION);
+}
+
+ZEND_METHOD(ReflectionModule, getMemberConstants)
+{
+	reflection_module_member_names(INTERNAL_FUNCTION_PARAM_PASSTHRU, ZEND_MODULE_KIND_CONST);
+}
+
+#define REFLECTION_MODULE_MEMBER_PARAMS(symbol, kind) \
+	zend_object *_kind_obj = NULL; \
+	ZEND_PARSE_PARAMETERS_START(1, 2) \
+		Z_PARAM_STR(symbol) \
+		Z_PARAM_OPTIONAL \
+		Z_PARAM_OBJ_OF_CLASS_OR_NULL(_kind_obj, reflection_module_member_kind_ptr) \
+	ZEND_PARSE_PARAMETERS_END(); \
+	int kind = _kind_obj ? zend_enum_fetch_case_id(_kind_obj) - ZEND_ENUM_ModuleMemberKind_ClassLike : -1
+
+ZEND_METHOD(ReflectionModule, hasMember)
+{
+	zend_class_entry *bce;
+	zend_string *symbol;
+	REFLECTION_MODULE_MEMBER_PARAMS(symbol, kind);
+	GET_REFLECTION_MODULE(bce);
+	RETURN_BOOL(reflection_module_member_visibility_ex(bce, symbol, NULL, kind) != RMV_NONE);
+}
+
+/* Declared visibility, not whether the caller may access it. */
+ZEND_METHOD(ReflectionModule, getSymbolVisibility)
+{
+	zend_class_entry *bce;
+	zend_string *symbol;
+	REFLECTION_MODULE_MEMBER_PARAMS(symbol, kind);
+	GET_REFLECTION_MODULE(bce);
+
+	switch (reflection_module_member_visibility_ex(bce, symbol, NULL, kind)) {
+		case RMV_PUBLIC:
+			RETURN_STRING("public");
+		case RMV_INTERNAL:
+			RETURN_STRING("internal");
+		case RMV_NONE:
+		default:
+			zend_throw_exception_ex(reflection_exception_ptr, 0,
+				"Symbol \"%s\" is not a member of module \"%s\"", ZSTR_VAL(symbol), ZSTR_VAL(bce->name));
+			RETURN_THROWS();
+	}
+}
+
+ZEND_METHOD(ReflectionModule, isMemberLoaded)
+{
+	zend_class_entry *bce;
+	zend_string *symbol;
+	REFLECTION_MODULE_MEMBER_PARAMS(symbol, kind);
+	GET_REFLECTION_MODULE(bce);
+
+	bool loaded;
+	if (reflection_module_member_visibility_ex(bce, symbol, &loaded, kind) == RMV_NONE) {
+		zend_throw_exception_ex(reflection_exception_ptr, 0,
+			"Symbol \"%s\" is not a member of module \"%s\"", ZSTR_VAL(symbol), ZSTR_VAL(bce->name));
+		RETURN_THROWS();
+	}
+	RETURN_BOOL(loaded);
+}
+
+ZEND_METHOD(ReflectionModule, getAttributes)
+{
+	zend_class_entry *bce;
+	GET_REFLECTION_MODULE(bce);
+	reflect_attributes(INTERNAL_FUNCTION_PARAM_PASSTHRU,
+		bce->attributes, 0, bce, ZEND_ATTRIBUTE_TARGET_MODULE,
+		bce->type == ZEND_USER_CLASS ? bce->info.user.filename : NULL, NULL);
+}
+/* }}} */
+
+/* {{{ Module methods of ReflectionClass / ReflectionFunction */
+ZEND_METHOD(ReflectionClass, isModuleInternal)
+{
+	reflection_object *intern;
+	zend_class_entry *ce;
+	ZEND_PARSE_PARAMETERS_NONE();
+	GET_REFLECTION_OBJECT_PTR(ce);
+	RETURN_BOOL(reflection_module_class_is_internal(ce));
+}
+
+ZEND_METHOD(ReflectionClass, getModule)
+{
+	reflection_object *intern;
+	zend_class_entry *ce;
+	ZEND_PARSE_PARAMETERS_NONE();
+	GET_REFLECTION_OBJECT_PTR(ce);
+	zend_class_entry *owner = NULL;
+	if ((ce->ce_flags2 & ZEND_ACC2_MODULE_MEMBER) || (ce->ce_flags2 & ZEND_ACC2_MODULE)) {
+		owner = reflection_module_owner_of(ce);
+	}
+	if (!owner) {
+		RETURN_NULL();
+	}
+	reflection_module_factory(owner, return_value);
+}
+
+ZEND_METHOD(ReflectionFunction, isModuleInternal)
+{
+	reflection_object *intern;
+	zend_function *fptr;
+	ZEND_PARSE_PARAMETERS_NONE();
+	GET_REFLECTION_OBJECT_PTR(fptr);
+	RETURN_BOOL(fptr->type == ZEND_USER_FUNCTION
+		&& (fptr->common.fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER)
+		&& !(fptr->common.fn_flags & ZEND_ACC_CLOSURE)
+		&& zend_module_function_is_internal(fptr));
+}
+
+ZEND_METHOD(ReflectionFunction, getModule)
+{
+	reflection_object *intern;
+	zend_function *fptr;
+	ZEND_PARSE_PARAMETERS_NONE();
+	GET_REFLECTION_OBJECT_PTR(fptr);
+	const char *pv;
+	size_t pl;
+	zend_class_entry *owner = NULL;
+	if (fptr->type == ZEND_USER_FUNCTION && zend_module_function_owner_prefix(fptr, &pv, &pl)) {
+		owner = reflection_module_lookup(pv, pl);
+	}
+	if (!owner) {
+		RETURN_NULL();
+	}
+	reflection_module_factory(owner, return_value);
+}
+
+ZEND_METHOD(ReflectionConstant, isModuleInternal)
+{
+	reflection_object *intern;
+	zend_constant *const_;
+	ZEND_PARSE_PARAMETERS_NONE();
+	GET_REFLECTION_OBJECT_PTR(const_);
+	RETURN_BOOL(zend_module_const_owner_len(const_) && reflection_module_constant_is_internal(const_));
+}
+
+ZEND_METHOD(ReflectionConstant, getModule)
+{
+	reflection_object *intern;
+	zend_constant *const_;
+	ZEND_PARSE_PARAMETERS_NONE();
+	GET_REFLECTION_OBJECT_PTR(const_);
+	uint32_t mlen = zend_module_const_owner_len(const_);
+	zend_class_entry *owner = mlen ? reflection_module_lookup(ZSTR_VAL(const_->name), mlen) : NULL;
+	if (!owner) {
+		RETURN_NULL();
+	}
+	reflection_module_factory(owner, return_value);
+}
+/* }}} */
+
 PHP_MINIT_FUNCTION(reflection) /* {{{ */
 {
 	memcpy(&reflection_object_handlers, &std_object_handlers, sizeof(zend_object_handlers));
@@ -8242,6 +9058,10 @@ PHP_MINIT_FUNCTION(reflection) /* {{{ */
 	reflection_attribute_ptr->create_object = reflection_objects_new;
 	reflection_attribute_ptr->default_object_handlers = &reflection_object_handlers;
 
+	reflection_module_ptr = register_class_ReflectionModule(reflector_ptr);
+	reflection_module_ptr->create_object = reflection_objects_new;
+	reflection_module_ptr->default_object_handlers = &reflection_object_handlers;
+
 	reflection_enum_ptr = register_class_ReflectionEnum(reflection_class_ptr);
 	reflection_enum_ptr->create_object = reflection_objects_new;
 	reflection_enum_ptr->default_object_handlers = &reflection_object_handlers;
@@ -8263,6 +9083,7 @@ PHP_MINIT_FUNCTION(reflection) /* {{{ */
 	reflection_constant_ptr->default_object_handlers = &reflection_object_handlers;
 
 	reflection_property_hook_type_ptr = register_class_PropertyHookType();
+	reflection_module_member_kind_ptr = register_class_ModuleMemberKind();
 
 	REFLECTION_G(key_initialized) = false;
 

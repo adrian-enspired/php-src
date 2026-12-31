@@ -4122,6 +4122,7 @@ static void preload_activate(void)
 	if (ZCSG(preload_script)->ping_auto_globals_mask & ~ZCG(auto_globals_mask)) {
 		zend_accel_set_auto_globals(ZCSG(preload_script)->ping_auto_globals_mask & ~ZCG(auto_globals_mask));
 	}
+	zend_module_preload_restore_constants();
 }
 
 static void preload_restart(void)
@@ -4230,9 +4231,92 @@ static void preload_move_user_classes(HashTable *src, HashTable *dst)
 	src->pDestructor = orig_dtor;
 }
 
+/* Whether the file declares class lcname before opline */
+static bool preload_declared_before(const zend_op_array *op_array, const zend_op *opline, const zend_string *lcname)
+{
+	for (const zend_op *op = op_array->opcodes; op != opline; op++) {
+		if ((op->opcode == ZEND_DECLARE_CLASS || op->opcode == ZEND_DECLARE_CLASS_DELAYED)
+		 && zend_string_equals(Z_STR_P(RT_CONSTANT(op, op->op1)), lcname)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* opcache_compile_file() binds plain functions at compile time, but a module and its members only
+ * when its ops run: run those ops, declarations only, as a require would. Inline classes stay
+ * lazy, to preload_link(). */
+static void preload_declare_module_members(zend_op_array *op_array)
+{
+	const zend_op *end = op_array->opcodes + op_array->last;
+	/* Backing classes first: not early bound without execution, and their ops follow the modules' */
+	for (const zend_op *opline = op_array->opcodes; opline != end && !EG(exception); opline++) {
+		if (opline->opcode == ZEND_DECLARE_CLASS || opline->opcode == ZEND_DECLARE_CLASS_DELAYED) {
+			zval *lcname = RT_CONSTANT(opline, opline->op1);
+			zval *zv = zend_hash_find_known_hash(EG(class_table), Z_STR_P(lcname + 1));
+			if (zv && (((zend_class_entry *) Z_PTR_P(zv))->ce_flags2 & ZEND_ACC2_MODULE)
+			 && !preload_declared_before(op_array, opline, Z_STR_P(lcname))) {
+				zend_bind_class_in_slot(zv, lcname,
+					opline->op2_type == IS_CONST ? Z_STR_P(RT_CONSTANT(opline, opline->op2)) : NULL);
+			}
+		}
+	}
+	for (const zend_op *opline = op_array->opcodes; opline != end && !EG(exception); opline++) {
+		switch (opline->opcode) {
+			case ZEND_DECLARE_MODULE: {
+				HashTable *roster = Z_ARRVAL_P(RT_CONSTANT(opline, opline->op2));
+				zend_string *lc = zend_string_tolower(Z_STR_P(RT_CONSTANT(opline, opline->op1)));
+				bool unbound = !zend_hash_exists(EG(class_table), lc) && preload_declared_before(op_array, end, lc);
+				zend_string_release(lc);
+				if (unbound) {
+					/* Its own backing class, left above: preload_link() reports why */
+					break;
+				}
+				HashTable *decls = zend_array_dup(roster);
+				zend_string *key;
+				ZEND_HASH_MAP_FOREACH_STR_KEY(roster, key) {
+					if (key && ZSTR_LEN(key) > 1 && ZSTR_VAL(key)[0] == '%') {
+						zend_hash_del(decls, key);
+					}
+				} ZEND_HASH_FOREACH_END();
+				zend_declare_module_runtime(Z_STR_P(RT_CONSTANT(opline, opline->op1)), decls);
+				zend_array_destroy(decls);
+				if (!EG(exception)) {
+					zend_declare_module_members_runtime(op_array, roster);
+				}
+				break;
+			}
+			case ZEND_DECLARE_MODULE_FUNCTION:
+				zend_declare_module_function_runtime(
+					Z_STR_P(RT_CONSTANT(opline, opline->op1)), Z_STR_P(RT_CONSTANT(opline, opline->op2)));
+				break;
+			case ZEND_DECLARE_MODULE_MEMBER_ALIAS:
+				zend_declare_module_member_alias_runtime(
+					Z_STR_P(RT_CONSTANT(opline, opline->op1)), Z_STR_P(RT_CONSTANT(opline, opline->op2)));
+				break;
+		}
+	}
+	if (EG(exception)) {
+		/* E.g. a member file's module can't be loaded: its members stay undeclared, as a class
+		 * that can't be linked */
+		zend_object *ex = EG(exception);
+		zval rv;
+		zend_string *msg = zval_get_string(zend_read_property_ex(
+			zend_get_exception_base(ex), ex, ZSTR_KNOWN(ZEND_STR_MESSAGE), true, &rv));
+		zend_clear_exception();
+		zend_error(E_WARNING, "Can't preload module members of %s: %s",
+			ZSTR_VAL(op_array->filename), ZSTR_VAL(msg));
+		zend_string_release(msg);
+	}
+}
+
 static zend_op_array *preload_compile_file(zend_file_handle *file_handle, int type)
 {
 	zend_op_array *op_array = preload_orig_compile_file(file_handle, type);
+
+	if (op_array && (CG(compiler_options) & ZEND_COMPILE_WITHOUT_EXECUTION)) {
+		preload_declare_module_members(op_array);
+	}
 
 	if (op_array && op_array->refcount) {
 		zend_persistent_script *script;
@@ -4415,6 +4499,10 @@ static bool preload_try_resolve_constants(zend_class_entry *ce)
 	EG(exception) = NULL;
 	CG(in_compilation) = false;
 
+	/* Not progress: the class stays "not updated", or the fixed-point loop never ends. */
+	if (ce->ce_flags2 & ZEND_ACC2_PROPS_UNVERIFIED) {
+		return was_changed;
+	}
 	if (ok) {
 		ce->ce_flags |= ZEND_ACC_CONSTANTS_UPDATED;
 	}
@@ -4432,16 +4520,26 @@ static void preload_error_cb(int type, zend_string *error_filename, const uint32
 	}
 }
 
+/* A ZEND_DECLARE_MODULE roster's "&" list: pairs of lowercased name, then RTD key or
+ * dynamic_func_defs index. */
+static HashTable *preload_module_members(const zend_op *opline)
+{
+	zval *list = zend_hash_str_find(Z_ARRVAL_P(RT_CONSTANT(opline, opline->op2)), "&", 1);
+	return list ? Z_ARRVAL_P(list) : NULL;
+}
+
 /* Remove DECLARE opcodes and dynamic defs. */
 static void preload_remove_declares(zend_op_array *op_array)
 {
-	zend_op *opline = op_array->opcodes;
-	const zend_op *end = opline + op_array->last;
-	uint32_t skip_dynamic_func_count = 0;
+	zend_op *opline;
+	const zend_op *end = op_array->opcodes + op_array->last;
+	uint32_t num_defs = op_array->num_dynamic_func_defs;
+	bool *dropped = num_defs ? ecalloc(num_defs, sizeof(bool)) : NULL;
+	uint32_t num_dropped = 0;
 	zend_string *key;
 	zend_op_array *func;
 
-	while (opline != end) {
+	for (opline = op_array->opcodes; opline != end; opline++) {
 		switch (opline->opcode) {
 			case ZEND_DECLARE_CLASS:
 			case ZEND_DECLARE_CLASS_DELAYED:
@@ -4451,41 +4549,90 @@ static void preload_remove_declares(zend_op_array *op_array)
 				}
 				break;
 			case ZEND_DECLARE_FUNCTION:
-				opline->op2.num -= skip_dynamic_func_count;
 				key = Z_STR_P(RT_CONSTANT(opline, opline->op1));
 				func = zend_hash_find_ptr(EG(function_table), key);
 				if (func && func == op_array->dynamic_func_defs[opline->op2.num]) {
-					zend_op_array **dynamic_func_defs;
-
-					op_array->num_dynamic_func_defs--;
-					if (op_array->num_dynamic_func_defs == 0) {
-						dynamic_func_defs = NULL;
-					} else {
-						dynamic_func_defs = emalloc(sizeof(zend_op_array*) * op_array->num_dynamic_func_defs);
-						if (opline->op2.num > 0) {
-							memcpy(
-								dynamic_func_defs,
-								op_array->dynamic_func_defs,
-								sizeof(zend_op_array*) * opline->op2.num);
-						}
-						if (op_array->num_dynamic_func_defs - opline->op2.num > 0) {
-							memcpy(
-								dynamic_func_defs + opline->op2.num,
-								op_array->dynamic_func_defs + (opline->op2.num + 1),
-								sizeof(zend_op_array*) * (op_array->num_dynamic_func_defs - opline->op2.num));
-						}
-					}
-					efree(op_array->dynamic_func_defs);
-					op_array->dynamic_func_defs = dynamic_func_defs;
-					skip_dynamic_func_count++;
+					dropped[opline->op2.num] = true;
+					num_dropped++;
 					MAKE_NOP(opline);
 				}
 				break;
-			case ZEND_DECLARE_LAMBDA_FUNCTION:
-				opline->op2.num -= skip_dynamic_func_count;
+			case ZEND_DECLARE_MODULE: {
+				const HashTable *members = preload_module_members(opline);
+				zval *v;
+				for (uint32_t i = 0; members && i + 1 < members->nNumUsed; i += 2) {
+					v = members->arPacked;
+					if (Z_TYPE(v[i + 1]) == IS_LONG
+					 && zend_hash_find_ptr(EG(function_table), Z_STR(v[i])) == op_array->dynamic_func_defs[Z_LVAL(v[i + 1])]) {
+						dropped[Z_LVAL(v[i + 1])] = true;
+						num_dropped++;
+					}
+				}
 				break;
+			}
 		}
-		opline++;
+	}
+	if (!num_dropped) {
+		if (dropped) {
+			efree(dropped);
+		}
+		return;
+	}
+
+	/* Renumber the defs that stay */
+	uint32_t *renumber = safe_emalloc(num_defs, sizeof(uint32_t), 0);
+	uint32_t kept = 0;
+	for (uint32_t i = 0; i < num_defs; i++) {
+		renumber[i] = kept;
+		if (!dropped[i]) {
+			op_array->dynamic_func_defs[kept++] = op_array->dynamic_func_defs[i];
+		}
+	}
+	for (opline = op_array->opcodes; opline != end; opline++) {
+		switch (opline->opcode) {
+			case ZEND_DECLARE_FUNCTION:
+			case ZEND_DECLARE_LAMBDA_FUNCTION:
+				opline->op2.num = renumber[opline->op2.num];
+				break;
+			case ZEND_DECLARE_MODULE: {
+				const HashTable *members = preload_module_members(opline);
+				if (!members) {
+					break;
+				}
+				zend_array *list = zend_new_array(members->nNumUsed);
+				const zval *v = members->arPacked;
+				for (uint32_t i = 0; i + 1 < members->nNumUsed; i += 2) {
+					zval name, ref;
+					if (Z_TYPE(v[i + 1]) == IS_LONG) {
+						if (dropped[Z_LVAL(v[i + 1])]) {
+							continue;
+						}
+						ZVAL_LONG(&ref, renumber[Z_LVAL(v[i + 1])]);
+					} else {
+						ZVAL_COPY(&ref, &v[i + 1]);
+					}
+					ZVAL_COPY(&name, &v[i]);
+					zend_hash_next_index_insert_new(list, &name);
+					zend_hash_next_index_insert_new(list, &ref);
+				}
+				zval *roster = RT_CONSTANT(opline, opline->op2);
+				zend_array *copy = zend_array_dup(Z_ARRVAL_P(roster));
+				zval lz;
+				ZVAL_ARR(&lz, list);
+				zend_hash_str_update(copy, "&", 1, &lz);
+				zval_ptr_dtor(roster);
+				ZVAL_ARR(roster, copy);
+				break;
+			}
+		}
+	}
+	efree(renumber);
+	efree(dropped);
+
+	op_array->num_dynamic_func_defs = kept;
+	if (!kept) {
+		efree(op_array->dynamic_func_defs);
+		op_array->dynamic_func_defs = NULL;
 	}
 }
 
@@ -5123,6 +5270,9 @@ static zend_result accel_preload(const char *config, bool in_child)
 					}
 				}
 			}
+			if (ret == SUCCESS && !EG(exception)) {
+				zend_module_preload_bind_pending_classes();
+			}
 			destroy_op_array(op_array);
 			efree_size(op_array, sizeof(zend_op_array));
 		} else {
@@ -5172,6 +5322,9 @@ static zend_result accel_preload(const char *config, bool in_child)
 			} ZEND_HASH_FOREACH_END();
 		}
 
+		/* Before the cleanup below destroys them. */
+		zend_module_preload_capture_constants();
+
 		/* Cleanup executor */
 		EG(flags) |= EG_FLAGS_IN_SHUTDOWN;
 
@@ -5211,6 +5364,8 @@ static zend_result accel_preload(const char *config, bool in_child)
 			ret = FAILURE;
 			goto finish;
 		} zend_end_try();
+
+		zend_module_preload_capture_rosters();
 
 		preload_remove_empty_includes();
 

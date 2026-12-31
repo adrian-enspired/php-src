@@ -251,10 +251,62 @@ ZEND_API zend_constant *_zend_get_special_const(const char *name, size_t len) /*
 }
 /* }}} */
 
+static const zend_class_constant *zend_module_const_redeclared(const zend_class_entry *ce, zend_string *name)
+{
+	if (ce->parent) {
+		const zend_class_constant *pc = zend_hash_find_ptr(&ce->parent->constants_table, name);
+		if (pc && (ZEND_CLASS_CONST_FLAGS(pc) & ZEND_ACC_MODULE_INTERNAL)) {
+			return pc;
+		}
+	}
+	for (uint32_t i = 0; i < ce->num_interfaces; i++) {
+		const zend_class_constant *ic = zend_hash_find_ptr(&ce->interfaces[i]->constants_table, name);
+		if (ic && ic->ce != ce && (ZEND_CLASS_CONST_FLAGS(ic) & ZEND_ACC_MODULE_INTERNAL)) {
+			return ic;
+		}
+	}
+	return NULL;
+}
+
+ZEND_API const zend_class_entry *zend_module_const_home(const zend_class_constant *c, zend_string *name)
+{
+	const zend_class_constant *root = c, *up;
+	while ((up = zend_module_const_redeclared(root->ce, name)) != NULL && up != root) {
+		root = up;
+	}
+	return root->ce;
+}
+
+static bool zend_module_const_allows(const zend_class_constant *c, const zend_class_entry *scope)
+{
+	if (EXPECTED(zend_module_scope_or_caller_allows(c->ce, scope))) {
+		return true;
+	}
+	const zend_class_entry *ce = c->ce;
+	if (!(ce->ce_flags & ZEND_ACC_LINKED) || (!ce->parent && !ce->num_interfaces)) {
+		return false;
+	}
+	zend_string *name = NULL, *key;
+	const zend_class_constant *cc;
+	ZEND_HASH_MAP_FOREACH_STR_KEY_PTR(&ce->constants_table, key, cc) {
+		if (cc == c) {
+			name = key;
+			break;
+		}
+	} ZEND_HASH_FOREACH_END();
+	if (!name) {
+		return false;
+	}
+	const zend_class_entry *home = zend_module_const_home(c, name);
+	return home != ce && zend_module_scope_or_caller_allows(home, scope);
+}
+
 ZEND_API bool zend_verify_const_access(const zend_class_constant *c, const zend_class_entry *scope) /* {{{ */
 {
-	if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_PUBLIC) {
+	if (EXPECTED(ZEND_MEMBER_UNRESTRICTED(ZEND_CLASS_CONST_FLAGS(c)))) {
 		return true;
+	} else if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL) {
+		return zend_module_const_allows(c, scope);
 	} else if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_PRIVATE) {
 		return (c->ce == scope);
 	} else {
@@ -263,6 +315,17 @@ ZEND_API bool zend_verify_const_access(const zend_class_constant *c, const zend_
 	}
 }
 /* }}} */
+
+ZEND_API ZEND_COLD void zend_bad_class_constant_access(const zend_class_constant *c, const zend_string *class_name, const zend_string *constant_name)
+{
+	if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_MODULE_INTERNAL) {
+		zend_throw_error(NULL, "Cannot access internal module constant %pS::%pS from outside its module",
+			c->ce->name, constant_name);
+	} else {
+		zend_throw_error(NULL, "Cannot access %s constant %pS::%pS",
+			zend_visibility_string(ZEND_CLASS_CONST_FLAGS(c)), class_name, constant_name);
+	}
+}
 
 static zend_constant *zend_get_constant_str_impl(const char *name, size_t name_len)
 {
@@ -292,6 +355,11 @@ ZEND_API zend_constant *zend_get_constant_ptr(zend_string *name)
 {
 	zend_constant *c = zend_hash_find_ptr(EG(zend_constants), name);
 	if (c) {
+		return c;
+	}
+
+	c = zend_module_materialize_constant(ZSTR_VAL(name), ZSTR_LEN(name), false);
+	if (c || EG(exception)) {
 		return c;
 	}
 
@@ -349,6 +417,13 @@ ZEND_API zval *zend_get_class_constant_ex(zend_string *class_name, zend_string *
 		ce = zend_fetch_class(class_name, flags);
 	}
 	if (ce) {
+		/* constant(), the CE cache and constant expressions get here without the class fetch gate. */
+		if (UNEXPECTED(!(flags & ZEND_FETCH_CLASS_NO_MODULE_GATE) && ZEND_MODULE_CE_DENIED(ce))) {
+			if ((flags & ZEND_FETCH_CLASS_SILENT) == 0) {
+				zend_throw_module_access_error_ex(ce, class_name);
+			}
+			goto failure;
+		}
 		c = zend_hash_find_ptr(CE_CONSTANTS_TABLE(ce), constant_name);
 		if (c == NULL) {
 			if ((flags & ZEND_FETCH_CLASS_SILENT) == 0) {
@@ -359,7 +434,7 @@ ZEND_API zval *zend_get_class_constant_ex(zend_string *class_name, zend_string *
 		} else {
 			if (!zend_verify_const_access(c, scope)) {
 				if ((flags & ZEND_FETCH_CLASS_SILENT) == 0) {
-					zend_throw_error(NULL, "Cannot access %s constant %pS::%pS", zend_visibility_string(ZEND_CLASS_CONST_FLAGS(c)), class_name, constant_name);
+					zend_bad_class_constant_access(c, class_name, constant_name);
 				}
 				goto failure;
 			}
@@ -395,7 +470,11 @@ ZEND_API zval *zend_get_class_constant_ex(zend_string *class_name, zend_string *
 		zend_result ret;
 
 		if (IS_CONSTANT_VISITED(ret_constant)) {
-			zend_throw_error(NULL, "Cannot declare self-referencing constant %pS::%pS", class_name, constant_name);
+			if ((c->ce->ce_flags2 & ZEND_ACC2_MODULE) && ZSTR_LEN(constant_name) && ZSTR_VAL(constant_name)[0] == '\\') {
+				zend_throw_error(NULL, "Cannot declare self-referencing constant %pS%pS", c->ce->name, constant_name);
+			} else {
+				zend_throw_error(NULL, "Cannot declare self-referencing constant %pS::%pS", class_name, constant_name);
+			}
 			ret_constant = NULL;
 			goto failure;
 		}
@@ -462,6 +541,13 @@ ZEND_API zval *zend_get_constant_ex(zend_string *cname, const zend_class_entry *
 		free_alloca(lcname, use_heap);
 
 		if (!c) {
+			c = zend_module_materialize_constant(name, name_len,
+				!(flags & (IS_CONSTANT_UNQUALIFIED_IN_NAMESPACE | ZEND_FETCH_CLASS_SILENT)));
+			if (!c && EG(exception)) {
+				return NULL;
+			}
+		}
+		if (!c) {
 			if (flags & IS_CONSTANT_UNQUALIFIED_IN_NAMESPACE) {
 				/* name requires runtime resolution, need to check non-namespaced name */
 				c = zend_get_constant_str_impl(constant_name, const_name_len);
@@ -480,6 +566,17 @@ ZEND_API zval *zend_get_constant_ex(zend_string *cname, const zend_class_entry *
 			zend_throw_error(NULL, "Undefined constant \"%s\"", name);
 		}
 		return NULL;
+	}
+
+	if (UNEXPECTED(ZEND_CONSTANT_FLAGS(c)
+			& CONST_MODULE_ANY)) {
+		c = zend_module_constant_resolve(c, (flags & ZEND_FETCH_CLASS_SILENT) != 0);
+		if (!c) {
+			if (!(flags & ZEND_FETCH_CLASS_SILENT) && !EG(exception)) {
+				zend_throw_error(NULL, "Undefined constant \"%s\"", name);
+			}
+			return NULL;
+		}
 	}
 
 	if (!(flags & ZEND_FETCH_CLASS_SILENT) && (ZEND_CONSTANT_FLAGS(c) & CONST_DEPRECATED)) {
@@ -540,6 +637,9 @@ ZEND_API zend_constant *zend_register_constant(zend_constant *c)
 
 	c->attributes = NULL;
 
+	bool claimed = UNEXPECTED(EG(module_registry)) && slash && !(ZEND_CONSTANT_FLAGS(c) & CONST_MODULE_ANY)
+		&& !zend_module_const_claim_allows(name, c->name);
+
 	if (zend_string_equals(name, ZSTR_CHAR('_')) || zend_string_ends_with_literal(name, "\\_")) {
 		zend_error(E_DEPRECATED, "Calling a constant \"_\" is deprecated since 8.6");
 	} else if (zend_string_equals_literal_ci(name, "let") || zend_string_ends_with_literal(name, "\\let")) {
@@ -549,11 +649,14 @@ ZEND_API zend_constant *zend_register_constant(zend_constant *c)
 	}
 
 	/* Check if the user is trying to define any special constant */
-	if (zend_string_equals_literal(name, "__COMPILER_HALT_OFFSET__")
+	if (claimed
+		|| zend_string_equals_literal(name, "__COMPILER_HALT_OFFSET__")
 		|| (!persistent && zend_get_special_const(ZSTR_VAL(name), ZSTR_LEN(name)))
 		|| (ret = zend_hash_add_constant(EG(zend_constants), name, c)) == NULL
 	) {
-		zend_error(E_WARNING, "Constant %pS already defined, this will be an error in PHP 9", name);
+		if (!claimed) {
+			zend_error(E_WARNING, "Constant %pS already defined, this will be an error in PHP 9", name);
+		}
 		zend_string_release(c->name);
 		if (c->filename) {
 			zend_string_release(c->filename);
@@ -567,6 +670,55 @@ ZEND_API zend_constant *zend_register_constant(zend_constant *c)
 		zend_string_release(lowercase_name);
 	}
 	return ret;
+}
+
+
+/* The constants table key: the namespace lowercased, the constant's own name as declared. */
+ZEND_API zend_string *zend_module_const_key(const zend_string *name)
+{
+	const char *bs = zend_memrchr(ZSTR_VAL(name), '\\', ZSTR_LEN(name));
+	zend_string *key = zend_string_init(ZSTR_VAL(name), ZSTR_LEN(name), 0);
+	if (bs) {
+		zend_str_tolower(ZSTR_VAL(key), (size_t) (bs - ZSTR_VAL(name)));
+	}
+	return key;
+}
+
+/* Resolution only: callers cache the result per call site. */
+ZEND_API zend_constant *zend_module_constant_resolve(zend_constant *c, bool silent)
+{
+	uint32_t f = ZEND_CONSTANT_FLAGS(c);
+	uint32_t mlen = zend_module_const_owner_len(c);
+	if (!mlen) {
+		return c;
+	}
+	const char *val = ZSTR_VAL(c->name);
+
+	if (f & CONST_MODULE_NESTED) {
+		zend_class_entry *mce = zend_hash_str_find_ptr_lc(EG(class_table), val, mlen);
+		if (mce && (mce->ce_flags2 & ZEND_ACC2_MODULE) && mce->module_len
+		 && zend_module_runtime_access_denied(mce)) {
+			if (!silent) {
+				zend_throw_error(NULL,
+					"Cannot access %s: module \"%s\" is internal to its parent module",
+					ZSTR_VAL(c->name), ZSTR_VAL(mce->name));
+			}
+			return NULL;
+		}
+	}
+
+	if (zend_module_member_claims_internal(c, c->name, val, mlen, ZEND_MODULE_KIND_CONST)) {
+		zend_module_accessor acc = zend_get_executed_module();
+		if (!acc.val || !zend_module_path_covers_str(val, mlen, acc.val, acc.len)) {
+			if (!silent) {
+				zend_throw_error(NULL,
+					"Cannot access internal module constant %s from outside its module",
+					ZSTR_VAL(c->name));
+			}
+			return NULL;
+		}
+	}
+	return c;
 }
 
 void zend_constant_add_attributes(zend_constant *c, HashTable *attributes) {

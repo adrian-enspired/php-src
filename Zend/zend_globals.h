@@ -143,6 +143,7 @@ struct _zend_compiler_globals {
 
 	zend_ast *ast;
 	zend_arena *ast_arena;
+	unsigned char *last_internal_modifier;
 
 	zend_stack delayed_oplines_stack;
 	HashTable *memoized_exprs;
@@ -205,6 +206,14 @@ struct _zend_executor_globals {
 	HashTable *function_table;	/* function symbol table */
 	HashTable *class_table;		/* class table */
 	HashTable *zend_constants;	/* constants table */
+
+	HashTable *module_registry;
+	HashTable *module_probe_misses;
+	HashTable *module_const_owners;
+	HashTable *module_resolved;
+	const void *module_resolved_last;
+	bool module_resolved_last_internal;
+	HashTable *module_pending_classes;
 
 	zval          *vm_stack_top;
 	zval          *vm_stack_end;

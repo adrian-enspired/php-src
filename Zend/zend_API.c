@@ -506,6 +506,12 @@ ZEND_API ZEND_COLD void zend_argument_must_not_be_empty_error(uint32_t arg_num)
 
 ZEND_API ZEND_COLD void zend_class_redeclaration_error_ex(int type, zend_string *new_name, const zend_class_entry *old_ce)
 {
+	if (old_ce->ce_flags2 & ZEND_ACC2_MODULE) {
+		zend_error(type, "Cannot declare \"%s\": a module with that name already exists (declared in %s:%d)",
+			ZSTR_VAL(new_name),
+			ZSTR_VAL(old_ce->info.user.filename), old_ce->info.user.line_start);
+		return;
+	}
 	if (old_ce->type == ZEND_INTERNAL_CLASS) {
 		zend_error(type, "Cannot redeclare %s %pS",
 			zend_get_object_type(old_ce),
@@ -1628,6 +1634,11 @@ ZEND_API zend_result zend_update_class_constants(zend_class_entry *ce) /* {{{ */
 		if (zend_enum_build_backed_enum_table(ce) == FAILURE) {
 			return FAILURE;
 		}
+	}
+
+	if (UNEXPECTED(ce->ce_flags2 & ZEND_ACC2_PROPS_UNVERIFIED)
+	 && zend_module_verify_declared_properties(ce) != SUCCESS) {
+		return FAILURE;
 	}
 
 	ce_flags |= ZEND_ACC_CONSTANTS_UPDATED;
@@ -3656,6 +3667,16 @@ ZEND_API zend_result zend_register_class_alias_ex(const char *name, size_t name_
 	 */
 	ZVAL_ALIAS_PTR(&zv, ce);
 
+	if (UNEXPECTED(EG(module_registry))) {
+		zend_string *alias = zend_string_init(name, name_len, 0);
+		bool allowed = zend_module_class_claim_allows(lcname, alias, ce, E_WARNING);
+		zend_string_release(alias);
+		if (!allowed) {
+			zend_string_release_ex(lcname, 0);
+			return FAILURE;
+		}
+	}
+
 	ret = zend_hash_add(CG(class_table), lcname, &zv);
 	zend_string_release_ex(lcname, 0);
 	if (ret) {
@@ -3956,12 +3977,11 @@ static zend_always_inline bool zend_is_method_callable(zend_string *callable, co
 				}
 			}
 		}
-		if (!(fcc->function_handler->common.fn_flags & ZEND_ACC_PUBLIC) &&
+		if (!ZEND_METHOD_UNRESTRICTED(fcc->function_handler) &&
 		    (fcc->calling_scope &&
 		     ((fcc->object && fcc->calling_scope->__call) ||
 		      (!fcc->object && fcc->calling_scope->__callstatic)))) {
 			scope = get_scope(frame);
-			ZEND_ASSERT(!(fcc->function_handler->common.fn_flags & ZEND_ACC_PUBLIC));
 			if (!zend_check_method_accessible(fcc->function_handler, scope)) {
 				retval = false;
 				fcc->function_handler = NULL;
@@ -4024,16 +4044,15 @@ get_function_via_handler:
 				}
 			}
 			if (retval
-			 && !(fcc->function_handler->common.fn_flags & ZEND_ACC_PUBLIC)) {
+			 && !ZEND_METHOD_UNRESTRICTED(fcc->function_handler)) {
 				scope = get_scope(frame);
-				ZEND_ASSERT(!(fcc->function_handler->common.fn_flags & ZEND_ACC_PUBLIC));
 				if (!zend_check_method_accessible(fcc->function_handler, scope)) {
 					if (error) {
 						if (*error) {
 							efree(*error);
 						}
 						// NOT using %pS, see above
-						zend_spprintf(error, 0, "cannot access %s method %s::%s()", zend_visibility_string(fcc->function_handler->common.fn_flags), ZSTR_VAL(fcc->calling_scope->name), ZSTR_VAL(fcc->function_handler->common.function_name));
+						zend_spprintf(error, 0, "cannot access %s method %s::%s()", zend_function_visibility_string(fcc->function_handler), ZSTR_VAL(fcc->calling_scope->name), ZSTR_VAL(fcc->function_handler->common.function_name));
 					}
 					retval = false;
 				}
@@ -4161,7 +4180,21 @@ again:
 				}
 
 				zend_function *func = zend_fetch_function(Z_STR_P(callable));
+				if (UNEXPECTED(func == NULL)) {
+					func = zend_module_function_autoload(Z_STR_P(callable));
+					if (UNEXPECTED(EG(exception))) {
+						return false;
+					}
+				}
 				if (EXPECTED(func != NULL)) {
+					if (ZEND_MODULE_FN_DENIED_AT(func, frame)) {
+						if (error) {
+							zend_spprintf(error, 0,
+								"cannot call internal module function %s() from outside its module",
+								ZSTR_VAL(func->common.function_name));
+						}
+						return false;
+					}
 					fcc->function_handler = func;
 					return true;
 				}
@@ -4488,8 +4521,18 @@ ZEND_API zend_property_info *zend_declare_typed_property(zend_class_entry *ce, z
 	if (!(access_type & ZEND_ACC_PPP_MASK)) {
 		access_type |= ZEND_ACC_PUBLIC;
 	}
+	/* Module visibility requires a type: `internal $x` would be ambiguous with type Internal. */
+	if (UNEXPECTED(access_type & (ZEND_ACC_MODULE_INTERNAL | ZEND_ACC_MODULE_INTERNAL_SET))
+	 && !ZEND_TYPE_IS_SET(type)) {
+		zend_error_noreturn(ce->type == ZEND_INTERNAL_CLASS ? E_CORE_ERROR : E_COMPILE_ERROR,
+			(access_type & ZEND_ACC_MODULE_INTERNAL)
+				? "Internal property %s::$%s must have type"
+				: "Property with asymmetric visibility %s::$%s must have type",
+			ZSTR_VAL(ce->name), ZSTR_VAL(name));
+	}
 	/* Add the protected(set) bit for public readonly properties with no set visibility. */
-	if ((access_type & (ZEND_ACC_PUBLIC|ZEND_ACC_READONLY|ZEND_ACC_PPP_SET_MASK)) == (ZEND_ACC_PUBLIC|ZEND_ACC_READONLY)) {
+	if ((access_type & (ZEND_ACC_PUBLIC|ZEND_ACC_MODULE_INTERNAL))
+	 && (access_type & (ZEND_ACC_READONLY|ZEND_ACC_PPP_SET_MASK)) == ZEND_ACC_READONLY) {
 		access_type |= ZEND_ACC_PROTECTED_SET;
 	} else if (UNEXPECTED(access_type & ZEND_ACC_PPP_SET_MASK)) {
 		if (!ZEND_TYPE_IS_SET(type)) {
@@ -4497,7 +4540,9 @@ ZEND_API zend_property_info *zend_declare_typed_property(zend_class_entry *ce, z
 				"Property with asymmetric visibility %pS::$%pS must have type",
 				ce->name, name);
 		}
-		uint32_t get_visibility = zend_visibility_to_set_visibility(access_type & ZEND_ACC_PPP_MASK);
+		/* internal ranks as public here: no PPP set visibility is weaker than it. */
+		uint32_t get_visibility = (access_type & ZEND_ACC_MODULE_INTERNAL)
+			? ZEND_ACC_PUBLIC_SET : zend_visibility_to_set_visibility(access_type & ZEND_ACC_PPP_MASK);
 		uint32_t set_visibility = access_type & ZEND_ACC_PPP_SET_MASK;
 		if (get_visibility > set_visibility) {
 			zend_error_noreturn(ce->type == ZEND_INTERNAL_CLASS ? E_CORE_ERROR : E_COMPILE_ERROR,
@@ -4590,6 +4635,8 @@ skip_property_storage:
 		property_info->name = zend_string_copy(name);
 	} else if (access_type & ZEND_ACC_PRIVATE) {
 		property_info->name = zend_mangle_property_name(ZSTR_VAL(ce->name), ZSTR_LEN(ce->name), ZSTR_VAL(name), ZSTR_LEN(name), is_persistent_class(ce));
+	} else if (access_type & ZEND_ACC_MODULE_INTERNAL) {
+		property_info->name = zend_mangle_property_name(ZEND_MODULE_INTERNAL_MANGLE, 1, ZSTR_VAL(name), ZSTR_LEN(name), is_persistent_class(ce));
 	} else {
 		ZEND_ASSERT(access_type & ZEND_ACC_PROTECTED);
 		property_info->name = zend_mangle_property_name("*", 1, ZSTR_VAL(name), ZSTR_LEN(name), is_persistent_class(ce));
@@ -4813,7 +4860,7 @@ ZEND_API zend_class_constant *zend_declare_typed_class_constant(zend_class_entry
 	zend_class_constant *c;
 
 	if (ce->ce_flags & ZEND_ACC_INTERFACE) {
-		if (!(flags & ZEND_ACC_PUBLIC)) {
+		if (!(flags & (ZEND_ACC_PUBLIC | ZEND_ACC_MODULE_INTERNAL))) {
 			zend_error_noreturn(E_COMPILE_ERROR, "Access type for interface constant %pS::%pS must be public", ce->name, name);
 		}
 	}
@@ -5214,6 +5261,8 @@ ZEND_API ZEND_COLD const char *zend_get_object_type_case(const zend_class_entry 
 		return upper_case ? "Interface" : "interface";
 	} else if (ce->ce_flags & ZEND_ACC_ENUM) {
 		return upper_case ? "Enum" : "enum";
+	} else if (ce->ce_flags2 & ZEND_ACC2_MODULE) {
+		return upper_case ? "Module" : "module";
 	} else {
 		return upper_case ? "Class" : "class";
 	}

@@ -957,7 +957,7 @@ static void zend_create_closure_ex(
 	closure->func.common.scope = scope;
 	closure->called_scope = called_scope;
 	if (scope) {
-		closure->func.common.fn_flags |= ZEND_ACC_PUBLIC;
+		closure->func.common.fn_flags = (closure->func.common.fn_flags & ~ZEND_ACC_MODULE_INTERNAL) | ZEND_ACC_PUBLIC;
 		if (this_ptr && (closure->func.common.fn_flags & ZEND_ACC_STATIC) == 0) {
 			closure->this_ptr = zend_object_copy(this_ptr);
 		}

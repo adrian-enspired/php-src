@@ -1,0 +1,88 @@
+--TEST--
+Modules: a public interface with an internal method/property can only be implemented inside its module (or a nested one)
+--DESCRIPTION--
+A public interface may declare `internal function f();` (and an internal hooked property).
+The declaration is accepted, unlike a public trait with internal members. Classes in the same
+module can implement it, internal or public; a nested module only as internal (only M may make
+M's internal member public), and M's own call through the interface then reaches it. Anywhere
+else (sibling or other module, global code) the implementation fails when the class is linked,
+with "Cannot override internal method". An abstract outside class links, but no concrete
+descendant of it can. A protected/private implementation: "must be internal ... or weaker".
+--FILE--
+<?php
+function sub(string $code): string {
+    $args = ' -d opcache.file_update_protection=0';
+    foreach (['opcache.enable', 'opcache.enable_cli', 'opcache.file_cache', 'opcache.file_cache_only',
+              'opcache.jit', 'opcache.jit_buffer_size', 'opcache.optimization_level'] as $k) {
+        $v = ini_get($k);
+        if ($v !== false && $v !== '') $args .= ' -d ' . escapeshellarg("$k=$v");
+    }
+    $t = tempnam(sys_get_temp_dir(), 'm45');
+    file_put_contents("$t.php", "<?php\n" . $code);
+    $out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -n' . $args . ' ' . escapeshellarg("$t.php") . ' 2>&1');
+    @unlink("$t.php"); @unlink($t);
+    $out = preg_replace('~ in /\S+?(?:\(\d+\) : eval\(\)\'d code)?(?: on line \d+|:\d+)~', '', $out);
+    if (preg_match('/^(.*?)(?:PHP )?Fatal error: (?:Uncaught Error: )?([^\n]*)/s', $out, $m)) {
+        return (trim($m[1]) !== '' ? trim($m[1]) . ' / ' : '') . 'FATAL: ' . $m[2];
+    }
+    return trim($out);
+}
+
+function I(string $in = '', string $after = '', string $mods = ''): string {
+    return 'module M { public interface I { internal function f(); } public function call(I $i) { return $i->f(); } ' . $in . ' } ' . $mods . ($after !== '' ? ' namespace { ' . $after . ' }' : '');
+}
+
+echo "-- declaration --\n";
+echo sub(I('', 'echo "declared";')), "\n";
+
+echo "-- (i) same module --\n";
+echo sub(I('public class C implements I { internal function f() { return "C"; } }', 'echo M\call(new M\C);')), "\n";
+echo sub(I('public class C implements I { public function f() { return "C"; } }', 'echo M\call(new M\C), (new M\C)->f();')), "\n";
+echo sub(I('public class C implements I { protected function f() {} }', 'class_exists("M\\\\C");')), "\n";
+
+echo "-- (ii) nested module --\n";
+echo sub(I('public module N { public class C implements \M\I { public function f() { return "N"; } } }', 'echo M\call(new M\N\C);')), "\n";
+echo sub(I('public module N { public class C implements \M\I { internal function f() { return "N"; } } }', 'echo "linked"; echo M\call(new M\N\C);')), "\n";
+
+echo "-- (iii) sibling / other module --\n";
+echo sub('module M { public module A { public interface I { internal function f(); } } public module B { public class C implements \M\A\I { public function f() {} } } } namespace { class_exists("M\\\\B\\\\C"); }'), "\n";
+echo sub(I('', 'class_exists("O\\\\C");', 'module O { public class C implements \M\I { public function f() {} } }')), "\n";
+echo sub(I('', 'class_exists("O\\\\C");', 'module O { public class C implements \M\I { internal function f() {} } }')), "\n";
+
+echo "-- (iv) global --\n";
+echo sub(I('', 'class C implements M\I { public function f() {} }')), "\n";
+echo sub(I('', 'class C implements M\I {}')), "\n";
+echo sub(I('', 'abstract class C implements M\I {} echo "abstract ok";')), "\n";
+echo sub(I('', 'abstract class C implements M\I {} class D extends C { public function f() {} }')), "\n";
+echo sub(I('', 'eval("class C implements M\\I { public function f() {} }");')), "\n";
+
+echo "-- internal hooked interface property --\n";
+$P = 'module M { public interface I { internal int $p { get; } } ';
+echo sub($P . '} namespace { echo "declared"; }'), "\n";
+echo sub($P . 'public class C implements I { internal int $p = 1; } } namespace { echo "same ok"; }'), "\n";
+echo sub($P . '} namespace { class C implements M\I { public int $p = 1; } }'), "\n";
+?>
+--EXPECT--
+-- declaration --
+declared
+-- (i) same module --
+C
+CC
+FATAL: Access level to M\C::f() must be internal (as in class M\I) or weaker
+-- (ii) nested module --
+FATAL: Only module M may make internal method M\I::f() public
+linkedN
+-- (iii) sibling / other module --
+FATAL: Cannot implement internal method M\A\I::f() from outside its module
+FATAL: Cannot implement internal method M\I::f() from outside its module
+FATAL: Cannot implement internal method M\I::f() from outside its module
+-- (iv) global --
+FATAL: Cannot implement internal method M\I::f() from outside its module
+FATAL: Class C contains 1 abstract method and must therefore be declared abstract or implement the remaining method (M\I::f)
+abstract ok
+FATAL: Cannot implement internal method M\I::f() from outside its module
+FATAL: Cannot implement internal method M\I::f() from outside its module
+-- internal hooked interface property --
+declared
+same ok
+FATAL: Cannot implement internal property M\I::$p from outside its module

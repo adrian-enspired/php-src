@@ -134,6 +134,9 @@ static YYSIZE_T zend_yytnamerr(char*, const char*);
 %token <ident> T_CASE          "'case'"
 %token <ident> T_DEFAULT       "'default'"
 %token <ident> T_MATCH         "'match'"
+%token <ident> T_MODULE        "'module'"
+%token <ident> T_INTERNAL      "'internal'"
+%token <ident> T_INTERNAL_SET  "'internal(set)'"
 %token <ident> T_BREAK         "'break'"
 %token <ident> T_CONTINUE      "'continue'"
 %token <ident> T_GOTO          "'goto'"
@@ -258,6 +261,10 @@ static YYSIZE_T zend_yytnamerr(char*, const char*);
 %type <ast> unprefixed_use_declarations const_decl inner_statement
 %type <ast> expr optional_expr while_statement for_statement foreach_variable
 %type <ast> foreach_statement declare_statement finally_statement unset_variable variable
+%type <ast> nested_module module_relative_name module_member_list module_member module_member_inner module_ns_member_ref
+%type <ast> module_self internal_as_name keyword_as_type_name union_type_tail_element
+%type <ast> parameter_head property_head union_type_without_static_tail_element
+%type <num> member_visibility
 %type <ast> extends_from parameter optional_type_without_static argument argument_no_expr global_var
 %type <ast> static_var class_statement trait_adaptation trait_precedence trait_alias
 %type <ast> absolute_trait_method_reference trait_method_reference property echo_expr
@@ -282,14 +289,15 @@ static YYSIZE_T zend_yytnamerr(char*, const char*);
 %type <ast> inline_function union_type_element union_type intersection_type
 %type <ast> attributed_statement attributed_top_statement attributed_class_statement attributed_parameter
 %type <ast> attribute_decl attribute attributes attribute_group namespace_declaration_name
+%type <ast> module_ns_name
 %type <ast> match match_arm_list non_empty_match_arm_list match_arm match_arm_cond_list
 %type <ast> enum_declaration_statement enum_backing_type enum_case enum_case_expr
 %type <ast> function_name non_empty_member_modifiers
 %type <ast> property_hook property_hook_list optional_property_hook_list hooked_property property_hook_body
 %type <ast> optional_parameter_list clone_argument_list non_empty_clone_argument_list
 
-%type <num> returns_ref function fn is_reference is_variadic property_modifiers property_hook_modifiers
-%type <num> method_modifiers class_const_modifiers member_modifier optional_cpp_modifiers
+%type <num> returns_ref function fn is_reference is_variadic property_hook_modifiers
+%type <num> method_modifiers class_const_modifiers member_modifier member_visibility_explicit
 %type <num> class_modifiers class_modifier anonymous_class_modifiers anonymous_class_modifiers_optional use_type backup_fn_flags
 
 %type <str> backup_doc_comment
@@ -310,12 +318,12 @@ reserved_non_modifiers:
 	| T_FUNCTION | T_CONST | T_RETURN | T_PRINT | T_YIELD | T_LIST | T_SWITCH | T_ENDSWITCH | T_CASE | T_DEFAULT | T_BREAK
 	| T_ARRAY | T_CALLABLE | T_EXTENDS | T_IMPLEMENTS | T_NAMESPACE | T_TRAIT | T_INTERFACE | T_CLASS
 	| T_CLASS_C | T_TRAIT_C | T_FUNC_C | T_METHOD_C | T_LINE | T_FILE | T_DIR | T_NS_C | T_FN | T_MATCH | T_ENUM
-	| T_PROPERTY_C
+	| T_PROPERTY_C | T_MODULE
 ;
 
 semi_reserved:
 	  reserved_non_modifiers
-	| T_STATIC | T_ABSTRACT | T_FINAL | T_PRIVATE | T_PROTECTED | T_PUBLIC | T_READONLY
+	| T_STATIC | T_ABSTRACT | T_FINAL | T_PRIVATE | T_PROTECTED | T_PUBLIC | T_READONLY | T_INTERNAL
 ;
 
 ampersand:
@@ -341,6 +349,21 @@ top_statement_list:
 namespace_declaration_name:
 		identifier								{ $$ = $1; }
 	|	T_NAME_QUALIFIED						{ $$ = $1; }
+;
+
+/* A namespace declaration's name; inside a module, also "module::" with an optional tail. */
+module_ns_name:
+		namespace_declaration_name				{ $$ = $1; }
+	|	module_self T_PAAMAYIM_NEKUDOTAYIM
+			{ zend_string *m = zend_ast_get_str($1);
+			  zval zv;
+			  ZVAL_STR(&zv, zend_string_concat2(ZSTR_VAL(m), ZSTR_LEN(m), "::", 2));
+			  zend_ast_destroy($1);
+			  $$ = zend_ast_create_zval_ex(&zv, ZEND_NAME_MODULE_SELF); }
+	|	module_self T_PAAMAYIM_NEKUDOTAYIM T_STRING
+			{ $$ = zend_ast_create_module_qualified_name($1, $3); }
+	|	module_self T_PAAMAYIM_NEKUDOTAYIM T_NAME_QUALIFIED
+			{ $$ = zend_ast_create_module_qualified_name($1, $3); }
 ;
 
 /* Name usable in "use" declarations (leading separator forbidden). */
@@ -407,15 +430,24 @@ top_statement:
 			{ $$ = zend_ast_create(ZEND_AST_HALT_COMPILER,
 			      zend_ast_create_zval_from_long(zend_get_scanned_file_offset()));
 			  zend_stop_lexing(); }
-	|	T_NAMESPACE namespace_declaration_name ';'
+	|	T_NAMESPACE module_ns_name ';'
 			{ $$ = zend_ast_create(ZEND_AST_NAMESPACE, $2, NULL);
 			  RESET_DOC_COMMENT(); }
-	|	T_NAMESPACE namespace_declaration_name { RESET_DOC_COMMENT(); }
+	|	T_NAMESPACE module_ns_name { RESET_DOC_COMMENT(); }
 		'{' top_statement_list '}'
 			{ $$ = zend_ast_create(ZEND_AST_NAMESPACE, $2, $5); }
 	|	T_NAMESPACE { RESET_DOC_COMMENT(); }
 		'{' top_statement_list '}'
 			{ $$ = zend_ast_create(ZEND_AST_NAMESPACE, NULL, $4); }
+	|	T_MODULE namespace_declaration_name ';'
+			{ $$ = zend_ast_create(ZEND_AST_MODULE, $2, NULL, NULL);
+			  RESET_DOC_COMMENT(); }
+	|	T_MODULE namespace_declaration_name { RESET_DOC_COMMENT(); }
+		'{' module_member_list '}'
+			{ $$ = zend_ast_create(ZEND_AST_MODULE, $2, $5, NULL); }
+	|	attributes T_MODULE namespace_declaration_name { RESET_DOC_COMMENT(); }
+		'{' module_member_list '}'
+			{ $$ = zend_ast_create(ZEND_AST_MODULE, $3, $6, $1); }
 	|	T_USE mixed_group_use_declaration ';'		{ $$ = $2; }
 	|	T_USE use_type group_use_declaration ';'	{ $$ = $3; $$->attr = $2; }
 	|	T_USE use_declarations ';'					{ $$ = $2; $$->attr = ZEND_SYMBOL_CLASS; }
@@ -479,6 +511,10 @@ use_declaration:
 		legacy_namespace_name
 			{ $$ = zend_ast_create(ZEND_AST_USE_ELEM, $1, NULL); }
 	|	legacy_namespace_name T_AS T_STRING
+			{ $$ = zend_ast_create(ZEND_AST_USE_ELEM, $1, $3); }
+	|	module_relative_name
+			{ $$ = zend_ast_create(ZEND_AST_USE_ELEM, $1, NULL); }
+	|	module_relative_name T_AS T_STRING
 			{ $$ = zend_ast_create(ZEND_AST_USE_ELEM, $1, $3); }
 ;
 
@@ -552,7 +588,11 @@ catch_list:
 
 catch_name_list:
 		class_name { $$ = zend_ast_create_list(1, ZEND_AST_NAME_LIST, $1); }
+	|	module_relative_name { $$ = zend_ast_create_list(1, ZEND_AST_NAME_LIST, $1); }
 	|	catch_name_list '|' class_name { $$ = zend_ast_list_add($1, $3); }
+	|	catch_name_list '|' module_relative_name { $$ = zend_ast_list_add($1, $3); }
+	|	internal_as_name { $$ = zend_ast_create_list(1, ZEND_AST_NAME_LIST, $1); }
+	|	catch_name_list '|' internal_as_name { $$ = zend_ast_list_add($1, $3); }
 ;
 
 optional_variable:
@@ -576,6 +616,11 @@ unset_variable:
 
 function_name:
 		T_STRING { $$ = $1; }
+	|	T_INTERNAL {
+			zval zv;
+			if (zend_lex_tstring(&zv, $1) == FAILURE) { YYABORT; }
+			$$ = zend_ast_create_zval(&zv);
+		}
 	|	T_READONLY {
 			zval zv;
 			if (zend_lex_tstring(&zv, $1) == FAILURE) { YYABORT; }
@@ -669,6 +714,7 @@ enum_case_expr:
 extends_from:
 		%empty				{ $$ = NULL; }
 	|	T_EXTENDS class_name	{ $$ = $2; }
+	|	T_EXTENDS module_relative_name	{ $$ = $2; }
 ;
 
 interface_extends_list:
@@ -806,23 +852,25 @@ attributed_parameter:
 	|	parameter				{ $$ = $1; }
 ;
 
-optional_cpp_modifiers:
-		%empty
-			{ $$ = 0; }
-	|	non_empty_member_modifiers
-			{ $$ = zend_modifier_list_to_flags(ZEND_MODIFIER_TARGET_CPP, $1);
+parameter_head:
+		optional_type_without_static
+			{ $$ = zend_ast_create(ZEND_AST_PROP_GROUP, $1, NULL, NULL); $$->attr = 0; }
+	|	non_empty_member_modifiers optional_type_without_static
+			{ $$ = zend_member_head(ZEND_MODIFIER_TARGET_CPP, $1, $2);
 			  if (!$$) { YYERROR; } }
 ;
 
 parameter:
-		optional_cpp_modifiers optional_type_without_static
+		parameter_head
 		is_reference is_variadic T_VARIABLE backup_doc_comment optional_property_hook_list
-			{ $$ = zend_ast_create_ex(ZEND_AST_PARAM, $1 | $3 | $4, $2, $5, NULL,
-					NULL, $6 ? zend_ast_create_zval_from_str($6) : NULL, $7); }
-	|	optional_cpp_modifiers optional_type_without_static
+			{ $$ = zend_ast_create_ex(ZEND_AST_PARAM, $1->attr | $2 | $3, $1->child[0], $4, NULL,
+					NULL, $5 ? zend_ast_create_zval_from_str($5) : NULL, $6);
+			  $1->child[0] = NULL; zend_ast_destroy($1); }
+	|	parameter_head
 		is_reference is_variadic T_VARIABLE '=' expr backup_doc_comment optional_property_hook_list
-			{ $$ = zend_ast_create_ex(ZEND_AST_PARAM, $1 | $3 | $4, $2, $5, $7,
-					NULL, $8 ? zend_ast_create_zval_from_str($8) : NULL, $9); }
+			{ $$ = zend_ast_create_ex(ZEND_AST_PARAM, $1->attr | $2 | $3, $1->child[0], $4, $6,
+					NULL, $7 ? zend_ast_create_zval_from_str($7) : NULL, $8);
+			  $1->child[0] = NULL; zend_ast_destroy($1); }
 ;
 
 optional_type_without_static:
@@ -833,6 +881,7 @@ optional_type_without_static:
 type_expr:
 		type				{ $$ = $1; }
 	|	'?' type			{ $$ = $2; $$->attr |= ZEND_TYPE_NULLABLE; }
+	|	'?' keyword_as_type_name	{ $$ = $2; $$->attr |= ZEND_TYPE_NULLABLE; }
 	|	union_type			{ $$ = $1; }
 	|	intersection_type	{ $$ = $1; }
 ;
@@ -847,16 +896,23 @@ union_type_element:
         |        '(' intersection_type ')' { $$ = $2; }
 ;
 
+union_type_tail_element:
+		union_type_element		{ $$ = $1; }
+	|	keyword_as_type_name	{ $$ = $1; }
+;
+
 union_type:
-		union_type_element '|' union_type_element
+		union_type_element '|' union_type_tail_element
 			{ $$ = zend_ast_create_list(2, ZEND_AST_TYPE_UNION, $1, $3); }
-	|	union_type '|' union_type_element
+	|	union_type '|' union_type_tail_element
 			{ $$ = zend_ast_list_add($1, $3); }
 ;
 
 intersection_type:
 		type T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG type       { $$ = zend_ast_create_list(2, ZEND_AST_TYPE_INTERSECTION, $1, $3); }
+	|	type T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG keyword_as_type_name { $$ = zend_ast_create_list(2, ZEND_AST_TYPE_INTERSECTION, $1, $3); }
 	|	intersection_type T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG type { $$ = zend_ast_list_add($1, $3); }
+	|	intersection_type T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG keyword_as_type_name { $$ = zend_ast_list_add($1, $3); }
 ;
 
 /* Duplicate the type rules without "static",
@@ -865,6 +921,7 @@ intersection_type:
 type_expr_without_static:
 		type_without_static			{ $$ = $1; }
 	|	'?' type_without_static		{ $$ = $2; $$->attr |= ZEND_TYPE_NULLABLE; }
+	|	'?' internal_as_name		{ $$ = $2; $$->attr |= ZEND_TYPE_NULLABLE; }
 	|	union_type_without_static	{ $$ = $1; }
 	|	intersection_type_without_static	{ $$ = $1; }
 ;
@@ -873,6 +930,7 @@ type_without_static:
 		T_ARRAY		{ $$ = zend_ast_create_ex(ZEND_AST_TYPE, IS_ARRAY); }
 	|	T_CALLABLE	{ $$ = zend_ast_create_ex(ZEND_AST_TYPE, IS_CALLABLE); }
 	|	name		{ $$ = $1; }
+	|	module_relative_name	{ $$ = $1; }
 ;
 
 union_type_without_static_element:
@@ -880,17 +938,26 @@ union_type_without_static_element:
         |        '(' intersection_type_without_static ')' { $$ = $2; }
 ;
 
+union_type_without_static_tail_element:
+		union_type_without_static_element	{ $$ = $1; }
+	|	internal_as_name					{ $$ = $1; }
+;
+
 union_type_without_static:
-		union_type_without_static_element '|' union_type_without_static_element
+		union_type_without_static_element '|' union_type_without_static_tail_element
 			{ $$ = zend_ast_create_list(2, ZEND_AST_TYPE_UNION, $1, $3); }
-	|	union_type_without_static '|' union_type_without_static_element
+	|	union_type_without_static '|' union_type_without_static_tail_element
 			{ $$ = zend_ast_list_add($1, $3); }
 ;
 
 intersection_type_without_static:
 		type_without_static T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG type_without_static
 			{ $$ = zend_ast_create_list(2, ZEND_AST_TYPE_INTERSECTION, $1, $3); }
+	|	type_without_static T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG internal_as_name
+			{ $$ = zend_ast_create_list(2, ZEND_AST_TYPE_INTERSECTION, $1, $3); }
 	|	intersection_type_without_static T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG type_without_static
+			{ $$ = zend_ast_list_add($1, $3); }
+	|	intersection_type_without_static T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG internal_as_name
 			{ $$ = zend_ast_list_add($1, $3); }
 ;
 
@@ -983,18 +1050,21 @@ class_statement_list:
 
 
 attributed_class_statement:
-		property_modifiers optional_type_without_static property_list ';'
-			{ $$ = zend_ast_create(ZEND_AST_PROP_GROUP, $2, $3, NULL);
-			  $$->attr = $1; }
-	|	property_modifiers optional_type_without_static hooked_property
-			{ $$ = zend_ast_create(ZEND_AST_PROP_GROUP, $2, zend_ast_create_list(1, ZEND_AST_PROP_DECL, $3), NULL);
-			  $$->attr = $1; }
+		property_head property_list ';'
+			{ if (!zend_property_head_complete($1)) { zend_ast_destroy($1); zend_ast_destroy($2); YYERROR; }
+			  $$ = $1; $$->child[1] = $2; }
+	|	property_head hooked_property
+			{ if (!zend_property_head_complete($1)) { zend_ast_destroy($1); zend_ast_destroy($2); YYERROR; }
+			  $$ = $1; $$->child[1] = zend_ast_create_list(1, ZEND_AST_PROP_DECL, $2); }
 	|	class_const_modifiers T_CONST class_const_list ';'
 			{ $$ = zend_ast_create(ZEND_AST_CLASS_CONST_GROUP, $3, NULL, NULL);
-			  $$->attr = $1; }
+			  $$->attr = zend_member_flags_to_attr($1); }
 	|	class_const_modifiers T_CONST type_expr class_const_list ';'
 			{ $$ = zend_ast_create(ZEND_AST_CLASS_CONST_GROUP, $4, NULL, $3);
-			  $$->attr = $1; }
+			  $$->attr = zend_member_flags_to_attr($1); }
+	|	class_const_modifiers T_CONST keyword_as_type_name class_const_list ';'
+			{ $$ = zend_ast_create(ZEND_AST_CLASS_CONST_GROUP, $4, NULL, $3);
+			  $$->attr = zend_member_flags_to_attr($1); }
 	|	method_modifiers function returns_ref identifier backup_doc_comment '(' parameter_list ')'
 		return_type backup_fn_flags method_body backup_fn_flags
 			{ $$ = zend_ast_create_decl(ZEND_AST_METHOD, $3 | $1 | $12, $2, $5,
@@ -1011,7 +1081,9 @@ class_statement:
 
 class_name_list:
 		class_name { $$ = zend_ast_create_list(1, ZEND_AST_NAME_LIST, $1); }
+	|	module_relative_name { $$ = zend_ast_create_list(1, ZEND_AST_NAME_LIST, $1); }
 	|	class_name_list ',' class_name { $$ = zend_ast_list_add($1, $3); }
+	|	class_name_list ',' module_relative_name { $$ = zend_ast_list_add($1, $3); }
 ;
 
 trait_adaptations:
@@ -1039,19 +1111,26 @@ trait_precedence:
 
 trait_alias:
 		trait_method_reference T_AS T_STRING
-			{ $$ = zend_ast_create(ZEND_AST_TRAIT_ALIAS, $1, $3); }
+			/* `f as internal;` is the modifier. A method named internal: `f as public internal;`. */
+			{ if (zend_string_equals_literal_ci(zend_ast_get_str($3), "internal")) {
+			      zend_ast_destroy($3);
+			      $$ = zend_ast_create_ex(ZEND_AST_TRAIT_ALIAS,
+			          zend_member_flags_to_attr(zend_modifier_token_to_flag(ZEND_MODIFIER_TARGET_METHOD, T_INTERNAL)), $1, NULL);
+			  } else {
+			      $$ = zend_ast_create(ZEND_AST_TRAIT_ALIAS, $1, $3);
+			  } }
 	|	trait_method_reference T_AS reserved_non_modifiers
 			{ zval zv;
 			  if (zend_lex_tstring(&zv, $3) == FAILURE) { YYABORT; }
 			  $$ = zend_ast_create(ZEND_AST_TRAIT_ALIAS, $1, zend_ast_create_zval(&zv)); }
 	|	trait_method_reference T_AS member_modifier identifier
 			{ uint32_t modifiers = zend_modifier_token_to_flag(ZEND_MODIFIER_TARGET_METHOD, $3);
-			  $$ = zend_ast_create_ex(ZEND_AST_TRAIT_ALIAS, modifiers, $1, $4);
+			  $$ = zend_ast_create_ex(ZEND_AST_TRAIT_ALIAS, zend_member_flags_to_attr(modifiers), $1, $4);
 			  /* identifier nonterminal can cause allocations, so we need to free the node */
 			  if (!modifiers) { zend_ast_destroy($$); YYERROR; } }
 	|	trait_method_reference T_AS member_modifier
 			{ uint32_t modifiers = zend_modifier_token_to_flag(ZEND_MODIFIER_TARGET_METHOD, $3);
-			  $$ = zend_ast_create_ex(ZEND_AST_TRAIT_ALIAS, modifiers, $1, NULL);
+			  $$ = zend_ast_create_ex(ZEND_AST_TRAIT_ALIAS, zend_member_flags_to_attr(modifiers), $1, NULL);
 			  /* identifier nonterminal can cause allocations, so we need to free the node */
 			  if (!modifiers) { zend_ast_destroy($$); YYERROR; } }
 ;
@@ -1065,6 +1144,8 @@ trait_method_reference:
 absolute_trait_method_reference:
 	class_name T_PAAMAYIM_NEKUDOTAYIM identifier
 		{ $$ = zend_ast_create(ZEND_AST_TRAIT_METHOD_REFERENCE, $1, $3); }
+	|	module_self T_PAAMAYIM_NEKUDOTAYIM identifier
+		{ $$ = zend_ast_create(ZEND_AST_TRAIT_METHOD_REFERENCE, $1, $3); }
 ;
 
 method_body:
@@ -1072,12 +1153,16 @@ method_body:
 	|	'{' inner_statement_list '}'	{ $$ = $2; }
 ;
 
-property_modifiers:
-		non_empty_member_modifiers
-			{ $$ = zend_modifier_list_to_flags(ZEND_MODIFIER_TARGET_PROPERTY, $1);
+property_head:
+		non_empty_member_modifiers optional_type_without_static
+			{ $$ = zend_member_head(ZEND_MODIFIER_TARGET_PROPERTY, $1, $2);
 			  if (!$$) { YYERROR; } }
-	|	T_VAR
-			{ $$ = ZEND_ACC_PUBLIC; }
+	|	T_VAR optional_type_without_static
+			{ $$ = zend_ast_create(ZEND_AST_PROP_GROUP, $2, NULL, NULL);
+			  $$->attr = ZEND_ACC_PUBLIC; }
+	|	T_VAR internal_as_name
+			{ $$ = zend_ast_create(ZEND_AST_PROP_GROUP, $2, NULL, NULL);
+			  $$->attr = ZEND_ACC_PUBLIC; }
 ;
 
 method_modifiers:
@@ -1116,6 +1201,8 @@ member_modifier:
 	|	T_ABSTRACT				{ $$ = T_ABSTRACT; }
 	|	T_FINAL					{ $$ = T_FINAL; }
 	|	T_READONLY				{ $$ = T_READONLY; }
+	|	T_INTERNAL				{ $$ = T_INTERNAL; CG(last_internal_modifier) = $1; }
+	|	T_INTERNAL_SET			{ $$ = T_INTERNAL_SET; }
 ;
 
 property_list:
@@ -1452,8 +1539,16 @@ function_call:
 		}
 	|	class_name T_PAAMAYIM_NEKUDOTAYIM member_name argument_list
 			{ $$ = zend_ast_create(ZEND_AST_STATIC_CALL, $1, $3, $4); }
+	|	module_self T_PAAMAYIM_NEKUDOTAYIM member_name argument_list
+			{ $$ = zend_ast_create(ZEND_AST_STATIC_CALL, $1, $3, $4); }
 	|	variable_class_name T_PAAMAYIM_NEKUDOTAYIM member_name argument_list
 			{ $$ = zend_ast_create(ZEND_AST_STATIC_CALL, $1, $3, $4); }
+	|	module_ns_member_ref argument_list
+			{ $$ = zend_ast_create(ZEND_AST_CALL, $1, $2); }
+	|	module_ns_member_ref T_PAAMAYIM_NEKUDOTAYIM member_name argument_list
+			{ $$ = zend_ast_create(ZEND_AST_STATIC_CALL, $1, $3, $4); }
+	|	internal_as_name argument_list
+			{ $$ = zend_ast_create(ZEND_AST_CALL, $1, $2); }
 	|	callable_expr { $<num>$ = CG(zend_lineno); } argument_list {
 			$$ = zend_ast_create(ZEND_AST_CALL, $1, $3);
 			$$->lineno = $<num>2;
@@ -1467,8 +1562,171 @@ class_name:
 	|	name { $$ = $1; }
 ;
 
+/* Kept as spelled: outside a module it is an ordinary class name. */
+module_self:
+		T_MODULE
+			{ zval zv;
+			  if (zend_lex_tstring(&zv, $1) == FAILURE) { YYABORT; }
+			  $$ = zend_ast_create_zval_ex(&zv, ZEND_NAME_MODULE_SELF); }
+;
+
+keyword_as_type_name:
+		internal_as_name	{ $$ = $1; }
+	|	T_MODULE
+			{ zval zv;
+			  if (zend_lex_tstring(&zv, $1) == FAILURE) { YYABORT; }
+			  $$ = zend_ast_create_zval_ex(&zv, ZEND_NAME_NOT_FQ); }
+;
+
+internal_as_name:
+		T_INTERNAL
+			{ zval zv;
+			  if (zend_lex_tstring(&zv, $1) == FAILURE) { YYABORT; }
+			  $$ = zend_ast_create_zval_ex(&zv, ZEND_NAME_NOT_FQ); }
+;
+
+module_member_list:
+		%empty
+			{ $$ = zend_ast_create_list(0, ZEND_AST_STMT_LIST); }
+	|	module_member_list module_member
+			{ $$ = zend_ast_list_add($1, $2); }
+;
+
+member_visibility:
+		%empty		{ $$ = ZEND_MODULE_MEMBER_PUBLIC; }
+	|	member_visibility_explicit	{ $$ = $1; }
+;
+
+member_visibility_explicit:
+		T_PUBLIC	{ $$ = ZEND_MODULE_MEMBER_PUBLIC; }
+	|	T_INTERNAL	{ $$ = ZEND_MODULE_MEMBER_INTERNAL; }
+;
+	/* Optional visibility is conflict-free only because claim names exclude semi_reserved. */
+
+module_member:
+		module_member_inner
+			{ $$ = $1; }
+	|	attributes module_member_inner
+			{ zend_ast *d = $2->child[0];
+			  if (d->kind == ZEND_AST_MODULE && d->child[1] != NULL) {
+				  d->child[2] = $1;
+				  $$ = $2;
+			  } else if (d->kind == ZEND_AST_NAMESPACE || d->kind == ZEND_AST_USE
+					  || d->kind == ZEND_AST_GROUP_USE) {
+				  zend_error_noreturn(E_COMPILE_ERROR, "Cannot apply attributes to a %s",
+					  d->kind == ZEND_AST_NAMESPACE ? "namespace" : "use statement");
+			  } else if (d->kind == ZEND_AST_MODULE || d->kind == ZEND_AST_MODULE_CLAIM
+					  || d->kind == ZEND_AST_MODULE_CLAIM_AS) {
+				  zend_error_noreturn(E_COMPILE_ERROR,
+					  "Attributes are not supported on a module's forward declaration; "
+					  "place them on the member's definition instead");
+			  } else {
+				  $2->child[0] = zend_ast_with_attributes(d, $1);
+				  $$ = $2;
+			  }
+			}
+;
+
+module_member_inner:
+		member_visibility class_declaration_statement
+			{ $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, $2); }
+	|	member_visibility interface_declaration_statement
+			{ $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, $2); }
+	|	member_visibility trait_declaration_statement
+			{ $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, $2); }
+	|	member_visibility enum_declaration_statement
+			{ $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, $2); }
+	|	member_visibility T_CONST const_list ';'
+			{
+			  zend_ast *g = zend_ast_create(ZEND_AST_CLASS_CONST_GROUP, $3, NULL, NULL);
+			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, g); }
+	|	member_visibility function_declaration_statement
+			{ $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, $2); }
+	|	member_visibility function returns_ref namespace_name ';'
+			{ zend_ast *c = zend_module_function_claim($3, zend_ast_create(ZEND_AST_MODULE_CLAIM, $4));
+			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, c); }
+	|	member_visibility function returns_ref namespace_name T_AS identifier ';'
+			{ zend_ast *c = zend_module_function_claim($3, zend_ast_create(ZEND_AST_MODULE_CLAIM_AS, $4, $6));
+			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, c); }
+	|	member_visibility T_CONST namespace_name ';'
+			{ zend_ast *c = zend_ast_create(ZEND_AST_MODULE_CLAIM, $3);
+			  c->attr = ZEND_MODULE_CLAIM_CONST;
+			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, c); }
+	|	member_visibility T_CONST namespace_name T_AS identifier ';'
+			{ zend_ast *c = zend_ast_create(ZEND_AST_MODULE_CLAIM_AS, $3, $5);
+			  c->attr = ZEND_MODULE_CLAIM_CONST;
+			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, c); }
+	|	member_visibility_explicit optional_type_without_static property_list ';'
+			{ zend_ast *p = zend_ast_create(ZEND_AST_PROP_GROUP, $2, $3, NULL);
+			  p->attr = ZEND_ACC_PUBLIC;
+			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, p); }
+	|	type_expr_without_static property_list ';'
+			{ zend_ast *p = zend_ast_create(ZEND_AST_PROP_GROUP, $1, $2, NULL);
+			  p->attr = ZEND_ACC_PUBLIC;
+			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, ZEND_MODULE_MEMBER_PUBLIC, p); }
+	|	nested_module
+			{ $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, ZEND_MODULE_MEMBER_PUBLIC, $1); }
+	|	member_visibility_explicit nested_module
+			{ $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, $2); }
+	|	T_NAMESPACE module_ns_name { RESET_DOC_COMMENT(); } '{' top_statement_list '}'
+			{ $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, ZEND_MODULE_MEMBER_PUBLIC,
+				zend_ast_create(ZEND_AST_NAMESPACE, $2, $5)); }
+	|	T_NAMESPACE { RESET_DOC_COMMENT(); } '{' top_statement_list '}'
+			{ $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, ZEND_MODULE_MEMBER_PUBLIC,
+				zend_ast_create(ZEND_AST_NAMESPACE, NULL, $4)); }
+	|	T_USE mixed_group_use_declaration ';'
+			{ $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, ZEND_MODULE_MEMBER_PUBLIC, $2); }
+	|	T_USE use_type group_use_declaration ';'
+			{ $3->attr = $2;
+			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, ZEND_MODULE_MEMBER_PUBLIC, $3); }
+	|	T_USE use_declarations ';'
+			{ $2->attr = ZEND_SYMBOL_CLASS;
+			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, ZEND_MODULE_MEMBER_PUBLIC, $2); }
+	|	T_USE use_type use_declarations ';'
+			{ $3->attr = $2;
+			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, ZEND_MODULE_MEMBER_PUBLIC, $3); }
+	|	namespace_name ';'
+			{ zend_ast *c = zend_ast_create(ZEND_AST_MODULE_CLAIM, $1);
+			  c->attr = ZEND_MODULE_CLAIM_IMPLICIT;
+			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, ZEND_MODULE_MEMBER_PUBLIC, c); }
+	|	member_visibility_explicit namespace_name ';'
+			{ zend_ast *c = zend_ast_create(ZEND_AST_MODULE_CLAIM, $2);
+			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, c); }
+	|	namespace_name T_AS identifier ';'
+			{ zend_ast *c = zend_ast_create(ZEND_AST_MODULE_CLAIM_AS, $1, $3);
+			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, ZEND_MODULE_MEMBER_PUBLIC, c); }
+	|	member_visibility_explicit namespace_name T_AS identifier ';'
+			{ zend_ast *c = zend_ast_create(ZEND_AST_MODULE_CLAIM_AS, $2, $4);
+			  $$ = zend_ast_create_ex(ZEND_AST_MODULE_MEMBER, $1, c); }
+			/* namespace_name, not namespace_declaration_name: a semi_reserved claim could never be
+			 * defined. */
+;
+
+/* Own rule, with and without visibility: an omitted visibility must not need a reduction before
+ * `module`. */
+nested_module:
+		T_MODULE namespace_declaration_name { RESET_DOC_COMMENT(); } '{' module_member_list '}'
+			{ $$ = zend_ast_create(ZEND_AST_MODULE, $2, $5, NULL); }
+	|	T_MODULE namespace_declaration_name ';'
+			{ $$ = zend_ast_create(ZEND_AST_MODULE, $2, NULL, NULL); }
+;
+
+module_relative_name:
+		module_self T_PAAMAYIM_NEKUDOTAYIM T_STRING
+			{ $$ = zend_ast_create_module_qualified_name($1, $3); }
+	|	module_self T_PAAMAYIM_NEKUDOTAYIM T_NAME_QUALIFIED
+			{ $$ = zend_ast_create_module_qualified_name($1, $3); }
+;
+
+/* Only from T_NAME_QUALIFIED, so it can't collide with "module::CONST". */
+module_ns_member_ref:
+		module_self T_PAAMAYIM_NEKUDOTAYIM T_NAME_QUALIFIED
+			{ $$ = zend_ast_create_module_qualified_name($1, $3); }
+;
+
 class_name_reference:
 		class_name		{ $$ = $1; }
+	|	internal_as_name	{ $$ = $1; }
 	|	new_variable	{ $$ = $1; }
 	|	'(' expr ')'	{ $$ = $2; }
 ;
@@ -1508,6 +1766,8 @@ scalar:
 
 constant:
 		name		{ $$ = zend_ast_create(ZEND_AST_CONST, $1); }
+	|	module_ns_member_ref
+			{ $$ = zend_ast_create(ZEND_AST_CONST, $1); }
 	|	T_LINE 		{ $$ = zend_ast_create_ex(ZEND_AST_MAGIC_CONST, T_LINE); }
 	|	T_FILE 		{ $$ = zend_ast_create_ex(ZEND_AST_MAGIC_CONST, T_FILE); }
 	|	T_DIR   	{ $$ = zend_ast_create_ex(ZEND_AST_MAGIC_CONST, T_DIR); }
@@ -1522,7 +1782,13 @@ constant:
 class_constant:
 		class_name T_PAAMAYIM_NEKUDOTAYIM identifier
 			{ $$ = zend_ast_create_class_const_or_name($1, $3); }
+	|	module_self T_PAAMAYIM_NEKUDOTAYIM identifier
+			{ $$ = zend_ast_create_class_const_or_name($1, $3); }
+	|	module_self T_PAAMAYIM_NEKUDOTAYIM '{' expr '}'
+			{ $$ = zend_ast_create(ZEND_AST_CLASS_CONST, $1, $4); }
 	|	variable_class_name T_PAAMAYIM_NEKUDOTAYIM identifier
+			{ $$ = zend_ast_create_class_const_or_name($1, $3); }
+	|	module_ns_member_ref T_PAAMAYIM_NEKUDOTAYIM identifier
 			{ $$ = zend_ast_create_class_const_or_name($1, $3); }
 	|	class_name T_PAAMAYIM_NEKUDOTAYIM '{' expr '}'
 			{ $$ = zend_ast_create(ZEND_AST_CLASS_CONST, $1, $4); }
@@ -1594,7 +1860,11 @@ simple_variable:
 static_member:
 		class_name T_PAAMAYIM_NEKUDOTAYIM simple_variable
 			{ $$ = zend_ast_create(ZEND_AST_STATIC_PROP, $1, $3); }
+	|	module_self T_PAAMAYIM_NEKUDOTAYIM simple_variable
+			{ $$ = zend_ast_create(ZEND_AST_STATIC_PROP, $1, $3); }
 	|	variable_class_name T_PAAMAYIM_NEKUDOTAYIM simple_variable
+			{ $$ = zend_ast_create(ZEND_AST_STATIC_PROP, $1, $3); }
+	|	module_ns_member_ref T_PAAMAYIM_NEKUDOTAYIM simple_variable
 			{ $$ = zend_ast_create(ZEND_AST_STATIC_PROP, $1, $3); }
 ;
 
@@ -1611,6 +1881,8 @@ new_variable:
 			{ $$ = zend_ast_create(ZEND_AST_STATIC_PROP, $1, $3); }
 	|	new_variable T_PAAMAYIM_NEKUDOTAYIM simple_variable
 			{ $$ = zend_ast_create(ZEND_AST_STATIC_PROP, $1, $3); }
+	|	module_self T_PAAMAYIM_NEKUDOTAYIM name
+			{ $$ = zend_ast_create_module_qualified_name($1, $3); }
 ;
 
 member_name:

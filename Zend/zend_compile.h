@@ -114,6 +114,25 @@ typedef struct _zend_file_context {
 	bool in_namespace;
 	bool has_bracketed_namespaces;
 
+	zend_string *current_module;
+	zend_string *eval_module;
+	uint32_t current_module_container_len;
+	bool current_module_maybe_nested;
+	HashTable *module_block_consts;
+	/* Not found by name without execution (opcache_compile_file()): only under its RTD key. */
+	zend_class_entry *module_backing_ce;
+	bool in_module_block;
+	/* The file defines a top-level module: only module {} and namespace {} blocks, use, declare()
+	 * and __halt_compiler() at its top level. */
+	bool module_file;
+	uint32_t module_decl_slot;
+	uint32_t module_decl_slots_end;
+	zend_array *module_block_roster;
+	/* A membership file's roster: its directive's op declares the file's members. */
+	zend_array *module_directive_roster;
+	/* While a definition compiles: its blocks' rosters by lowercased module name. */
+	HashTable *module_subtree_rosters;
+
 	HashTable *imports;
 	HashTable *imports_function;
 	HashTable *imports_const;
@@ -131,6 +150,113 @@ typedef union _zend_parser_stack_elem {
 
 void zend_compile_top_stmt(zend_ast *ast);
 void zend_const_expr_to_zval(zval *result, zend_ast **ast_ptr, bool allow_dynamic);
+
+typedef struct _zend_php_module {
+	zend_string *name;
+	zend_string *lc_name;
+	HashTable members;
+	HashTable member_handles;
+	HashTable member_names;
+	uint32_t container_len;
+	/* Its definition or a member's directive has run this request, and its claims were checked
+	 * against existing names and other modules' claims. Only then do its claims take names:
+	 * compiling registers them early, for visibility, but a cache hit doesn't compile. */
+	bool declared;
+	HashTable claim_names;
+} zend_php_module;
+
+#define ZEND_MODULE_CONTAINER_UNKNOWN UINT32_MAX
+#define ZEND_MODULE_MEMBER_PUBLIC   1
+#define ZEND_MODULE_MEMBER_INTERNAL 2
+#define ZEND_MODULE_CLAIM_IMPLICIT  1
+#define ZEND_MODULE_CLAIM_FUNCTION  2
+#define ZEND_MODULE_CLAIM_CONST     4
+
+/* Registry keys: class-like "lc name", function "lc name()", constant "lc ns\Name=". */
+#define ZEND_MODULE_KIND_CLASS     0
+#define ZEND_MODULE_KIND_FUNCTION  1
+#define ZEND_MODULE_KIND_CONST     2
+ZEND_API zend_string *zend_module_member_key(const char *name, size_t len, uint32_t kind);
+#define zend_module_member_key_str(name, kind) \
+	zend_module_member_key(ZSTR_VAL(name), ZSTR_LEN(name), (kind))
+static zend_always_inline uint32_t zend_module_claim_kind(uint32_t claim_attr) {
+	return (claim_attr & ZEND_MODULE_CLAIM_FUNCTION) ? ZEND_MODULE_KIND_FUNCTION
+		: (claim_attr & ZEND_MODULE_CLAIM_CONST) ? ZEND_MODULE_KIND_CONST : ZEND_MODULE_KIND_CLASS;
+}
+zend_ast *zend_module_function_claim(uint32_t returns_ref, zend_ast *claim);
+
+ZEND_API zend_php_module *zend_lookup_module_str(const char *name, size_t len);
+ZEND_API bool zend_module_claims_internal(const zend_php_module *m, zend_string *name, uint32_t kind);
+ZEND_API void zend_declare_module_runtime(zend_string *name, HashTable *members);
+ZEND_API void zend_declare_module_members_runtime(const zend_op_array *op_array, HashTable *roster);
+ZEND_API void zend_module_autoload_probe_reset(void);
+ZEND_API void zend_module_pend_class(zend_string *lc_name, zend_string *rtd_key);
+ZEND_API zend_class_entry *zend_module_bind_pending_class(zend_string *lc_name);
+ZEND_API void zend_module_check_class_claim(zend_string *lc_name, const zend_string *name, const zend_class_entry *ce);
+ZEND_API bool zend_module_class_claim_allows(zend_string *lc_name, const zend_string *name,
+	const zend_class_entry *ce, int type);
+ZEND_API void zend_module_check_function_claim(zend_string *lc_name, const zend_function *fn);
+ZEND_API void zend_module_bind_pending_classes_of(const zend_class_entry *bce);
+ZEND_API void zend_module_preload_bind_pending_classes(void);
+/* As for a name already taken: E_WARNING, and the constant is not registered */
+ZEND_API bool zend_module_const_claim_allows(zend_string *key, const zend_string *name);
+ZEND_API void zend_module_check_claims_free(zend_string *lc_module);
+ZEND_API void zend_declare_module_member_alias_runtime(zend_string *alias, zend_string *canonical);
+ZEND_API bool zend_module_scope_allows(const zend_class_entry *member_ce, const zend_class_entry *scope);
+/* Exact module only: trait use re-homes members into the using class. */
+ZEND_API bool zend_module_scope_allows_exact(const zend_class_entry *member_ce, const zend_class_entry *scope);
+ZEND_API bool zend_module_scope_or_caller_allows(const zend_class_entry *member_ce, const zend_class_entry *scope);
+ZEND_API ZEND_COLD void zend_throw_module_access_error(const zend_class_entry *ce);
+ZEND_API ZEND_COLD void zend_throw_module_function_access_error(const zend_function *fn);
+ZEND_API ZEND_COLD void zend_throw_module_access_error_ex(const zend_class_entry *ce, const zend_string *display);
+ZEND_API bool zend_module_owner_path_of(const zend_class_entry *ce, const char **val, size_t *len);
+/* unknown_denies: an unloaded container denies (compile-time callers). */
+ZEND_API bool zend_module_access_denied_from(const zend_class_entry *ce,
+		const char *cval, size_t clen, const zend_class_entry *cscope,
+		bool unknown_denies, const HashTable *local_classes);
+ZEND_API bool zend_module_path_covers_str(const char *aval, size_t alen, const char *dval, size_t dlen);
+ZEND_API bool zend_module_verify_declared_return(const zend_function *fn);
+ZEND_API ZEND_COLD zend_result zend_module_verify_declared_properties(zend_class_entry *ce);
+ZEND_API void zend_module_preload_capture_rosters(void);
+ZEND_API zend_string *zend_module_public_trait_error(const zend_class_entry *ce);
+ZEND_API struct _zend_constant *zend_module_materialize_constant(const char *name, size_t len, bool autoload);
+ZEND_API union _zend_function *zend_module_function_autoload(zend_string *name);
+ZEND_API void zend_module_materialize_constants_of(zend_class_entry *ce);
+ZEND_API void zend_module_preload_capture_constants(void);
+ZEND_API void zend_module_preload_restore_constants(void);
+ZEND_API bool zend_module_container_allows_prefix(const zend_class_entry *ce, const char *cval, size_t clen, const zend_class_entry *cscope);
+ZEND_API bool zend_module_runtime_access_denied(const zend_class_entry *ce);
+/* Fails closed: internal when the module isn't available. */
+ZEND_API bool zend_module_member_is_internal(const zend_class_entry *ce);
+ZEND_API bool zend_module_member_claims_internal(const void *member, zend_string *name,
+		const char *mod, size_t mlen, uint32_t kind);
+ZEND_API bool zend_module_function_owner_prefix(const zend_function *fn, const char **prefix, size_t *prefix_len);
+
+void zend_module_begin_eval_context(void);
+ZEND_API bool zend_module_function_denied_at(const zend_function *fn, const zend_execute_data *frame);
+#define ZEND_MODULE_FN_DENIED_AT(fn, frame) \
+	(UNEXPECTED((fn)->common.fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER) \
+	 && zend_module_function_denied_at((fn), (frame)))
+#define ZEND_MODULE_FN_DENIED(fn) ZEND_MODULE_FN_DENIED_AT(fn, EG(current_execute_data))
+ZEND_API bool zend_module_function_is_internal(const zend_function *fn);
+typedef struct _zend_module_accessor {
+	const char *val;
+	size_t len;
+	const zend_class_entry *scope;
+} zend_module_accessor;
+ZEND_API zend_module_accessor zend_module_accessor_of(const zend_function *fn);
+ZEND_API zend_module_accessor zend_module_accessor_at(const zend_execute_data *frame);
+#define zend_get_executed_module() zend_module_accessor_at(EG(current_execute_data))
+/* ADOPT: op2 unused; the preceding ZEND_DECLARE_ATTRIBUTED_CONST registered the constant. */
+/* ZEND_DECLARE_MODULE_CONST's extended_value: the module name's length, and whether the constant has
+ * attributes (their offset in result.num) */
+#define ZEND_MODULE_CONST_LEN_MASK      0x00ffffff
+#define ZEND_MODULE_CONST_ATTRIBUTED    (1u << 30)
+ZEND_API struct _zend_constant *zend_declare_module_const_runtime(zend_string *name, zval *value, uint32_t mlen,
+	HashTable *attributes, uint32_t attributes_offset);
+ZEND_API uint32_t zend_module_const_owner_len(const struct _zend_constant *c);
+ZEND_API void zend_declare_module_function_runtime(zend_string *canonical, zend_string *alias);
+ZEND_API zend_ast *zend_ast_create_module_qualified_name(zend_ast *module_ast, zend_ast *member_ast);
 
 typedef int (*user_opcode_handler_t) (zend_execute_data *execute_data);
 
@@ -220,6 +346,8 @@ typedef struct _zend_oparray_context {
 #define ZEND_ACC_PUBLIC                  (1 <<  0) /*     |  X  |  X  |  X  */
 #define ZEND_ACC_PROTECTED               (1 <<  1) /*     |  X  |  X  |  X  */
 #define ZEND_ACC_PRIVATE                 (1 <<  2) /*     |  X  |  X  |  X  */
+/* Module visibility (`internal`): not public          |     |     |     */
+#define ZEND_ACC_MODULE_INTERNAL         (1 << 30) /*     |  X  |  X  |  X  */
 /*                                                        |     |     |     */
 /* Property or method overrides private one               |     |     |     */
 #define ZEND_ACC_CHANGED                 (1 <<  3) /*     |  X  |  X  |     */
@@ -261,7 +389,7 @@ typedef struct _zend_oparray_context {
 /* has #[\Override] attribute                             |     |     |     */
 #define ZEND_ACC_OVERRIDE                (1 << 28) /*     |  X  |  X  |     */
 /*                                                        |     |     |     */
-/* Property Flags (unused: 13-27,29...)                   |     |     |     */
+/* Property Flags (unused: 14-27,29,31)                   |     |     |     */
 /* ===========                                            |     |     |     */
 /*                                                        |     |     |     */
 /* Promoted property / parameter                          |     |     |     */
@@ -274,6 +402,8 @@ typedef struct _zend_oparray_context {
 #define ZEND_ACC_PUBLIC_SET              (1 << 10) /*     |     |  X  |     */
 #define ZEND_ACC_PROTECTED_SET           (1 << 11) /*     |     |  X  |     */
 #define ZEND_ACC_PRIVATE_SET             (1 << 12) /*     |     |  X  |     */
+/* Property is internal(set)                              |     |     |     */
+#define ZEND_ACC_MODULE_INTERNAL_SET     (1 << 13) /*     |     |  X  |     */
 /*                                                        |     |     |     */
 /* Class Flags (unused: 31)                               |     |     |     */
 /* ===========                                            |     |     |     */
@@ -341,12 +471,44 @@ typedef struct _zend_oparray_context {
 /* Class cannot be serialized or unserialized             |     |     |     */
 #define ZEND_ACC_NOT_SERIALIZABLE        (1 << 29) /*  X  |     |     |     */
 /*                                                        |     |     |     */
-/* Class Flags 2 (ce_flags2) (unused: 0-31)               |     |     |     */
+/* Class Flags 2 (ce_flags2) (unused: 4-31)               |     |     |     */
 /* =========================                              |     |     |     */
 /*                                                        |     |     |     */
-/* #define ZEND_ACC2_EXAMPLE             (1 << 0)      X  |     |     |     */
+/* Class is a module member or nested module              |     |     |     */
+#define ZEND_ACC2_MODULE_MEMBER          (1 << 0) /*   X  |     |     |     */
 /*                                                        |     |     |     */
-/* Function Flags (unused: 30)                            |     |     |     */
+/* Class is in a nested module (or may be)                |     |     |     */
+#define ZEND_ACC2_MODULE_NESTED          (1 << 1) /*   X  |     |     |     */
+/* Module backing class (also explicit abstract)          |     |     |     */
+#define ZEND_ACC2_MODULE                 (1 << 2) /*   X  |     |     |     */
+/* Public property types checked on first use             |     |     |     */
+#define ZEND_ACC2_PROPS_UNVERIFIED       (1 << 3) /*   X  |     |     |     */
+#define ZEND_CLASS_DECL_MODULE 1
+
+
+/* An internal member belongs to the module of its root declaration (the prototype's class). */
+#define ZEND_MODULE_PROP_HOME(pi) ((pi)->prototype ? (pi)->prototype->ce : (pi)->ce)
+#define ZEND_MODULE_FN_HOME(fn) \
+	(((fn)->common.prototype \
+	  && ((fn)->common.prototype->common.fn_flags & ZEND_ACC_MODULE_INTERNAL)) \
+	 ? (fn)->common.prototype->common.scope : (fn)->common.scope)
+
+#define ZEND_MODULE_PROPERTY_HIDDEN(pi, scope) ( \
+	UNEXPECTED((pi)->flags & ZEND_ACC_MODULE_INTERNAL) \
+	&& !zend_module_scope_or_caller_allows(ZEND_MODULE_PROP_HOME(pi), (scope)))
+
+/* Class slots are shared per op_array and trusted without re-gating: an ungated fill caches
+ * only a class this op_array may use, and cannot lose access to later. */
+ZEND_API bool zend_module_class_slot_cacheable(const zend_class_entry *ce);
+#define ZEND_MODULE_CLASS_SLOT_CACHEABLE(ce) \
+	(!(ce) || EXPECTED(!((ce)->ce_flags2 & ZEND_ACC2_MODULE_MEMBER)) || zend_module_class_slot_cacheable(ce))
+
+#define ZEND_MODULE_CE_DENIED(ce) ( \
+	UNEXPECTED((ce)->ce_flags2 & ZEND_ACC2_MODULE_MEMBER) \
+	&& UNEXPECTED(zend_module_runtime_access_denied(ce)))
+
+/*                                                        |     |     |     */
+/* Function Flags (unused: none)                          |     |     |     */
 /* ==============                                         |     |     |     */
 /*                                                        |     |     |     */
 /* Function returning by reference                        |     |     |     */
@@ -408,14 +570,48 @@ typedef struct _zend_oparray_context {
 /* op_array uses strict mode types                        |     |     |     */
 #define ZEND_ACC_STRICT_TYPES            (1U << 31) /*    |  X  |     |     */
 /*                                                        |     |     |     */
-/* Function Flags 2 (fn_flags2) (unused: 1-31)            |     |     |     */
+/* Function Flags 2 (fn_flags2) (unused: 4-31)            |     |     |     */
 /* ============================                           |     |     |     */
 /*                                                        |     |     |     */
 /* Function forbids dynamic calls                         |     |     |     */
 #define ZEND_ACC2_FORBID_DYN_CALLS       (1 << 0)  /*     |  X  |     |     */
+/*                                                        |     |     |     */
+/* Function or closure belongs to a module                |     |     |     */
+#define ZEND_ACC2_FN_MODULE_MEMBER       (1 << 1)  /*     |  X  |     |     */
+/* Return type visibility checked on entry                |     |     |     */
+#define ZEND_ACC2_FN_PUBLICATION_UNVERIFIED (1 << 2)  /*     |  X  |     |     */
+/* Module function of a nested module (or may be)         |     |     |     */
+#define ZEND_ACC2_FN_MODULE_NESTED       (1 << 3)  /*     |  X  |     |     */
 
-#define ZEND_ACC_PPP_MASK  (ZEND_ACC_PUBLIC | ZEND_ACC_PROTECTED | ZEND_ACC_PRIVATE)
+#define ZEND_MEMBER_UNRESTRICTED(flags) ((flags) & ZEND_ACC_PUBLIC)
+#define ZEND_METHOD_UNRESTRICTED(fn) ((fn)->common.fn_flags & ZEND_ACC_PUBLIC)
+/* Mangled internal property names: "\0~\0name" ("*" is protected's). */
+#define ZEND_MODULE_INTERNAL_MANGLE "~"
+#define ZEND_IS_MODULE_INTERNAL_MANGLE(class_name) ((class_name)[0] == '~' && !(class_name)[1])
+
+#define ZEND_ACC_PPP_MASK  (ZEND_ACC_PUBLIC | ZEND_ACC_PROTECTED | ZEND_ACC_PRIVATE | ZEND_ACC_MODULE_INTERNAL)
 #define ZEND_ACC_PPP_SET_MASK  (ZEND_ACC_PUBLIC_SET | ZEND_ACC_PROTECTED_SET | ZEND_ACC_PRIVATE_SET)
+#define ZEND_ACC_ALL_SET_MASK  (ZEND_ACC_PPP_SET_MASK | ZEND_ACC_MODULE_INTERNAL_SET)
+
+/* zend_ast.attr is 16 bits: member modifiers carry ZEND_ACC_MODULE_INTERNAL there as bit 14. */
+#define ZEND_AST_ACC_MODULE_INTERNAL (1 << 14)
+
+static zend_always_inline zend_ast_attr zend_member_flags_to_attr(uint32_t flags)
+{
+	ZEND_ASSERT(!(flags & ~(ZEND_ACC_MODULE_INTERNAL | 0xffff)) && !(flags & ZEND_AST_ACC_MODULE_INTERNAL));
+	return (zend_ast_attr) ((flags & 0xffff) | ((flags & ZEND_ACC_MODULE_INTERNAL) ? ZEND_AST_ACC_MODULE_INTERNAL : 0));
+}
+
+static zend_always_inline uint32_t zend_member_attr_to_flags(uint32_t attr)
+{
+	return (attr & ~ZEND_AST_ACC_MODULE_INTERNAL) | ((attr & ZEND_AST_ACC_MODULE_INTERNAL) ? ZEND_ACC_MODULE_INTERNAL : 0);
+}
+
+/* For inheritance ordering internal ranks as public; its module rules are checked separately. */
+static zend_always_inline uint32_t zend_visibility_rank(uint32_t flags)
+{
+	return (flags & ZEND_ACC_MODULE_INTERNAL) ? ZEND_ACC_PUBLIC : (flags & ZEND_ACC_PPP_MASK);
+}
 
 static zend_always_inline uint32_t zend_visibility_to_set_visibility(uint32_t visibility)
 {
@@ -426,6 +622,8 @@ static zend_always_inline uint32_t zend_visibility_to_set_visibility(uint32_t vi
 			return ZEND_ACC_PROTECTED_SET;
 		case ZEND_ACC_PRIVATE:
 			return ZEND_ACC_PRIVATE_SET;
+		case ZEND_ACC_MODULE_INTERNAL:
+			return ZEND_ACC_MODULE_INTERNAL_SET;
 		default: ZEND_UNREACHABLE();
 	}
 }
@@ -450,6 +648,7 @@ static zend_always_inline uint32_t zend_visibility_to_set_visibility(uint32_t vi
 #define ZEND_JMP_NULL_BP_VAR_IS 4
 
 const char *zend_visibility_string(uint32_t fn_flags);
+const char *zend_function_visibility_string(const zend_function *fn);
 
 #define ZEND_PROPERTY_HOOK_COUNT 2
 #define ZEND_PROPERTY_HOOK_STRUCT_SIZE (sizeof(zend_function*) * ZEND_PROPERTY_HOOK_COUNT)
@@ -547,6 +746,8 @@ struct _zend_op_array {
 	uint32_t cache_size; /* number of run_time_cache_slots * sizeof(void*) */
 	int last_var;        /* number of CV variables */
 	uint32_t last;       /* number of opcodes */
+	/* Length of the owning module's name, a prefix of function_name; 0 if none. */
+	uint32_t module_len;
 
 	zend_op *opcodes;
 	ZEND_MAP_PTR_DEF(HashTable *, static_variables_ptr);
@@ -928,6 +1129,8 @@ uint32_t zend_add_member_modifier(uint32_t flags, uint32_t new_flag, zend_modifi
 
 uint32_t zend_modifier_token_to_flag(zend_modifier_target target, uint32_t flags);
 uint32_t zend_modifier_list_to_flags(zend_modifier_target target, zend_ast *modifiers);
+zend_ast *zend_member_head(zend_modifier_target target, zend_ast *modifiers, zend_ast *type);
+bool zend_property_head_complete(const zend_ast *head);
 
 bool zend_handle_encoding_declaration(zend_ast *ast);
 
@@ -1044,6 +1247,8 @@ ZEND_API zend_string *zend_type_to_string(zend_type type);
 #define ZEND_FETCH_CLASS_EXCEPTION   0x0200
 #define ZEND_FETCH_CLASS_ALLOW_UNLINKED 0x0400
 #define ZEND_FETCH_CLASS_ALLOW_NEARLY_LINKED 0x0800
+#define ZEND_FETCH_CLASS_NO_MODULE_GATE 0x1000
+#define ZEND_FETCH_CLASS_NO_MODULE_PROBE 0x2000
 
 /* These should not clash with ZEND_ACC_PPP_MASK and ZEND_ACC_PPP_SET_MASK */
 #define ZEND_PARAM_REF      (1<<3)
@@ -1052,6 +1257,8 @@ ZEND_API zend_string *zend_type_to_string(zend_type type);
 #define ZEND_NAME_FQ       0
 #define ZEND_NAME_NOT_FQ   1
 #define ZEND_NAME_RELATIVE 2
+/* Resolved before the const-expr "new" path re-encodes attr, so it doesn't clash. */
+#define ZEND_NAME_MODULE_SELF 3
 
 /* ZEND_FETCH_ flags in class name AST of new const expression must not clash with ZEND_NAME_ flags */
 #define ZEND_CONST_EXPR_NEW_FETCH_TYPE_SHIFT 2

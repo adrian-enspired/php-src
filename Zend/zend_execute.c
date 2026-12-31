@@ -955,7 +955,9 @@ ZEND_API zend_never_inline ZEND_COLD void ZEND_FASTCALL zend_asymmetric_visibili
 	}
 
 	const char *visibility;
-	if (prop_info->flags & ZEND_ACC_PRIVATE_SET) {
+	if (prop_info->flags & ZEND_ACC_MODULE_INTERNAL_SET) {
+		visibility = "internal(set)";
+	} else if (prop_info->flags & ZEND_ACC_PRIVATE_SET) {
 		visibility = "private(set)";
 	} else {
 		ZEND_ASSERT(prop_info->flags & ZEND_ACC_PROTECTED_SET);
@@ -966,11 +968,26 @@ ZEND_API zend_never_inline ZEND_COLD void ZEND_FASTCALL zend_asymmetric_visibili
 		}
 	}
 
-	zend_throw_error(NULL, "Cannot %s %s property %pS::$%pS from %s%pS",
+	if (!EG(fake_scope) && EG(current_execute_data)) {
+		const zend_function *func = EG(current_execute_data)->func;
+		const char *mval;
+		size_t mlen;
+		if (func && func->common.scope && zend_module_owner_path_of(func->common.scope, &mval, &mlen)) {
+			scope = func->common.scope;
+		} else if (func && !func->common.scope && func->common.function_name
+		 && (func->common.fn_flags2 & ZEND_ACC2_FN_MODULE_MEMBER)) {
+			zend_throw_error(NULL, "Cannot %s %s property %pS::$%s from function %pS()",
+				operation, visibility, prop_info->ce->name,
+				zend_get_unmangled_property_name(prop_info->name), func->common.function_name);
+			return;
+		}
+	}
+
+	zend_throw_error(NULL, "Cannot %s %s property %pS::$%s from %s%pS",
 		operation,
 		visibility,
 		prop_info->ce->name,
-		prop_info->name,
+		zend_get_unmangled_property_name(prop_info->name),
 		scope ? "scope " : "global scope", scope ? scope->name : ZSTR_EMPTY_ALLOC());
 }
 
@@ -1087,12 +1104,12 @@ static zend_never_inline zval* zend_assign_to_typed_prop(const zend_property_inf
 {
 	zval tmp;
 
-	if (UNEXPECTED(info->flags & (ZEND_ACC_READONLY|ZEND_ACC_PPP_SET_MASK))) {
+	if (UNEXPECTED(info->flags & (ZEND_ACC_READONLY|ZEND_ACC_ALL_SET_MASK))) {
 		if ((info->flags & ZEND_ACC_READONLY) && !(Z_PROP_FLAG_P(property_val) & IS_PROP_REINITABLE)) {
 			zend_readonly_property_modification_error(info);
 			return &EG(uninitialized_zval);
 		}
-		if (check_writable && (info->flags & ZEND_ACC_PPP_SET_MASK) && !zend_asymmetric_property_has_set_access(info)) {
+		if (check_writable && (info->flags & ZEND_ACC_ALL_SET_MASK) && !zend_asymmetric_property_has_set_access(info)) {
 			zend_asymmetric_visibility_property_modification_error(info, "modify");
 			return &EG(uninitialized_zval);
 		}
@@ -3588,7 +3605,7 @@ static zend_always_inline void zend_fetch_property_address(
 				ZVAL_INDIRECT(result, ptr);
 				zend_property_info *prop_info = CACHED_PTR_EX(cache_slot + 2);
 				if (prop_info) {
-					if (UNEXPECTED(prop_info->flags & (ZEND_ACC_READONLY|ZEND_ACC_PPP_SET_MASK))
+					if (UNEXPECTED(prop_info->flags & (ZEND_ACC_READONLY|ZEND_ACC_ALL_SET_MASK))
 					 && ((prop_info->flags & ZEND_ACC_READONLY) || !zend_asymmetric_property_has_set_access(prop_info))) {
 						/* For objects, W/RW/UNSET fetch modes might not actually modify object.
 						 * Similar as with magic __get() allow them, but return the value as a copy
@@ -5194,7 +5211,16 @@ static zend_never_inline zend_execute_data *zend_init_dynamic_call_string(zend_s
 	} else {
 		fbc = zend_fetch_function(function);
 		if (UNEXPECTED(fbc == NULL)) {
-			zend_throw_error(NULL, "Call to undefined function %pS()", function);
+			fbc = zend_module_function_autoload(function);
+		}
+		if (UNEXPECTED(fbc == NULL)) {
+			if (!EG(exception)) {
+				zend_throw_error(NULL, "Call to undefined function %pS()", function);
+			}
+			return NULL;
+		}
+		if (ZEND_MODULE_FN_DENIED(fbc)) {
+			zend_throw_module_function_access_error(fbc);
 			return NULL;
 		}
 		called_scope = NULL;
@@ -5472,20 +5498,44 @@ static zend_always_inline zend_result _zend_quick_get_constant(
 	zv = zend_hash_find_known_hash(EG(zend_constants), Z_STR_P(key));
 	if (zv) {
 		c = (zend_constant*)Z_PTR_P(zv);
-	} else if (flags & IS_CONSTANT_UNQUALIFIED_IN_NAMESPACE) {
-		key++;
-		zv = zend_hash_find_known_hash(EG(zend_constants), Z_STR_P(key));
-		if (zv) {
-			c = (zend_constant*)Z_PTR_P(zv);
+	} else {
+		bool unqualified = (flags & IS_CONSTANT_UNQUALIFIED_IN_NAMESPACE) != 0;
+		const zval *name = check_defined_only ? key : key - 1;
+		c = zend_module_materialize_constant(Z_STRVAL_P(name), Z_STRLEN_P(name),
+			!unqualified && !check_defined_only);
+		if (!c && unqualified && !EG(exception)) {
+			key++;
+			zv = zend_hash_find_known_hash(EG(zend_constants), Z_STR_P(key));
+			if (zv) {
+				c = (zend_constant*)Z_PTR_P(zv);
+			}
 		}
 	}
 
 	if (!c) {
 		if (!check_defined_only) {
-			zend_throw_error(NULL, "Undefined constant \"%pS\"", Z_STR_P(RT_CONSTANT(opline, opline->op2)));
+			/* May have thrown: the result must be UNDEF, HANDLE_EXCEPTION frees it. */
+			if (!EG(exception)) {
+				zend_throw_error(NULL, "Undefined constant \"%pS\"", Z_STR_P(RT_CONSTANT(opline, opline->op2)));
+			}
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 		}
 		return FAILURE;
+	}
+
+	if (UNEXPECTED(ZEND_CONSTANT_FLAGS(c)
+			& CONST_MODULE_ANY)) {
+		c = zend_module_constant_resolve(c, check_defined_only);
+		if (!c) {
+			if (!check_defined_only) {
+				if (!EG(exception)) {
+					zend_throw_error(NULL, "Undefined constant \"%s\"",
+						Z_STRVAL_P(RT_CONSTANT(opline, opline->op2)));
+				}
+				ZVAL_UNDEF(EX_VAR(opline->result.var));
+			}
+			return FAILURE;
+		}
 	}
 
 	if (!check_defined_only) {

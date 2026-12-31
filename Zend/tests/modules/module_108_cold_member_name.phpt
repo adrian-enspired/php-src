@@ -1,0 +1,59 @@
+--TEST--
+Modules (C): cold access by flat MEMBER NAME resolves via the module's claims
+--DESCRIPTION--
+A sub-namespaced member's flat member name (Vendor\User\Checker) drops the sub-namespace, so
+autoloading it by that name would miss the member file (at Vendor\User\Auth\Checker). On the
+miss, the module is found among the name's prefixes and loaded, and its claims map the member
+name to the class name, which autoloads the right file. A root member (member name == class
+name) is found directly. Internal members stay gated.
+--FILE--
+<?php
+$dir = __DIR__ . '/mod108';
+@mkdir($dir);
+
+file_put_contents("$dir/manifest.php", <<<'PHP'
+<?php
+module Vendor\User {
+    public Auth\Checker;      // member name Vendor\User\Checker; namespaced Vendor\User\Auth\Checker
+    internal Auth\Hidden;     // member name Vendor\User\Hidden; internal
+    public Root;              // root: member name == canonical Vendor\User\Root
+}
+PHP);
+
+file_put_contents("$dir/checker.php", <<<'PHP'
+<?php
+module Vendor\User;
+namespace module::Auth;
+class Checker { public function tag(): string { return "chk"; } }
+class Hidden {}
+PHP);
+
+file_put_contents("$dir/root.php", <<<'PHP'
+<?php
+module Vendor\User;
+class Root { public function tag(): string { return "root"; } }
+PHP);
+
+spl_autoload_register(function (string $n) use ($dir): void {
+    if ($n === 'Vendor\\User')                { require "$dir/manifest.php"; return; }
+    if ($n === 'Vendor\\User\\Auth\\Checker') { require "$dir/checker.php";  return; }
+    if ($n === 'Vendor\\User\\Auth\\Hidden')  { require "$dir/checker.php";  return; }
+    if ($n === 'Vendor\\User\\Root')          { require "$dir/root.php";     return; }
+});
+
+echo (new Vendor\User\Checker())->tag(), "\n";
+echo (new Vendor\User\Checker())::class, "\n";
+echo (new Vendor\User\Root())->tag(), "\n";
+try { new Vendor\User\Hidden(); echo "LEAK\n"; } catch (\Error $e) { echo "gated\n"; }
+?>
+--CLEAN--
+<?php
+$dir = __DIR__ . '/mod108';
+@array_map('unlink', glob("$dir/*"));
+@rmdir($dir);
+?>
+--EXPECT--
+chk
+Vendor\User\Auth\Checker
+root
+gated

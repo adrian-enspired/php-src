@@ -148,6 +148,7 @@ C23_ENUM(zend_class_type, uint8_t) {
 
 struct _zend_class_entry {
 	zend_class_type type;
+	uint16_t module_owner_parent_len;
 	zend_string *name;
 	/* class_entry or string depending on ZEND_ACC_LINKED */
 	union {
@@ -160,6 +161,8 @@ struct _zend_class_entry {
 
 	int default_properties_count;
 	uint32_t default_static_members_count;
+	/* Length of the containing module's name, a prefix of name; 0 if none. */
+	uint32_t module_len;
 	zval *default_properties_table;
 	zval *default_static_members_table;
 	ZEND_MAP_PTR_DEF(zval *, static_members_table);

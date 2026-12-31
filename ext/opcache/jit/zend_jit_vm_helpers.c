@@ -412,21 +412,47 @@ static zend_always_inline zend_constant* _zend_quick_get_constant(
 	zv = zend_hash_find_known_hash(EG(zend_constants), Z_STR_P(key));
 	if (zv) {
 		c = (zend_constant*)Z_PTR_P(zv);
-	} else if (flags & IS_CONSTANT_UNQUALIFIED_IN_NAMESPACE) {
-		key++;
-		zv = zend_hash_find_known_hash(EG(zend_constants), Z_STR_P(key));
-		if (zv) {
-			c = (zend_constant*)Z_PTR_P(zv);
+	} else {
+		bool unqualified = (flags & IS_CONSTANT_UNQUALIFIED_IN_NAMESPACE) != 0;
+		const zval *name = check_defined_only ? key : key - 1;
+		c = zend_module_materialize_constant(Z_STRVAL_P(name), Z_STRLEN_P(name),
+			!unqualified && !check_defined_only);
+		if (!c && unqualified && !EG(exception)) {
+			key++;
+			zv = zend_hash_find_known_hash(EG(zend_constants), Z_STR_P(key));
+			if (zv) {
+				c = (zend_constant*)Z_PTR_P(zv);
+			}
 		}
 	}
 
 	if (!c) {
 		if (!check_defined_only) {
-			zend_throw_error(NULL, "Undefined constant \"%s\"", Z_STRVAL_P(RT_CONSTANT(opline, opline->op2)));
+			if (!EG(exception)) {
+				zend_throw_error(NULL, "Undefined constant \"%s\"", Z_STRVAL_P(RT_CONSTANT(opline, opline->op2)));
+			}
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
 		}
-		CACHE_PTR(opline->extended_value, ENCODE_SPECIAL_CACHE_NUM(zend_hash_num_elements(EG(zend_constants))));
+		/* Don't cache a miss whose lookup threw. */
+		if (!EG(exception)) {
+			CACHE_PTR(opline->extended_value, ENCODE_SPECIAL_CACHE_NUM(zend_hash_num_elements(EG(zend_constants))));
+		}
 		return NULL;
+	}
+
+	if (UNEXPECTED(ZEND_CONSTANT_FLAGS(c)
+			& CONST_MODULE_ANY)) {
+		c = zend_module_constant_resolve(c, check_defined_only);
+		if (!c) {
+			if (!check_defined_only) {
+				if (!EG(exception)) {
+					zend_throw_error(NULL, "Undefined constant \"%s\"",
+						Z_STRVAL_P(RT_CONSTANT(opline, opline->op2)));
+				}
+				ZVAL_UNDEF(EX_VAR(opline->result.var));
+			}
+			return NULL;
+		}
 	}
 
 	if (!check_defined_only) {
