@@ -7,7 +7,7 @@ its member files name it in full, and it reaches O's internals as any module nes
 <?php
 $dir = __DIR__ . '/m477_tmp';
 @mkdir($dir);
-file_put_contents("$dir/o.php", "<?php\nmodule O { public module A\\I; internal module A\\H; internal class Secret {} }\n");
+file_put_contents("$dir/o.php", "<?php\nmodule O { public A\\I; internal A\\H; internal class Secret {} }\n");
 file_put_contents("$dir/i.php", <<<'PHP'
 <?php
 module O;

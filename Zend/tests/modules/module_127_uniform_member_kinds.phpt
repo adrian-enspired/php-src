@@ -3,7 +3,7 @@ Modules: an internal member is gated identically whatever its kind — class, co
 --DESCRIPTION--
 Every member's visibility is its CONTAINER's decision, and the accessor must be able to
 reach that container. That is one question, asked the same way for a class, an interface,
-a constant, a function, and a nested module's backing class. So a descendant that reaches
+a constant, a function, and a nested module. So a descendant that reaches
 an ancestor's internal class also reaches the ancestor's internal nested module — and, by
 crossing into it, that module's PUBLIC members only; the internal module's own internals
 stay its own (the descendant is below the parent, not below the internal module).

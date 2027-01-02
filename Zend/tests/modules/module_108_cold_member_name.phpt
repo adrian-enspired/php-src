@@ -1,5 +1,5 @@
 --TEST--
-Modules (C): cold access by flat MEMBER NAME resolves via the module's claims
+Modules: cold access by flat MEMBER NAME resolves via the module's claims
 --DESCRIPTION--
 A sub-namespaced member's flat member name (Vendor\User\Checker) drops the sub-namespace, so
 autoloading it by that name would miss the member file (at Vendor\User\Auth\Checker). On the
@@ -44,7 +44,7 @@ spl_autoload_register(function (string $n) use ($dir): void {
 echo (new Vendor\User\Checker())->tag(), "\n";
 echo (new Vendor\User\Checker())::class, "\n";
 echo (new Vendor\User\Root())->tag(), "\n";
-try { new Vendor\User\Hidden(); echo "LEAK\n"; } catch (\Error $e) { echo "gated\n"; }
+try { new Vendor\User\Hidden(); echo "LEAK\n"; } catch (\Error $e) { echo "gated: ", $e->getMessage(), "\n"; }
 ?>
 --CLEAN--
 <?php
@@ -56,4 +56,4 @@ $dir = __DIR__ . '/mod108';
 chk
 Vendor\User\Auth\Checker
 root
-gated
+gated: Cannot access internal module member "Vendor\User\Hidden" from outside its module

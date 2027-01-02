@@ -1,5 +1,5 @@
 --TEST--
-Module functions: sub-namespace member files, `as` handles, member-name resolution
+Module functions: sub-namespace member files, `as` member names, member-name resolution
 --FILE--
 <?php
 $dir = __DIR__ . '/mod113_tmp';

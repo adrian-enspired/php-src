@@ -29,7 +29,7 @@ module Bad {
     }
 }
 PHP;
-$f = tempnam(sys_get_temp_dir(), 'm134') . '.php';
+$f = tempnam(sys_get_temp_dir(), 'm134'); @unlink($f); $f .= '.php';
 file_put_contents($f, $src);
 $php = getenv('TEST_PHP_EXECUTABLE');
 echo shell_exec(escapeshellarg($php) . ' -n -l ' . escapeshellarg($f) . ' 2>&1');

@@ -27,7 +27,7 @@ claims_both($base, 'class_alias', ['m' => $m, 'p' => "class Foo {}\nclass_alias(
 claims_both($base, 'inline', ['m' => 'module M { public class C {} }', 'p' => "namespace M;\nclass C {}"], 'm', 'p');
 
 /* An alias of a claimed name must be the member name the claim gives that class: neither another
- * member nor a module's backing class may take it */
+ * member nor a module may take it */
 claims_case($base, 'class_alias-member', ['m' => $m, 'mem' => "module M;\nclass C {}", 'p' => "class_alias('M\\C', 'M\\Button');"],
     ['m', 'mem', 'p']);
 claims_both($base, 'class_alias-module', ['m' => $m, 'p' => "module X\\Y { public class Z {} }\nnamespace { class_alias('X\\Y', 'M\\Sub\\D'); }"], 'm', 'p');

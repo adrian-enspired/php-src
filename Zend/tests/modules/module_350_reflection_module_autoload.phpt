@@ -1,5 +1,5 @@
 --TEST--
-PHP Modules: ReflectionModule autoloads an unloaded module, as ReflectionClass does
+Modules: ReflectionModule autoloads an unloaded module, as ReflectionClass does
 --FILE--
 <?php
 spl_autoload_register(function ($c) {

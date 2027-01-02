@@ -29,7 +29,7 @@ namespace {
     try { $o->sec(); } catch (\Error $e) { echo $e->getMessage(), "\n"; }
 
     function run(string $code): string {
-        $f = tempnam(sys_get_temp_dir(), 'itr') . '.php';
+        $f = tempnam(sys_get_temp_dir(), 'itr'); @unlink($f); $f .= '.php';
         file_put_contents($f, "<?php\n" . $code);
         $out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -n ' . escapeshellarg($f) . ' 2>&1');
         @unlink($f);

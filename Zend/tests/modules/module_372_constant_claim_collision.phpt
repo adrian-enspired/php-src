@@ -8,7 +8,7 @@ gate). One declared before the module loads makes the module fail.
 --FILE--
 <?php
 function sub(string $code): string {
-    $f = tempnam(sys_get_temp_dir(), 'm372') . '.php';
+    $f = tempnam(sys_get_temp_dir(), 'm372'); @unlink($f); $f .= '.php';
     file_put_contents($f, "<?php\n" . $code);
     $out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -n ' . escapeshellarg($f) . ' 2>&1');
     @unlink($f);

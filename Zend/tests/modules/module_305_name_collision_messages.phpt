@@ -1,5 +1,5 @@
 --TEST--
-Modules: name collisions between modules and class-likes name the module, not its backing class
+Modules: name collisions between modules and class-likes name the module
 --FILE--
 <?php
 foreach ([

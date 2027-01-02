@@ -12844,6 +12844,9 @@ static void zend_compile_module(const zend_ast *ast) /* {{{ */
 			zend_ast *backing = zend_ast_create_decl(ZEND_AST_CLASS,
 				ZEND_ACC_EXPLICIT_ABSTRACT_CLASS, ast->lineno, NULL,
 				backing_name, NULL, NULL, backing_stmts, NULL, NULL);
+			/* Not CG(zend_lineno), set by create_decl: compiling the members has moved it. */
+			((zend_ast_decl *) backing)->end_lineno = ast->child[3]
+				? (uint32_t) Z_LVAL_P(zend_ast_get_zval(ast->child[3])) : ast->lineno;
 			backing->attr = ZEND_CLASS_DECL_MODULE;
 			FC(module_backing_ce) = NULL;
 			zend_compile_top_stmt(backing);

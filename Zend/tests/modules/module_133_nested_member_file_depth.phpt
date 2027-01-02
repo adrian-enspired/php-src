@@ -78,7 +78,7 @@ echo "`as` alias           : ", get_class(new A\B\C\Old()), "\n";
 echo "plain member         : ", get_class(new A\B\C\Button()), "\n";
 echo "ancestor internal    : ", A\B\C\Probe::ancestorInternal(), "\n";
 echo "outside is denied    : ";
-try { A\B\Secret::tag(); echo "LEAKED\n"; } catch (\Error $e) { echo "denied\n"; }
+try { A\B\Secret::tag(); echo "LEAKED\n"; } catch (\Error $e) { echo "denied: ", $e->getMessage(), "\n"; }
 ?>
 --CLEAN--
 <?php
@@ -92,4 +92,4 @@ foreach (glob($dir . '/*.php') as $f) { @unlink($f); }
 `as` alias           : A\B\C\Legacy\Button
 plain member         : A\B\C\Ui\Button
 ancestor internal    : b-secret
-outside is denied    : denied
+outside is denied    : denied: Cannot access internal module member "A\B\Secret" from outside its module

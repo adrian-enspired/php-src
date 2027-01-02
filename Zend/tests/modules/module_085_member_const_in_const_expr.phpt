@@ -2,7 +2,7 @@
 Modules: a module member-class constant/enum-case is usable in a compile-time constant expression
 --DESCRIPTION--
 A class-constant or enum-case reference whose class is a module member chain
-(`M::T::CASE` from outside, or the in-module self form `module::T::CASE`) folds to
+(`M\T::CASE` from outside, or the in-module self form `module::T::CASE`) folds to
 the member's canonical class name during constant-expression compilation, exactly as
 it does at runtime and for `::class`. This lets such a value be used as a parameter
 default, property initializer, or constant value -- previously it failed with

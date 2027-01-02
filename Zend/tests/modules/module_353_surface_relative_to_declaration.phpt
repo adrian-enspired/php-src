@@ -1,5 +1,5 @@
 --TEST--
-PHP Modules: a public signature may name any type at least as visible as its declaration
+Modules: a public signature may name any type at least as visible as its declaration
 --FILE--
 <?php
 module M {

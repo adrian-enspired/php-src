@@ -1,9 +1,8 @@
 --TEST--
-Modules: `use` imports still resolve inside a module body (imports kept, namespace suppressed)
+Modules: `use` imports written in a module block resolve inside it
 --DESCRIPTION--
-While a manifest's member bodies compile, the enclosing namespace is suppressed (so members
-are module-scoped, not namespace-scoped), but the file's `use` imports are left active — an
-alias like `Plug` still resolves to its imported target inside the module.
+Imports belong to the block they are written in. An import in the module block resolves for the
+module's members, as in any namespace (see module_482 for per-block scoping).
 --FILE--
 <?php
 namespace Ext {

@@ -1,11 +1,9 @@
 --TEST--
-Modules: "module" and "internal" are semi-reserved — usable as member names, like public/private
+Modules: "module" and "internal" are contextual keywords, usable as member names
 --DESCRIPTION--
-"internal" is a module visibility modifier, but — exactly like the other visibility words
-(public/private/protected/readonly) — it is only *semi*-reserved: it may still be used as a
-method, constant, or property name. "module" is likewise semi-reserved. Neither is fully
-reserved, so ordinary member-name uses keep compiling; both still function in their keyword
-roles (module declarations / the internal visibility modifier).
+"internal" is a module visibility modifier and "module" declares modules, but both are
+contextual keywords: they may still be used as method, constant or property names, and ordinary
+member-name uses keep compiling while both still work in their keyword roles.
 --FILE--
 <?php
 namespace {
@@ -30,11 +28,11 @@ module M {
 namespace {
     echo (new M\Shown()) instanceof M\Shown ? "Shown ok\n" : "FAIL\n";
     try { new M\Hidden(); echo "LEAK\n"; }
-    catch (\Error $e) { echo "Hidden gated\n"; }
+    catch (\Error $e) { echo "Hidden gated: ", $e->getMessage(), "\n"; }
 }
 --EXPECT--
 method module / method internal
 const module / const internal
 prop internal
 Shown ok
-Hidden gated
+Hidden gated: Cannot access internal module member "M\Hidden" from outside its module

@@ -1,5 +1,5 @@
 --TEST--
-Modules (C): preloaded SPLIT member is reachable by its name and member name, and gated, registry-free
+Modules: preloaded SPLIT member is reachable by its name and member name, and gated, registry-free
 --EXTENSIONS--
 opcache
 --INI--
@@ -17,11 +17,11 @@ echo (new Ven2\Usr\Check())->t(), "\n";
 echo (new Ven2\Usr\Api\Check())::class, "\n";
 
 $n = "Ven2\\Usr\\Api\\Tok";
-try { new $n(); echo "LEAK\n"; } catch (\Throwable $e) { echo "gated\n"; }
+try { new $n(); echo "LEAK\n"; } catch (\Throwable $e) { echo "gated: ", $e->getMessage(), "\n"; }
 ?>
 --EXPECT--
 present
 chk
 chk
 Ven2\Usr\Api\Check
-gated
+gated: Cannot access internal module member "Ven2\Usr\Api\Tok" from outside its module

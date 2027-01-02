@@ -20,15 +20,15 @@ namespace App {
     echo \App\Core\ping(), "\n";
     echo \App\Core\Open\g(), "\n";
 
-    try { \App\Core\Open\guts(); echo "LEAK\n"; } catch (\Error $e) { echo "gated-inner\n"; }
+    try { \App\Core\Open\guts(); echo "LEAK\n"; } catch (\Error $e) { echo "gated-inner: ", $e->getMessage(), "\n"; }
 
-    try { \App\Core\Secret\w(); echo "LEAK\n"; } catch (\Error $e) { echo "gated-outer\n"; }
+    try { \App\Core\Secret\w(); echo "LEAK\n"; } catch (\Error $e) { echo "gated-outer: ", $e->getMessage(), "\n"; }
 
     echo (new \App\Core\Bridge())->callSecret(), "\n";
 }
 --EXPECT--
 core
 open-g
-gated-inner
-gated-outer
+gated-inner: Cannot call internal module function App\Core\Open\guts() from outside its module
+gated-outer: Cannot call App\Core\Secret\w(): module "App\Core\Secret" is internal to its parent module
 w

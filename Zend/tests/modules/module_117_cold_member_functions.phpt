@@ -1,5 +1,5 @@
 --TEST--
-Module functions (C): COLD member file — fn VIS_UNKNOWN resolves from the registry, failing closed
+Module functions: COLD member file — fn VIS_UNKNOWN resolves from the registry, failing closed
 --FILE--
 <?php
 $dir = __DIR__ . '/mod117_tmp';

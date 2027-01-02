@@ -1,5 +1,5 @@
 --TEST--
-Modules: the backing class is a module (not "abstract") — instantiation message
+Modules: a module cannot be instantiated
 --FILE--
 <?php
 module Payments {

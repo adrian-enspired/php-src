@@ -16,12 +16,12 @@ namespace {
     echo M\Pub::ok(), "\n";
 
     echo "internal class: ";
-    try { M\Secret::s(); echo "LEAK\n"; } catch (\Error $e) { echo "blocked\n"; }
+    try { M\Secret::s(); echo "LEAK\n"; } catch (\Error $e) { echo "blocked: ", $e->getMessage(), "\n"; }
 
     echo "internal method: ";
-    try { M\Pub::priv(); echo "LEAK\n"; } catch (\Error $e) { echo "blocked\n"; }
+    try { M\Pub::priv(); echo "LEAK\n"; } catch (\Error $e) { echo "blocked: ", $e->getMessage(), "\n"; }
 }
 --EXPECT--
 ok
-internal class: blocked
-internal method: blocked
+internal class: blocked: Cannot access internal module member "M\Secret" from outside its module
+internal method: blocked: Cannot call internal method M\Pub::priv() from outside its module

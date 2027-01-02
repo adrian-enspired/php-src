@@ -34,7 +34,7 @@ namespace {
         maybe(true);
         echo "LEAK\n";
     } catch (\Error $e) {
-        echo "denied when reached\n";
+        echo "denied when reached: ", $e->getMessage(), "\n";
     }
 }
 --EXPECT--
@@ -42,4 +42,4 @@ widget 7
 bool(true)
 bool(true)
 skipped
-denied when reached
+denied when reached: Cannot access internal module member "Core\Secret" from outside its module

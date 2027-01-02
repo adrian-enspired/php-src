@@ -17,13 +17,13 @@ echo (new ReflectionModule("Vendor\\App"))->getName(), "\n";
 echo Vendor\App\OPEN, "\n";
 
 $c = "Vendor\\App\\Secret";
-try { new $c(); echo "LEAK class\n"; } catch (\Throwable $e) { echo "blocked class\n"; }
-try { echo Vendor\App\HIDDEN; echo "LEAK const\n"; } catch (\Throwable $e) { echo "blocked const\n"; }
+try { new $c(); echo "LEAK class\n"; } catch (\Throwable $e) { echo "blocked class: ", $e->getMessage(), "\n"; }
+try { echo Vendor\App\HIDDEN; echo "LEAK const\n"; } catch (\Throwable $e) { echo "blocked const: ", $e->getMessage(), "\n"; }
 ?>
 --EXPECT--
 present
 svc
 Vendor\App
 1
-blocked class
-blocked const
+blocked class: Cannot access internal module member "Vendor\App\Secret" from outside its module
+blocked const: Cannot access internal module constant Vendor\App\HIDDEN from outside its module

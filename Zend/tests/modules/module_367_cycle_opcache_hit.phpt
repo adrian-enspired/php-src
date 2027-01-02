@@ -90,6 +90,13 @@ $opts = '-d opcache.enable_cli=1 -d opcache.file_cache=' . escapeshellarg("$dir/
       . ' -d opcache.file_update_protection=0';
 $cmd = escapeshellarg($php) . ' -n ' . $opts . ' ' . escapeshellarg("$dir/consumer.php") . ' 2>&1';
 echo "run1:\n", shell_exec($cmd);
+// Run 2 must be served from the file cache: replace every source, so a recompile prints "recompiled".
+$sources = [];
+foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS)) as $src) {
+    if (str_contains($src->getPathname(), '/cache/') || !preg_match('/\.(php|inc)$/', $src->getFilename())) continue;
+    $sources[$src->getPathname()] = file_get_contents($src->getPathname());
+    file_put_contents($src->getPathname(), "<?php echo 'recompiled ', basename(__FILE__), \"\\n\";");
+}
 echo "run2:\n", shell_exec($cmd);
 ?>
 --CLEAN--

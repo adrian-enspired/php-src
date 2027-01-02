@@ -45,11 +45,11 @@ var_dump(GateM\touchProp());
 $c = GateM\viaClosure();
 var_dump($c());
 
-try { new GateM\Hidden(); echo "LEAK\n"; } catch (\Error $e) { echo "gated: new\n"; }
+try { new GateM\Hidden(); echo "LEAK\n"; } catch (\Error $e) { echo "gated: new: ", $e->getMessage(), "\n"; }
 $h = GateM\make();
-try { $h->im(); echo "LEAK\n"; } catch (\Error $e) { echo "gated: internal method\n"; }
-try { $x = $h->q; echo "LEAK\n"; } catch (\Error $e) { echo "gated: internal prop\n"; }
-try { $x = GateM\Hidden::S; echo "LEAK\n"; } catch (\Error $e) { echo "gated: internal const\n"; }
+try { $h->im(); echo "LEAK\n"; } catch (\Error $e) { echo "gated: internal method: ", $e->getMessage(), "\n"; }
+try { $x = $h->q; echo "LEAK\n"; } catch (\Error $e) { echo "gated: internal prop: ", $e->getMessage(), "\n"; }
+try { $x = GateM\Hidden::S; echo "LEAK\n"; } catch (\Error $e) { echo "gated: internal const: ", $e->getMessage(), "\n"; }
 var_dump($h->p, $h->m());
 ?>
 --CLEAN--
@@ -65,9 +65,9 @@ int(15)
 string(3) "mim"
 int(3)
 string(2) "im"
-gated: new
-gated: internal method
-gated: internal prop
-gated: internal const
+gated: new: Cannot access internal module member "GateM\Hidden" from outside its module
+gated: internal method: Cannot call internal method GateM\Hidden::im() from outside its module
+gated: internal prop: Cannot access internal module property GateM\Hidden::$q from outside its module
+gated: internal const: Cannot access internal module member "GateM\Hidden" from outside its module
 int(1)
 string(1) "m"

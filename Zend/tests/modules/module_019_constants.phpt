@@ -1,5 +1,5 @@
 --TEST--
-Modules: module-level constants live on a non-instantiable backing class (M\C / module::C)
+Modules: inline module constants (M\C, module::C); a constant and a class may share a name
 --FILE--
 <?php
 module Billing {
@@ -22,18 +22,8 @@ namespace {
     echo $c->tax(200), " ", $c->label(), "\n";
     echo Billing\Invoice, " ";
     var_dump(new Billing\Invoice instanceof Billing\Invoice);
-    echo Billing::class, "\n";
-
-    try {
-        new Billing();
-        echo "INSTANTIATED\n";
-    } catch (\Error $e) {
-        echo "not instantiable\n";
-    }
 }
 --EXPECT--
 15 vat 30
 30 vat
 99 bool(true)
-Billing
-not instantiable

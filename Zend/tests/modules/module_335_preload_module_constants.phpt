@@ -2,7 +2,7 @@
 Modules: module constants survive preloading (inline, member-file, attributed), still gated
 --DESCRIPTION--
 Preloading keeps classes and functions but not constants. Module constants a preload script
-declared are stored on their module's backing class at the end of preloading and re-declared in
+declared are stored with their module at the end of preloading and re-declared in
 every request, with their visibility and attributes.
 --SKIPIF--
 <?php

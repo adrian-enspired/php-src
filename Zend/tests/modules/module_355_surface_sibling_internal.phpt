@@ -1,5 +1,5 @@
 --TEST--
-PHP Modules: a nested module's public signature may not name a sibling module's internal type
+Modules: a nested module's public signature may not name a sibling module's internal type
 --FILE--
 <?php
 module M {

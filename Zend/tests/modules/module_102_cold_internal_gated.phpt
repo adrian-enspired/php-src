@@ -1,5 +1,5 @@
 --TEST--
-Modules (C): a COLD-loaded internal member is gated (visibility resolved at runtime, not defaulted public)
+Modules: a COLD-loaded internal member is gated (visibility resolved at runtime, not defaulted public)
 --DESCRIPTION--
 When an internal member is reached COLD via its namespaced name — before its module has loaded —
 its visibility cannot be baked at compile time. It is stamped UNKNOWN; the directive's runtime
@@ -36,7 +36,7 @@ try {
     $t = new Acme\Secret\Impl\Token();
     echo "LEAK: ", $t->tag(), "\n";
 } catch (\Error $e) {
-    echo "gated\n";
+    echo "gated: ", $e->getMessage(), "\n";
 }
 var_dump(class_exists('Acme\Secret\Impl\Token'));
 ?>
@@ -47,5 +47,5 @@ $dir = __DIR__ . '/mod102';
 @rmdir($dir);
 ?>
 --EXPECT--
-gated
+gated: Cannot access internal module member "Acme\Secret\Impl\Token" from outside its module
 bool(true)

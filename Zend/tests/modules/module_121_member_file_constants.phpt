@@ -9,7 +9,7 @@ file_put_contents($dir . '/manifest.php', <<<'PHP'
 <?php
 module Cfg {
     public const RATE;                 // claims the member-file constant below
-    public const INLINE_RATE = 1;      // inline constants unchanged (backing-class const)
+    public const INLINE_RATE = 1;      // inline constant
     public function calc;
     public Box;
 }

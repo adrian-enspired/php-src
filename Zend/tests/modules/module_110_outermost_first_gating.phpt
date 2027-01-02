@@ -1,5 +1,5 @@
 --TEST--
-Modules (C): access gating walks boundaries outermost-first and short-circuits
+Modules: access gating walks boundaries outermost-first and short-circuits
 --DESCRIPTION--
 To reach A\B\C the accessor crosses each module boundary in order — "does A expose B?" is asked
 BEFORE "does B expose C?", and the first denial wins. So a
@@ -21,14 +21,14 @@ module App\Core {
 namespace App {
     echo (new \App\Core\Open\Gadget())->g(), "\n";
 
-    try { new \App\Core\Open\Guts(); echo "LEAK\n"; } catch (\Error $e) { echo "gated-inner\n"; }
+    try { new \App\Core\Open\Guts(); echo "LEAK\n"; } catch (\Error $e) { echo "gated-inner: ", $e->getMessage(), "\n"; }
 
-    try { new \App\Core\Secret\Widget(); echo "LEAK\n"; } catch (\Error $e) { echo "gated-outer\n"; }
+    try { new \App\Core\Secret\Widget(); echo "LEAK\n"; } catch (\Error $e) { echo "gated-outer: ", $e->getMessage(), "\n"; }
 
     var_dump(class_exists('App\Core\Secret\Widget'));
 }
 --EXPECT--
 g
-gated-inner
-gated-outer
+gated-inner: Cannot access internal module member "App\Core\Open\Guts" from outside its module
+gated-outer: Cannot access "App\Core\Secret\Widget": module "App\Core\Secret" is internal to its parent module
 bool(true)

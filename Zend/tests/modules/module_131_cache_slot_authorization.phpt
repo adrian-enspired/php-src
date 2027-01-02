@@ -42,7 +42,7 @@ namespace {
     try { Bank\Api::fail(); } catch (\RuntimeException $e) { var_dump($e instanceof Bank\Overdraft); }
 
     try { new Bank\Overdraft('y'); echo "new after catch: LEAKED\n"; }
-    catch (\Error $e) { echo "new after catch: denied\n"; }
+    catch (\Error $e) { echo "new after catch: denied: ", $e->getMessage(), "\n"; }
 
     $c = Bank\Api::leak();
     echo "closure in module : ", (strpos($c(), 'Bank\Overdraft') === 0 ? 'reached' : $c()), "\n";
@@ -52,6 +52,6 @@ namespace {
 --EXPECT--
 catch: insufficient
 bool(true)
-new after catch: denied
+new after catch: denied: Cannot access internal module member "Bank\Overdraft" from outside its module
 closure in module : reached
 closure rebound   : denied

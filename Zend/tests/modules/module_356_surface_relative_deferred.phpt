@@ -1,5 +1,5 @@
 --TEST--
-PHP Modules: the deferred (runtime) surface check judges against the declaration's reach too
+Modules: the deferred (runtime) surface check judges against the declaration's reach too
 --FILE--
 <?php
 namespace {

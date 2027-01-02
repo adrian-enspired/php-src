@@ -3,8 +3,7 @@ Modules: function JIT applies every module gate the VM applies (calls, static ca
 --DESCRIPTION--
 The JIT duplicates parts of the VM handlers (function lookup, static-method lookup, constant
 fetch, typed/asymmetric property writes, statically-bound property offsets). Each of those
-copies must apply the same module gates, and a module function reached through its
-module's backing class has no class scope (it used to crash the JIT helper).
+copies must apply the same module gates, and a module function has no class scope (it used to crash the JIT helper).
 --INI--
 opcache.enable=1
 opcache.enable_cli=1

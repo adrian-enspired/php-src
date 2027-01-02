@@ -4,7 +4,7 @@ Modules: a module may not claim a name a top-level module already has (top-level
 <?php
 $dir = __DIR__ . '/claimclash_b';
 @mkdir($dir);
-file_put_contents("$dir/vendor.php", "<?php\nmodule Vendor {\n    internal module Shop;\n    public class Tool {}\n}\n");
+file_put_contents("$dir/vendor.php", "<?php\nmodule Vendor {\n    internal Shop;\n    public class Tool {}\n}\n");
 file_put_contents("$dir/shop.php", "<?php\nmodule Vendor\\Shop {\n    public class C {}\n}\n");
 file_put_contents("$dir/other.php", "<?php\nmodule Vendor\\Other {\n    public class D {}\n}\n");
 

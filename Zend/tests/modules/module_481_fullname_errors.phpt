@@ -1,9 +1,9 @@
 --TEST--
-Modules: module-file, namespace-block and namespace-name (D17) errors
+Modules: module-file, namespace-block and namespace-name errors
 --FILE--
 <?php
 function err(string $code): string {
-    $f = tempnam(sys_get_temp_dir(), 'm481') . '.php';
+    $f = tempnam(sys_get_temp_dir(), 'm481'); @unlink($f); $f .= '.php';
     file_put_contents($f, "<?php\n" . $code . "\n");
     $out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -n -l ' . escapeshellarg($f) . ' 2>&1');
     @unlink($f);
@@ -26,7 +26,7 @@ foreach ([
     'runtime code'      => 'module M { namespace module::A { echo 1; } }',
     'duplicate class'   => 'module M { namespace module::A { class X {} } namespace M\\A { class X {} } }',
     'duplicate function' => 'module M { namespace module::A { function f() {} } namespace M\\A { function f() {} } }',
-    '-- D17 --'         => null,
+    '-- namespace containment --'         => null,
     'not contained'     => 'module M { namespace X {} }',
     'other namespace'   => 'module M { namespace Other\A {} }',
     'global block'      => 'module M { namespace {} }',
@@ -64,7 +64,7 @@ nested namespace: Namespace declarations cannot be nested
 runtime code: Only declarations (class, interface, enum, trait, function, const) and use are allowed in a namespace block inside module M
 duplicate class: Cannot redeclare class M\A\X
 duplicate function: Cannot redeclare function M\A\f()
--- D17 --
+-- namespace containment --
 not contained: Namespace X is not contained in module M
 other namespace: Namespace Other\A is not contained in module M
 global block: Namespace {} is not contained in module M; write namespace module:: {} for the module's own namespace

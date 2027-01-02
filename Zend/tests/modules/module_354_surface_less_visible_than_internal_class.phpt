@@ -1,5 +1,5 @@
 --TEST--
-PHP Modules: an internal class's public method may not return a type internal to a module nested in its own
+Modules: an internal class's public method may not return a type internal to a module nested in its own
 --FILE--
 <?php
 module M {

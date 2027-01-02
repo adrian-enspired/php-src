@@ -4,8 +4,7 @@ Modules: a body-less claim with no visibility keyword defaults to public
 Optional visibility applies to claims as well as inline members: inside a module block a
 bare `Widget;` claim (no public/internal keyword) forward-declares a *public* split-file
 member, reachable from outside once its body loads. `internal` must still be written
-explicitly, and an internal claim stays gated. Mirrors module_038, which uses explicit
-claims.
+explicitly, and an internal claim stays gated.
 --FILE--
 <?php
 $dir = __DIR__ . '/claims_opt_tmp';

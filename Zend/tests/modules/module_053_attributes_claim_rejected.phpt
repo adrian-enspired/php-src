@@ -1,5 +1,5 @@
 --TEST--
-Modules: attributes are rejected on forward-declared / nested-module members (by design)
+Modules: attributes are rejected on a claim; they belong on the member's definition
 --FILE--
 <?php
 module M {

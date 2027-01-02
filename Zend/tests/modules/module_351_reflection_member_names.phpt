@@ -1,5 +1,5 @@
 --TEST--
-PHP Modules: ReflectionModule::getMemberClasses() / getMemberFunctions() / getMemberConstants()
+Modules: ReflectionModule::getMemberClasses() / getMemberFunctions() / getMemberConstants()
 --FILE--
 <?php
 module X\Y\Z {

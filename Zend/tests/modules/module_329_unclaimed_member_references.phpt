@@ -3,8 +3,8 @@ Modules: an unclaimed member is reachable from its module by every spelling
 --DESCRIPTION--
 Claims decide visibility, not existence. An unclaimed member (declared in a member file but not
 listed in the definition) is internal; from inside the module it can be named as module::X,
-\M::X, M::X::K / ::m() chains and bare X -- loaded by autoload on first use. From outside it is
-denied. A name that is no member at all is reported as "not a member" when used.
+\M\X, M\X::K / ::m() chains and bare X -- loaded by autoload on first use. From outside it is
+denied. A name that is no member at all fails like any missing class.
 --FILE--
 <?php
 $dir = __DIR__ . '/m329_tmp';

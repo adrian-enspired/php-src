@@ -3,7 +3,7 @@ Modules: ancestor access via the recorded nesting; the deferred return check is 
 --DESCRIPTION--
 A nested module reaches its ancestors' internals; a top-level module that merely sits in an
 ancestor's namespace does not. The access gate reads the nesting recorded on the accessor's class
-(no lookup for "parent" and "top-level"), and walks the backing classes beyond that. A passing
+(no lookup for "parent" and "top-level"), and walks the enclosing modules beyond that. A passing
 deferred return-type check is remembered for the request only once every named type resolved.
 --FILE--
 <?php

@@ -1,5 +1,5 @@
 --TEST--
-Modules: a module's backing class is not a base class (compile-time error)
+Modules: a class cannot extend a module (compile-time error)
 --FILE--
 <?php
 module Payments {

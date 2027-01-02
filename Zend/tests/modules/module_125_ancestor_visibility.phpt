@@ -68,8 +68,8 @@ namespace {
     echo "X\Y\Z   -> X\W secret : ", X\Y\Z\Deep::cousin(), "\n";
 
     echo "-- from outside the tree (denied) --\n";
-    try { X\XSecret::tag(); echo "LEAKED\n"; } catch (\Error $e) { echo "outside   -> X secret    : denied\n"; }
-    try { echo X\XCONST; echo "LEAKED\n"; } catch (\Error $e) { echo "outside   -> X\\XCONST   : denied\n"; }
+    try { X\XSecret::tag(); echo "LEAKED\n"; } catch (\Error $e) { echo "outside   -> X secret    : denied: ", $e->getMessage(), "\n"; }
+    try { echo X\XCONST; echo "LEAKED\n"; } catch (\Error $e) { echo "outside   -> X\\XCONST   : denied: ", $e->getMessage(), "\n"; }
 }
 --EXPECT--
 -- up the chain (allowed) --
@@ -85,5 +85,5 @@ X         -> X\Y secret : denied
 X\W      -> X\Y secret : denied
 X\Y\Z   -> X\W secret : denied
 -- from outside the tree (denied) --
-outside   -> X secret    : denied
-outside   -> X\XCONST   : denied
+outside   -> X secret    : denied: Cannot access internal module member "X\XSecret" from outside its module
+outside   -> X\XCONST   : denied: Cannot access internal module constant X\XCONST from outside its module

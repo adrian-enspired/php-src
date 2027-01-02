@@ -3,7 +3,7 @@ Modules: an internal method may not override or implement a public one (like pri
 --FILE--
 <?php
 function lint(string $code): string {
-    $f = tempnam(sys_get_temp_dir(), 'mnr') . '.php';
+    $f = tempnam(sys_get_temp_dir(), 'mnr'); @unlink($f); $f .= '.php';
     file_put_contents($f, "<?php\n" . $code . "\nnamespace { class_exists('M\\\\C'); }");
     $out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -n ' . escapeshellarg($f) . ' 2>&1');
     @unlink($f);

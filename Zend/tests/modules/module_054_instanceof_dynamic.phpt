@@ -17,7 +17,7 @@ namespace {
     var_dump(is_a($o, $n));
     var_dump((new stdClass) instanceof $n);
 
-    try { $x = new $n; echo "LEAK\n"; } catch (\Error $e) { echo "new denied\n"; }
+    try { $x = new $n; echo "LEAK\n"; } catch (\Error $e) { echo "new denied: ", $e->getMessage(), "\n"; }
 }
 --EXPECT--
 bool(true)
@@ -25,4 +25,4 @@ bool(true)
 bool(true)
 bool(true)
 bool(false)
-new denied
+new denied: Cannot access internal module member "M\Sec" from outside its module

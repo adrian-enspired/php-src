@@ -1,5 +1,5 @@
 --TEST--
-Modules (C): bare (default-public) sub-path claims; duplicate member name is a clear error
+Modules: bare (default-public) sub-path claims; duplicate member name is a clear error
 --DESCRIPTION--
 Claim visibility is optional and defaults to `public`, so `C;` / `N\K;` / `O\K as OK;` are
 public claims. A member's member name must be unique in the module; two claims resolving to the
@@ -28,15 +28,15 @@ echo (new X\Y\Z\C)->w(), "\n";
 echo (new X\Y\Z\K)->w(), "\n";
 echo (new X\Y\Z\OK)->w(), "\n";
 
-echo "-- duplicate handle is a clear compile error --\n";
-$f = tempnam(sys_get_temp_dir(), 'dup') . '.php';
+echo "-- a duplicate member name is a compile error --\n";
+$f = tempnam(sys_get_temp_dir(), 'dup'); @unlink($f); $f .= '.php';
 file_put_contents($f, "<?php\nmodule X\\Y\\Z2 {\n    N\\K;\n    O\\K;\n}\n");
 $out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -n -l ' . escapeshellarg($f) . ' 2>&1');
 @unlink($f);
 echo str_contains($out, 'Duplicate module member name') ? "rejected\n" : "NOT REJECTED: $out\n";
 
-echo "-- a claim handle colliding with an inline member is the same error --\n";
-$f2 = tempnam(sys_get_temp_dir(), 'dup2') . '.php';
+echo "-- a member name colliding with an inline member is the same error --\n";
+$f2 = tempnam(sys_get_temp_dir(), 'dup2'); @unlink($f2); $f2 .= '.php';
 file_put_contents($f2, "<?php\nmodule X\\Y\\Z3 {\n    public class K {}\n    N\\K;\n}\n");
 $out2 = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -n -l ' . escapeshellarg($f2) . ' 2>&1');
 @unlink($f2);
@@ -53,7 +53,7 @@ $dir = __DIR__ . '/mod099';
 c
 nk
 ok
--- duplicate handle is a clear compile error --
+-- a duplicate member name is a compile error --
 rejected
--- a claim handle colliding with an inline member is the same error --
+-- a member name colliding with an inline member is the same error --
 rejected

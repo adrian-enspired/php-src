@@ -2,7 +2,7 @@
 Modules: a backslash-qualified name inside a module block is relative to the module
 --DESCRIPTION--
 Inside module N\M the namespace is the module, for qualified names as for bare ones:
-"Sub\X" is "N\M\Sub\X" (a member declared in a member file under `namespace Sub;`).
+"Sub\X" is "N\M\Sub\X" (a member declared in a member file under `namespace module::Sub;`).
 --FILE--
 <?php
 $dir = __DIR__ . '/m317_tmp';

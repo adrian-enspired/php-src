@@ -37,7 +37,7 @@ namespace {
 
     $sec = new ReflectionClass(App\Secret::class);
     echo tagOf($sec->getAttributes()), " visibility=", (new ReflectionModule("App"))->getSymbolVisibility("App\Secret"), "\n";
-    try { new App\Secret(); echo "LEAK\n"; } catch (\Error $e) { echo "internal still denied\n"; }
+    try { new App\Secret(); echo "LEAK\n"; } catch (\Error $e) { echo "internal still denied: ", $e->getMessage(), "\n"; }
 }
 --EXPECT--
 Tag:cls
@@ -47,4 +47,4 @@ Tag:enum
 Tag:const
 App\Local:bare
 Tag:intern visibility=internal
-internal still denied
+internal still denied: Cannot access internal module member "App\Secret" from outside its module

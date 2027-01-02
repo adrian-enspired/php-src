@@ -168,7 +168,6 @@ enum _zend_ast_kind {
 	ZEND_AST_PROP_GROUP,
 	ZEND_AST_CONST_ELEM,
 	ZEND_AST_CLASS_CONST_GROUP,
-	ZEND_AST_MODULE,
 
 	/* 4 child nodes */
 	ZEND_AST_FOR = 4 << ZEND_AST_NUM_CHILDREN_SHIFT,
@@ -178,6 +177,9 @@ enum _zend_ast_kind {
 
 	// Pseudo node for initializing enums
 	ZEND_AST_CONST_ENUM_INIT,
+
+	/* name, members (NULL in a membership declaration), attributes, line of the closing brace */
+	ZEND_AST_MODULE,
 
 	/* 5 child nodes */
 

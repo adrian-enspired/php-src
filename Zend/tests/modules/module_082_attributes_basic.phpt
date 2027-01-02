@@ -2,7 +2,7 @@
 Modules: attributes on a `module { }` block, surfaced via ReflectionModule::getAttributes()
 --DESCRIPTION--
 A `module { }` definition block may carry attributes with the same syntax as a class.
-They attach to the module's backing class with the new ZEND_ATTRIBUTE_TARGET_MODULE
+They attach to the module with the new ZEND_ATTRIBUTE_TARGET_MODULE
 target and are read back via ReflectionModule::getAttributes(), including argument
 binding through newInstance() -- full parity with ReflectionClass::getAttributes().
 --FILE--

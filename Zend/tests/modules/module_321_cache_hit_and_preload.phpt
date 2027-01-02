@@ -1,5 +1,5 @@
 --TEST--
-Modules: review-follow-up behaviour survives an opcache file-cache hit and preloading
+Modules: compile-time module state survives an opcache file-cache hit and preloading
 --DESCRIPTION--
 Inline ordinary names, nested-module denial (MODULE_NESTED/GATED flags), direct `M\f()` calls,
 internal module functions, relative heads, the cold deferred return check, reflection getModule()
@@ -53,7 +53,15 @@ file_put_contents("$dir/preload.php", "<?php\nrequire __DIR__ . '/lib.php';\n");
 $fc = '-n -d opcache.enable_cli=1 -d opcache.file_cache=' . escapeshellarg("$dir/cache")
     . ' -d opcache.file_cache_only=1 -d opcache.file_update_protection=0 -d opcache.validate_timestamps=0';
 $r1 = shell_exec("$php $fc " . escapeshellarg("$dir/run.php") . ' 2>&1');
+// Run 2 must be served from the file cache: replace every source, so a recompile prints "recompiled".
+$sources = [];
+foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS)) as $src) {
+    if (str_contains($src->getPathname(), '/cache/') || !preg_match('/\.(php|inc)$/', $src->getFilename())) continue;
+    $sources[$src->getPathname()] = file_get_contents($src->getPathname());
+    file_put_contents($src->getPathname(), "<?php echo 'recompiled ', basename(__FILE__), \"\\n\";");
+}
 $r2 = shell_exec("$php $fc " . escapeshellarg("$dir/run.php") . ' 2>&1');
+foreach ($sources as $path => $code) file_put_contents($path, $code);
 echo $r2;
 echo "file cache hit identical: ", var_export($r1 === $r2, true), "\n";
 $pre = "-n -d opcache.enable_cli=1 -d opcache.preload=" . escapeshellarg("$dir/preload.php");

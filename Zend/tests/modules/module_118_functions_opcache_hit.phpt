@@ -31,8 +31,8 @@ file_put_contents($dir . '/consumer.php', <<<'PHP'
 require __DIR__ . '/manifest.php';
 require __DIR__ . '/funcs.php';
 echo "x=", OcFn\x(), " ns=", \OcFn\x(), " rate=", OcFn\RATE, "\n";
-try { \OcFn\f(); echo "LEAK-F\n"; } catch (\Error $e) { echo "gated-f\n"; }
-try { $v = \OcFn\HIDDEN; echo "LEAK-K\n"; } catch (\Error $e) { echo "gated-k\n"; }
+try { \OcFn\f(); echo "LEAK-F\n"; } catch (\Error $e) { echo "gated-f: ", $e->getMessage(), "\n"; }
+try { $v = \OcFn\HIDDEN; echo "LEAK-K\n"; } catch (\Error $e) { echo "gated-k: ", $e->getMessage(), "\n"; }
 PHP);
 
 $opts = '-d opcache.enable_cli=1 -d opcache.file_cache=' . escapeshellarg($cache)
@@ -41,6 +41,13 @@ $opts = '-d opcache.enable_cli=1 -d opcache.file_cache=' . escapeshellarg($cache
 $cmd = escapeshellarg($php) . ' -n ' . $opts . ' ' . escapeshellarg($dir . '/consumer.php') . ' 2>&1';
 
 echo "run1: ", trim(shell_exec($cmd)), "\n";
+// Run 2 must be served from the file cache: replace every source, so a recompile prints "recompiled".
+$sources = [];
+foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS)) as $src) {
+    if (str_contains($src->getPathname(), '/cache/') || !preg_match('/\.(php|inc)$/', $src->getFilename())) continue;
+    $sources[$src->getPathname()] = file_get_contents($src->getPathname());
+    file_put_contents($src->getPathname(), "<?php echo 'recompiled ', basename(__FILE__), \"\\n\";");
+}
 echo "run2: ", trim(shell_exec($cmd)), "\n";
 ?>
 --CLEAN--
@@ -56,8 +63,8 @@ if (is_dir($dir)) {
 ?>
 --EXPECT--
 run1: x=8 ns=8 rate=7
-gated-f
-gated-k
+gated-f: Cannot call internal module function OcFn\f() from outside its module
+gated-k: Cannot access internal module constant OcFn\HIDDEN from outside its module
 run2: x=8 ns=8 rate=7
-gated-f
-gated-k
+gated-f: Cannot call internal module function OcFn\f() from outside its module
+gated-k: Cannot access internal module constant OcFn\HIDDEN from outside its module

@@ -2,7 +2,7 @@
 Modules: get_class_methods()/get_class_vars() hide internal members from outside; modules are not classes
 --DESCRIPTION--
 Like private/protected, internal methods and properties are listed only for callers that could
-access them. A module's backing class is not reported by class_exists()/get_declared_classes().
+access them. A module is not reported by class_exists()/get_declared_classes().
 --FILE--
 <?php
 module M {

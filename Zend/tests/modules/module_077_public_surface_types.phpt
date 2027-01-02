@@ -29,14 +29,14 @@ namespace {
     echo get_class($c->esc()), "\n";
 
     function bad(string $label, string $code): void {
-        $f = tempnam(sys_get_temp_dir(), 'pst') . '.php';
+        $f = tempnam(sys_get_temp_dir(), 'pst'); @unlink($f); $f .= '.php';
         file_put_contents($f, "<?php\n" . $code);
         $out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -n ' . escapeshellarg($f) . ' 2>&1');
         @unlink($f);
         echo $label, ": ", str_contains($out, 'not a public member') ? "rejected" : ("UNEXPECTED: " . trim($out)), "\n";
     }
     function ok(string $label, string $code): void {
-        $f = tempnam(sys_get_temp_dir(), 'pst') . '.php';
+        $f = tempnam(sys_get_temp_dir(), 'pst'); @unlink($f); $f .= '.php';
         file_put_contents($f, "<?php\n" . $code . "\nnamespace { echo 'OK'; }");
         $out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -n ' . escapeshellarg($f) . ' 2>&1');
         @unlink($f);

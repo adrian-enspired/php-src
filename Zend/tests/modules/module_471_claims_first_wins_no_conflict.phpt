@@ -34,7 +34,7 @@ claims_case($base, 'members-autoload-module', ['m' => $m, 'boot' => $boot] + $me
 claims_case($base, 'members-without-module', ['m' => $m] + $mems, ['mem', 'm'], $use);
 claims_case($base, 'inline', ['m' => "module M {\n    public class C {}\n    public function f() { return 'f'; }\n"
     . "    public const K = 'K';\n}"], ['m'], 'echo get_class(new M\C), " ", M\f(), M\K, "\n";');
-claims_case($base, 'nested', ['m' => 'module M { public module Shop; }', 's' => "module M;\nmodule Shop { public class X {} }"],
+claims_case($base, 'nested', ['m' => 'module M { public Shop; }', 's' => "module M;\nmodule Shop { public class X {} }"],
     ['m', 's'], 'echo get_class(new M\Shop\X), "\n";');
 claims_case($base, 'unclaimed-names', ['m' => $m, 'p' => "namespace M;\nclass Free {}\nfunction free() { return 'free'; }\n"
     . "const FREE = 'FREE';\nnamespace M\\Sub;\nclass Other {}"],

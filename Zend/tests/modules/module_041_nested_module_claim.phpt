@@ -1,5 +1,5 @@
 --TEST--
-Modules: body-less nested-module claim ("public module Inner;") + split definition; chained membership blocked
+Modules: a nested-module claim ("public Inner;") + split definition; chained membership blocked
 --FILE--
 <?php
 $dir = __DIR__ . '/nmc_tmp';
@@ -9,8 +9,8 @@ file_put_contents("$dir/def.php", <<<'PHP'
 <?php
 module Outer {
     public class Widget {}
-    public module Pub;
-    internal module Priv;
+    public Pub;
+    internal Priv;
 }
 PHP);
 file_put_contents("$dir/pub.php", <<<'PHP'
@@ -38,7 +38,7 @@ echo "vis Priv: ", $r->getSymbolVisibility("Outer\Priv"), "\n";
 echo "pub: ", (new Outer\Pub\Gadget)->w(), "\n";
 
 try { new Outer\Priv\Secret(); echo "LEAKED\n"; }
-catch (\Error $e) { echo "priv outside: denied\n"; }
+catch (\Error $e) { echo "priv outside: denied: ", $e->getMessage(), "\n"; }
 
 $out = shell_exec(getenv('TEST_PHP_EXECUTABLE') . ' -n -r ' . escapeshellarg('module A; module B; class C {}') . ' 2>&1');
 echo "chained: ", (strpos($out, 'already declares') !== false ? 'blocked' : trim($out)), "\n";
@@ -54,5 +54,5 @@ modules: Outer\Pub,Outer\Priv
 vis Pub:  public
 vis Priv: internal
 pub: gadget
-priv outside: denied
+priv outside: denied: Cannot access "Outer\Priv\Secret": module "Outer\Priv" is internal to its parent module
 chained: blocked

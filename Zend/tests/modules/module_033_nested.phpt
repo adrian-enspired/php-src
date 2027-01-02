@@ -1,5 +1,5 @@
 --TEST--
-Modules: nested modules (flat boundary model) — "Outer\Inner" naming, members, reflection
+Modules: nested modules — "Outer\Inner" naming, members, reflection
 --FILE--
 <?php
 module Outer {

@@ -4,7 +4,7 @@ Module functions: reserved shapes, attribute limits, unfulfilled claims, resolut
 <?php
 namespace {
     function lint(string $code): string {
-        $f = tempnam(sys_get_temp_dir(), 'mfe') . '.php';
+        $f = tempnam(sys_get_temp_dir(), 'mfe'); @unlink($f); $f .= '.php';
         file_put_contents($f, "<?php\n" . $code);
         $out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -n -l ' . escapeshellarg($f) . ' 2>&1');
         @unlink($f);

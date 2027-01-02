@@ -1,5 +1,5 @@
 --TEST--
-PHP Modules: the deferred surface check runs on entry, whatever the body does or the optimizer elides
+Modules: the deferred surface check runs on entry, whatever the body does or the optimizer elides
 --DESCRIPTION--
 The check concerns the declaration, not the returned value, so it runs on entry
 (ZEND_MODULE_VERIFY_DECL). A body that never returns is still checked. A return the

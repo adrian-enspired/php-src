@@ -3,8 +3,7 @@ Modules: inline module constants that refer to each other across modules
 --DESCRIPTION--
 M\K and N\K (inline constants) refer to each other. Reading M\K loads M, then N, and the cycle is
 detected like the class-constant equivalent (P\A::K / P\B::K): "Cannot declare self-referencing
-constant", naming the constant as written ("M\K"), not by its storage on the module's backing
-class ("M::\K").
+constant", naming the constant as written ("M\K").
 
 The throw happens while FETCH_CONSTANT materializes the module constant; the fetch's result must
 still be initialized (UNDEF) for exception handling, which frees it.

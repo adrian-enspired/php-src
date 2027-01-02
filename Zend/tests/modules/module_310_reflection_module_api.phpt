@@ -51,7 +51,7 @@ namespace G {
 }
 --EXPECTF--
 Module [ <user> V\M ] {
-  @@ %s 7-17
+  @@ %s 7-18
 
   - Members {
     internal class V\M\I
@@ -72,7 +72,7 @@ string(1) "V"
 bool(true)
 NULL
 int(7)
-int(17)
+int(18)
 array(2) {
   ["V\M\I"]=>
   string(15) "ReflectionClass"

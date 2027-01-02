@@ -1,10 +1,9 @@
 --TEST--
-Modules (C): a COLD root member (no sub-namespace) is reachable by its namespaced name; canonical == member name
+Modules: a COLD root member (no sub-namespace) is reachable by its namespaced name; canonical == member name
 --DESCRIPTION--
-A member declared directly in the module root has canonical == member name (Acme\Lib\Helper) and
-a namespaced name Acme\Lib\Helper. Reached COLD by its namespaced name, the directive's ensure-load
-loads the manifest so it resolves public. The deferred-handle op is a no-op here: the member name
-already equals the canonical (the class's own identity), so there is nothing extra to alias.
+A member declared directly in the module's namespace (Acme\Lib\Helper) has the same name and
+member name. Reached cold by that name, its membership declaration loads the module's definition,
+so it resolves public, and there is no separate member name to alias.
 --FILE--
 <?php
 $dir = __DIR__ . '/mod103';

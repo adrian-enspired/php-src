@@ -29,11 +29,11 @@ namespace {
     echo "outside instance read: ";
     try { echo $a->pin; } catch (\Error $e) { echo $e->getMessage(), "\n"; }
     echo "outside instance write: ";
-    try { $a->pin = "9999"; echo "ALLOWED\n"; } catch (\Error $e) { echo "blocked\n"; }
+    try { $a->pin = "9999"; echo "ALLOWED\n"; } catch (\Error $e) { echo "blocked: ", $e->getMessage(), "\n"; }
 }
 --EXPECT--
 75
 outside static: Cannot access internal module property Bank\Ledger::$balance from outside its module
 bool(true)
 outside instance read: Cannot access internal module property Bank\Account::$pin from outside its module
-outside instance write: blocked
+outside instance write: blocked: Cannot access internal module property Bank\Account::$pin from outside its module

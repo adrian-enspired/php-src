@@ -1,5 +1,5 @@
 --TEST--
-PHP Modules: reflection reports `internal` as a visibility: IS_MODULE_INTERNAL(_SET), isPublic(), isModuleInternalSet()
+Modules: reflection reports `internal` as a visibility: IS_MODULE_INTERNAL(_SET), isPublic(), isModuleInternalSet()
 --FILE--
 <?php
 module M {

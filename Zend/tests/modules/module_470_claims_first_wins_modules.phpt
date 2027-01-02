@@ -24,7 +24,7 @@ claims_both($base, 'top-level-member-file',
 /* A module nested in M claims a name M claims too. Only in this order: a nested definition's
  * `module M;` loads M first */
 claims_case($base, 'nested-member',
-    ['m' => 'module M { internal Shop\X; public module Shop; }', 'p' => "module M;\nmodule Shop { public X; }"], ['m', 'p']);
+    ['m' => 'module M { internal Shop\X; public Shop; }', 'p' => "module M;\nmodule Shop { public X; }"], ['m', 'p']);
 /* A top-level module named like a class M claims */
 claims_both($base, 'module-name', ['m' => $m, 'p' => "module M\\C { public class Y {} }"], 'm', 'p');
 ?>

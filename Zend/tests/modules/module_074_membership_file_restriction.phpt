@@ -4,13 +4,13 @@ Modules: a module membership file ("module M;") may only contain declarations; n
 The module boundary scopes declarations to the module. A top-level variable or any
 imperative statement in a membership file is not module-scoped and would silently
 land in the global scope. Such a file is rejected at compile time.
-Class-like declarations, FUNCTIONS (module functions, canonical "M::f"),
-CONSTANTS (module constants, canonical "M::K"), use imports, declare(), and nested
-module/namespace blocks are allowed.
+Class-like declarations, functions (M\f), constants (M\K), use imports, declare(), nested
+module blocks and a single `namespace module::Sub;` statement are allowed; namespace blocks are
+not.
 --FILE--
 <?php
 function lint(string $code): string {
-    $f = tempnam(sys_get_temp_dir(), 'mbr') . '.php';
+    $f = tempnam(sys_get_temp_dir(), 'mbr'); @unlink($f); $f .= '.php';
     file_put_contents($f, "<?php\n" . $code);
     $out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -n -l ' . escapeshellarg($f) . ' 2>&1');
     @unlink($f);

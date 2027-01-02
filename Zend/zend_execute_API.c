@@ -2872,10 +2872,13 @@ ZEND_API zend_module_accessor zend_module_accessor_of(const zend_function *fn)
 	return acc;
 }
 
+/* Included or eval'd code runs as its includer: with a class scope it already has the includer's
+ * (as for private access); without one, the includer's frame supplies the module. */
 ZEND_API zend_module_accessor zend_module_accessor_at(const zend_execute_data *frame)
 {
 	while (frame && (!frame->func || !ZEND_USER_CODE(frame->func->common.type)
-			|| (frame->func->type == ZEND_EVAL_CODE && !frame->func->common.scope))) {
+			|| ((ZEND_CALL_INFO(frame) & (ZEND_CALL_CODE | ZEND_CALL_TOP)) == ZEND_CALL_CODE
+				&& !frame->func->common.scope))) {
 		frame = frame->prev_execute_data;
 	}
 	return zend_module_accessor_of(frame ? frame->func : NULL);

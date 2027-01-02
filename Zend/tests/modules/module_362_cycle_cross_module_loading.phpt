@@ -3,8 +3,8 @@ Modules: definitions that load each other re-entrantly, with an acyclic class gr
 --DESCRIPTION--
 Module loading may be cyclic while the classes are not. M's definition has an inline member
 extending N\X; autoloading N\X runs `module N;`, which loads N's definition, whose inline member
-extends M\Y; M\Y's member file then runs `module M;` while M's definition is still executing. M's
-backing class was bound when its definition compiled, so the directive does not load M again,
+extends M\Y; M\Y's member file then runs `module M;` while M's definition is still executing. M
+was declared when its definition compiled, so the directive does not load M again,
 and M's claims (registered when the definition compiled) are in place: M\Y is public to N.
 
 With claims only in the definitions (no inline members), a definition never autoloads anything,

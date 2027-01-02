@@ -9,7 +9,7 @@ O. Its claims are relative to it.
 module O {
     public module A\I { public class C {} internal class H {} public function reach() { return new \O\Secret; } }
     internal class Secret {}
-    public module B\J;
+    public B\J;
 }
 
 namespace {

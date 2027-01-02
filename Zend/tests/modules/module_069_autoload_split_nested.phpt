@@ -10,13 +10,13 @@ $dir = __DIR__ . '/ntier_tmp';
 @mkdir("$dir/Deep/A");
 @mkdir("$dir/Deep/A/B");
 
-file_put_contents("$dir/Shop.php", "<?php\nmodule Shop {\n    public module Tax;\n}\n");
+file_put_contents("$dir/Shop.php", "<?php\nmodule Shop {\n    public Tax;\n}\n");
 file_put_contents("$dir/Shop/Tax.php", "<?php\nmodule Shop;\nmodule Tax {\n    public Rate;\n    internal Secret;\n}\n");
 file_put_contents("$dir/Shop/Tax/Rate.php", "<?php\nmodule Shop\Tax;\nclass Rate { const STANDARD = '0.20'; public function hi(): string { return 'rate'; } }\n");
 file_put_contents("$dir/Shop/Tax/Secret.php", "<?php\nmodule Shop\Tax;\nclass Secret { const KEY = 'k'; }\n");
 
-file_put_contents("$dir/Deep.php", "<?php\nmodule Deep {\n    public module A;\n}\n");
-file_put_contents("$dir/Deep/A.php", "<?php\nmodule Deep;\nmodule A {\n    public module B;\n}\n");
+file_put_contents("$dir/Deep.php", "<?php\nmodule Deep {\n    public A;\n}\n");
+file_put_contents("$dir/Deep/A.php", "<?php\nmodule Deep;\nmodule A {\n    public B;\n}\n");
 file_put_contents("$dir/Deep/A/B.php", "<?php\nmodule Deep\A;\nmodule B {\n    public class Cog { public function spin(): string { return 'spin'; } }\n}\n");
 
 spl_autoload_register(function ($name) use ($dir) {

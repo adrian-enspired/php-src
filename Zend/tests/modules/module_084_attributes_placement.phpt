@@ -25,21 +25,20 @@ namespace {
     echo "inner: ", (new ReflectionModule("Outer\Inner"))->getAttributes("Meta")[0]->newInstance()->s, "\n";
 
     function reject(string $label, string $code): void {
-        $f = tempnam(sys_get_temp_dir(), 'mattr') . '.php';
+        $f = tempnam(sys_get_temp_dir(), 'mattr'); @unlink($f); $f .= '.php';
         file_put_contents($f, "<?php\n" . $code);
         $out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -n ' . escapeshellarg($f) . ' 2>&1');
         @unlink($f);
-        $bad = str_contains($out, 'not supported') || str_contains($out, 'syntax error');
-        echo $label, ": ", $bad ? "rejected" : ("UNEXPECTED: " . trim($out)), "\n";
+        echo $label, ": ", preg_match('/(?:Fatal|Parse) error: (.*?) in \//', $out, $m) ? $m[1] : 'UNEXPECTED: ' . trim($out), "\n";
     }
 
     echo "-- placement --\n";
     reject('top-level membership', '#[Meta] module M;');
-    reject('nested claim', 'module Outer2 { #[Meta] public module Inner2; }');
+    reject('nested-module claim', 'module Outer2 { #[Meta] public Inner2; }');
 }
 --EXPECT--
 outer: outer
 inner: inner
 -- placement --
-top-level membership: rejected
-nested claim: rejected
+top-level membership: syntax error, unexpected token ";", expecting "{"
+nested-module claim: Attributes are not supported on a module's forward declaration; place them on the member's definition instead

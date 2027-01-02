@@ -1,5 +1,5 @@
 --TEST--
-Modules (C): static access (const/method/prop) to a sub-namespaced member; module:: self-reference
+Modules: static access (const/method/prop) to a sub-namespaced member; module:: self-reference
 --DESCRIPTION--
 A sub-namespaced member X\Y\Z\N\K is reachable for static access by its member name (X\Y\Z\K)
 and by its canonical (X\Y\Z\N\K). From inside the module, module::K and module::Hidden reach
@@ -42,7 +42,7 @@ echo X\Y\Z\K::selfConst(), "\n";
 echo "-- module:: reaches an internal sibling from inside the module --\n";
 echo X\Y\Z\K::reachHidden(), "\n";
 echo "-- internal member's static surface is gated from outside --\n";
-try { echo X\Y\Z\Hidden::SECRET, "\n"; echo "LEAK\n"; } catch (\Error $e) { echo "gated\n"; }
+try { echo X\Y\Z\Hidden::SECRET, "\n"; echo "LEAK\n"; } catch (\Error $e) { echo "gated: ", $e->getMessage(), "\n"; }
 ?>
 --CLEAN--
 <?php
@@ -62,4 +62,4 @@ tag
 -- module:: reaches an internal sibling from inside the module --
 shh
 -- internal member's static surface is gated from outside --
-gated
+gated: Cannot access internal module member "X\Y\Z\Hidden" from outside its module

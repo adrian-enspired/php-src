@@ -7,7 +7,7 @@ in another file is found when that file loads, as for plain functions and classe
 --FILE--
 <?php
 function lint(string $code): string {
-    $f = tempnam(sys_get_temp_dir(), 'm485') . '.php';
+    $f = tempnam(sys_get_temp_dir(), 'm485'); @unlink($f); $f .= '.php';
     file_put_contents($f, "<?php\n" . $code . "\n");
     $out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -n -l ' . escapeshellarg($f) . ' 2>&1');
     @unlink($f);

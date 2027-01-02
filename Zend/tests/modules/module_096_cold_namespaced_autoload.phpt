@@ -1,5 +1,5 @@
 --TEST--
-Modules (C): a public member is reachable COLD via its namespaced name, which loads the module
+Modules: a public member is reachable COLD via its namespaced name, which loads the module
 --DESCRIPTION--
 `new Vendor\User\Auth\PasswordChecker` — the member's namespaced name — accessed before the
 module has been loaded must (a) autoload the member file via an ordinary PSR-4-style loader and

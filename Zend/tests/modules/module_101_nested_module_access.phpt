@@ -1,9 +1,8 @@
 --TEST--
-Modules (C): nested module — members reachable by canonical Outer\Inner::Member; visibility per level
+Modules: nested module — members reachable by canonical Outer\Inner::Member; visibility per level
 --DESCRIPTION--
-A nested module's members are canonically Outer\Inner::Member and reachable by that name. An
-internal nested member is gated from outside the containing module. (Inline nested modules;
-member-file nested membership with a sub-namespace is a separate increment.)
+A nested module's members are named Outer\Inner\Member and reachable by that name. An internal
+nested member is gated from outside the containing module.
 --FILE--
 <?php
 module X\Y\Z {
@@ -29,7 +28,7 @@ namespace X\Y {
     echo (new \X\Y\Z\Inner\C)->reachSecret(), "\n";
 
     echo "-- an internal nested member is gated from outside --\n";
-    try { new \X\Y\Z\Inner\Secret; echo "LEAK\n"; } catch (\Error $e) { echo "gated\n"; }
+    try { new \X\Y\Z\Inner\Secret; echo "LEAK\n"; } catch (\Error $e) { echo "gated: ", $e->getMessage(), "\n"; }
 }
 --EXPECT--
 -- top-level and nested members by canonical name --
@@ -39,4 +38,4 @@ X\Y\Z\Inner\C
 -- module:: from a nested member reaches an Inner sibling (internal) --
 sec
 -- an internal nested member is gated from outside --
-gated
+gated: Cannot access internal module member "X\Y\Z\Inner\Secret" from outside its module

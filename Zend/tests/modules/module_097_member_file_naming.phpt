@@ -1,12 +1,9 @@
 --TEST--
-Modules (C1): coupled member-file naming, namespace-relative references, use-aliases, module-first
+Modules: member-file naming, namespace-relative references, use aliases, membership first
 --DESCRIPTION--
-Decision C, increment 1 (naming + ordering). `module X\Y\Z;` seeds the file's base namespace; a
-member is named M\<sub>\<tail>; references inside a member file
-resolve namespace-relatively; `use` aliases resolve to their imported FQN; a
-membership file must be module-first. Claims are still B-style in C1, so only ROOT members are
-exercised for visibility; the namespaced member is checked for naming/identity (it is
-internal-by-default until C2 reworks claims).
+`module X\Y\Z;` sets the file's namespace; a member under `namespace module::Sub;` is named
+X\Y\Z\Sub\Name. References inside a member file resolve relative to its namespace, `use` aliases
+resolve to what they import, and the membership declaration must come first.
 --SKIPIF--
 <?php if (!function_exists('shell_exec')) die('skip shell_exec required'); ?>
 --FILE--
@@ -65,7 +62,7 @@ try { new \X\Y\Z\N\K(); echo "NOT GATED\n"; }
 catch (\Error $e) { echo str_contains($e->getMessage(), 'internal module member') ? "gated\n" : "$e\n"; }
 
 echo "-- membership file must be module-first --\n";
-$f = tempnam(sys_get_temp_dir(), 'mf') . '.php';
+$f = tempnam(sys_get_temp_dir(), 'mf'); @unlink($f); $f .= '.php';
 file_put_contents($f, "<?php\nnamespace A\\B;\nmodule X\\Y\\Z;\nclass C {}\n");
 $out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -n -l ' . escapeshellarg($f) . ' 2>&1');
 @unlink($f);

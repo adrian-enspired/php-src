@@ -440,14 +440,14 @@ top_statement:
 		'{' top_statement_list '}'
 			{ $$ = zend_ast_create(ZEND_AST_NAMESPACE, NULL, $4); }
 	|	T_MODULE namespace_declaration_name ';'
-			{ $$ = zend_ast_create(ZEND_AST_MODULE, $2, NULL, NULL);
+			{ $$ = zend_ast_create(ZEND_AST_MODULE, $2, NULL, NULL, NULL);
 			  RESET_DOC_COMMENT(); }
 	|	T_MODULE namespace_declaration_name { RESET_DOC_COMMENT(); }
 		'{' module_member_list '}'
-			{ $$ = zend_ast_create(ZEND_AST_MODULE, $2, $5, NULL); }
+			{ $$ = zend_ast_create(ZEND_AST_MODULE, $2, $5, NULL, zend_ast_create_zval_from_long(CG(zend_lineno))); }
 	|	attributes T_MODULE namespace_declaration_name { RESET_DOC_COMMENT(); }
 		'{' module_member_list '}'
-			{ $$ = zend_ast_create(ZEND_AST_MODULE, $3, $6, $1); }
+			{ $$ = zend_ast_create(ZEND_AST_MODULE, $3, $6, $1, zend_ast_create_zval_from_long(CG(zend_lineno))); }
 	|	T_USE mixed_group_use_declaration ';'		{ $$ = $2; }
 	|	T_USE use_type group_use_declaration ';'	{ $$ = $3; $$->attr = $2; }
 	|	T_USE use_declarations ';'					{ $$ = $2; $$->attr = ZEND_SYMBOL_CLASS; }
@@ -1703,12 +1703,10 @@ module_member_inner:
 ;
 
 /* Own rule, with and without visibility: an omitted visibility must not need a reduction before
- * `module`. */
+ * `module`. A nested module is claimed like any member, without the keyword. */
 nested_module:
 		T_MODULE namespace_declaration_name { RESET_DOC_COMMENT(); } '{' module_member_list '}'
-			{ $$ = zend_ast_create(ZEND_AST_MODULE, $2, $5, NULL); }
-	|	T_MODULE namespace_declaration_name ';'
-			{ $$ = zend_ast_create(ZEND_AST_MODULE, $2, NULL, NULL); }
+			{ $$ = zend_ast_create(ZEND_AST_MODULE, $2, $5, NULL, zend_ast_create_zval_from_long(CG(zend_lineno))); }
 ;
 
 module_relative_name:
